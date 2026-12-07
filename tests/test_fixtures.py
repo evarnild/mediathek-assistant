@@ -82,10 +82,9 @@ def test_every_test_client_has_a_mock_transport() -> None:
     offenders: list[str] = []
     for path in sorted(TESTS.glob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "MediathekClient"
+            if isinstance(node, ast.Call) and (
+                (isinstance(node.func, ast.Name) and node.func.id == "MediathekClient")
+                or (isinstance(node.func, ast.Attribute) and node.func.attr == "MediathekClient")
             ):
                 built += 1
                 if not any(keyword.arg == "transport" for keyword in node.keywords):

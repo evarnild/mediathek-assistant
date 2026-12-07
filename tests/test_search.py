@@ -183,6 +183,35 @@ def test_malformed() -> None:
             parse_response(raw, QUERY, from_cache=False)
 
 
+def _one_hit(**overrides: Any) -> dict[str, Any]:
+    hit = load("incomplete_hit.json")["response"]["result"]["results"][0]
+    return {**{k: v for k, v in hit.items() if k != "duration"}, **overrides}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "kept", "duration", "total"),
+    [
+        pytest.param({"timestamp": True}, False, None, 5, id="bool-timestamp-skipped"),
+        pytest.param({"timestamp": 1790000000.5}, True, None, 5, id="float-timestamp-accepted"),
+        pytest.param({"duration": True}, True, None, 5, id="bool-duration-unknown"),
+        pytest.param({"duration": 90.0}, True, 90, 5, id="float-duration-truncated"),
+        pytest.param({}, True, None, "167", id="string-total-unknown"),
+        pytest.param({}, True, None, True, id="bool-total-unknown"),
+        pytest.param({}, True, None, 167.0, id="float-total-unknown"),
+    ],
+)
+def test_type_guards(
+    overrides: dict[str, Any], kept: bool, duration: int | None, total: Any
+) -> None:
+    raw = {"result": {"results": [_one_hit(**overrides)], "queryInfo": {"totalResults": total}}}
+    result = parse_response(raw, QUERY, from_cache=False)
+    assert (len(result.hits), result.skipped) == ((1, 0) if kept else (0, 1))
+    if kept:
+        assert result.hits[0].duration_s == duration
+    expected_total = total if isinstance(total, int) and not isinstance(total, bool) else None
+    assert result.total == expected_total
+
+
 def test_total_unknown_when_absent() -> None:
     raw: dict[str, Any] = {"result": {"results": []}}
     assert parse_response(raw, QUERY, from_cache=False).total is None

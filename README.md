@@ -18,6 +18,7 @@ npm run check:intent  # does this branch match its intent?
 npm run queue         # every intent by status, generated from metadata.yml
 uv run mediathek ask "<question>"  # the CLI (a stub for now)
 uv run mediathek config            # the effective settings, secrets hidden
+uv run mediathek search "<terms>" [--channel C] [--since YYYY-MM-DD] [--size N] [--refresh]
 ```
 
 Prerequisites: Node ≥ 22 for the kit, and [uv](https://docs.astral.sh/uv/) for the Python product.

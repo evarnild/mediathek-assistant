@@ -94,10 +94,9 @@ def _search(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     except ValidationError as error:
         _report_invalid_settings(error)
         return 1
+    options = {} if args.size is None else {"size": args.size}  # the default lives in SearchQuery
     try:
-        query = SearchQuery(
-            terms=args.terms, channel=args.channel, since=args.since, size=args.size
-        )
+        query = SearchQuery(terms=args.terms, channel=args.channel, since=args.since, **options)
     except ValidationError as error:
         parser.error("; ".join(_describe(item) for item in error.errors()))
     try:
@@ -121,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     search.add_argument("terms")
     search.add_argument("--channel")
     search.add_argument("--since", type=date.fromisoformat, metavar="YYYY-MM-DD")
-    search.add_argument("--size", type=int, default=25)
+    search.add_argument("--size", type=int)
     search.add_argument("--refresh", action="store_true", help="ignore the cache and fetch again")
     commands.add_parser("config", help="show the effective settings")
     args = parser.parse_args(argv)

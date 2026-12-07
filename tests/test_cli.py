@@ -103,12 +103,38 @@ def served(mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch) -> A
     return serve
 
 
-def test_make_client_builds_a_real_client() -> None:
+def test_make_client_passes_the_loaded_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The CLI hands `load_settings()`'s object to the client; no real client is built."""
     from mediathek.cli import _make_client
 
-    client = _make_client(Settings())
-    assert isinstance(client, MediathekClient)
-    client.close()
+    received: list[Settings] = []
+
+    class Recorder:
+        def __init__(self, settings: Settings) -> None:
+            received.append(settings)
+
+    monkeypatch.setattr("mediathek.cli.MediathekClient", Recorder)
+    settings = Settings(user_agent="loaded-settings-sentinel/1")
+    assert isinstance(_make_client(settings), Recorder)
+    assert len(received) == 1
+    assert received[0] is settings
+
+
+def test_search_builds_its_client_from_the_loaded_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEDIATHEK_USER_AGENT", "from-the-environment/2")
+    received: list[Settings] = []
+
+    def make(settings: Settings) -> MediathekClient:
+        received.append(settings)
+        return MediathekClient(
+            settings, transport=httpx.MockTransport(lambda r: httpx.Response(200, json=HITS))
+        )
+
+    monkeypatch.setattr("mediathek.cli._make_client", make)
+    assert main(["search", "hitzewelle"]) == 0
+    assert [s.user_agent for s in received] == ["from-the-environment/2"]
 
 
 def test_search_prints_hits_and_summary(served: Any, capsys: pytest.CaptureFixture[str]) -> None:
@@ -145,6 +171,20 @@ def test_search_since_reports_dropped(served: Any, capsys: pytest.CaptureFixture
     assert main(["search", "hitzewelle", "--since", "2026-12-06"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines == [FIRST_LINE, "1 hits (fetched), 2 before 2026-12-06"]
+
+
+def test_search_since_with_nothing_dropped_has_no_before_note(
+    served: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    served(HITS)
+    assert main(["search", "hitzewelle", "--since", "2026-01-01"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "3 hits (fetched)"
+
+
+def test_search_size_defaults_to_the_query_default(served: Any) -> None:
+    requests = served(HITS)
+    assert main(["search", "hitzewelle"]) == 0
+    assert json.loads(requests[0].content)["size"] == 25
 
 
 def test_search_reports_skipped(served: Any, capsys: pytest.CaptureFixture[str]) -> None:
