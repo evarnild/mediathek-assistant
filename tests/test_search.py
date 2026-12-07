@@ -1,0 +1,213 @@
+import json
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from mediathek.search import (
+    Hit,
+    MalformedResponse,
+    MediathekError,
+    SearchQuery,
+    ServiceError,
+    build_request,
+    cache_key,
+    parse_response,
+)
+
+FIXTURES = Path(__file__).parent / "fixtures" / "mediathekviewweb"
+
+
+def load(name: str) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+    return data
+
+
+QUERY = SearchQuery(terms="hitzewelle", channel="zdf")
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "field"),
+    [
+        ({"terms": ""}, "terms"),
+        ({"terms": "   "}, "terms"),
+        ({"terms": "x" * 201}, "terms"),
+        ({"terms": "a", "size": 0}, "size"),
+        ({"terms": "a", "size": 51}, "size"),
+        ({"terms": "a", "offset": -1}, "offset"),
+        ({"terms": "a", "fields": ()}, "fields"),
+        ({"terms": "a", "fields": ("channel",)}, "fields"),
+        ({"terms": "a", "bogus": 1}, "bogus"),
+    ],
+)
+def test_query_invalid(kwargs: dict[str, Any], field: str) -> None:
+    with pytest.raises(ValidationError) as info:
+        SearchQuery(**kwargs)
+    assert field in str(info.value)
+
+
+def test_query_bounds_accepted() -> None:
+    assert SearchQuery(terms="x" * 200, size=50, offset=0).size == 50
+    assert SearchQuery(terms="  a  ").terms == "a"
+    assert SearchQuery(terms="a", size=1).size == 1
+
+
+def test_query_defaults_and_frozen() -> None:
+    query = SearchQuery(terms="a")
+    assert query.fields == ("title", "topic", "description")
+    assert (query.size, query.offset, query.channel, query.since) == (25, 0, None, None)
+    with pytest.raises(ValidationError):
+        setattr(query, "size", 3)  # noqa: B010
+
+
+def test_build_request_matches_outline() -> None:
+    assert build_request(QUERY) == {
+        "queries": [
+            {"fields": ["title", "topic", "description"], "query": "hitzewelle"},
+            {"fields": ["channel"], "query": "zdf"},
+        ],
+        "sortBy": "timestamp",
+        "sortOrder": "desc",
+        "future": False,
+        "offset": 0,
+        "size": 25,
+    }
+
+
+def test_build_request_without_channel() -> None:
+    body = build_request(SearchQuery(terms="a", fields=("title",), size=5, offset=10))
+    assert body["queries"] == [{"fields": ["title"], "query": "a"}]
+    assert (body["size"], body["offset"]) == (5, 10)
+
+
+def test_build_request_matches_recorded_request() -> None:
+    recorded = load("hits_hitzewelle_zdf.json")
+    assert (
+        build_request(SearchQuery(terms="hitzewelle", channel="zdf", size=3))
+        == (recorded["request"])
+    )
+    empty = load("empty_no_match.json")
+    assert build_request(SearchQuery(terms="xqzvnomatchzzq", size=3)) == empty["request"]
+
+
+def test_parse_recorded_hits() -> None:
+    result = parse_response(load("hits_hitzewelle_zdf.json")["response"], QUERY, from_cache=False)
+    assert [h.title for h in result.hits] == [
+        "Versumpft (S01/E17)",
+        "Hitzewelle (S07/E05)",
+        "Hitzewelle (S07/E05) (Audiodeskription)",
+    ]
+    first, _, third = result.hits
+    assert first.broadcast_at == datetime(2026, 12, 6, 3, 0, tzinfo=UTC)
+    assert first.broadcast_at.utcoffset() is not None
+    assert first.duration_s == 653
+    assert first.channel == "ZDF-tivi"
+    assert first.url_subtitle is not None
+    assert third.url_subtitle is None
+    assert result.total == 167
+    assert (result.skipped, result.filtered_out, result.from_cache) == (0, 0, False)
+    assert result.query == QUERY
+    assert not any("video" in name for name in Hit.model_fields)
+    assert "url_video" not in result.model_dump_json()
+
+
+def test_parse_empty_response() -> None:
+    result = parse_response(
+        load("empty_no_match.json")["response"], SearchQuery(terms="x"), from_cache=True
+    )
+    assert result.hits == ()
+    assert result.total == 0
+    assert result.from_cache is True
+
+
+def test_incomplete_hit_skipped() -> None:
+    result = parse_response(load("incomplete_hit.json")["response"], QUERY, from_cache=False)
+    assert result.skipped == 1
+    assert [h.id for h in result.hits] == ["hand-written-1"]
+    assert result.hits[0].description is None
+    assert result.hits[0].url_subtitle is None
+
+
+@pytest.mark.parametrize("missing", ["id", "title", "timestamp", "url_website"])
+def test_each_required_field_is_required(missing: str) -> None:
+    hit = load("incomplete_hit.json")["response"]["result"]["results"][0]
+    del hit[missing]
+    raw = {"result": {"results": [hit, "not a dict"]}, "err": None}
+    result = parse_response(raw, QUERY, from_cache=False)
+    assert (result.hits, result.skipped) == ((), 2)
+
+
+def test_since_filters_and_counts() -> None:
+    raw = load("hits_hitzewelle_zdf.json")["response"]
+    query = SearchQuery(terms="hitzewelle", since=date(2026, 12, 6))
+    result = parse_response(raw, query, from_cache=False)
+    assert [h.title for h in result.hits] == ["Versumpft (S01/E17)"]
+    assert result.filtered_out == 2
+    # Inclusive: a hit on the since date stays.
+    same_day = SearchQuery(terms="hitzewelle", since=date(2026, 9, 27))
+    assert len(parse_response(raw, same_day, from_cache=False).hits) == 3
+    after = SearchQuery(terms="hitzewelle", since=date(2026, 12, 7))
+    result = parse_response(raw, after, from_cache=False)
+    assert (result.hits, result.filtered_out) == ((), 3)
+
+
+def test_service_error() -> None:
+    raw = load("service_error.json")["response"]
+    with pytest.raises(ServiceError) as info:
+        parse_response(raw, QUERY, from_cache=False)
+    assert info.value.messages == ["Query syntax error: unexpected token"]
+    assert "Query syntax error" in str(info.value)
+    assert isinstance(info.value, MediathekError)
+
+
+def test_service_error_as_string() -> None:
+    with pytest.raises(ServiceError) as info:
+        parse_response({"err": "boom", "result": None}, QUERY, from_cache=False)
+    assert info.value.messages == ["boom"]
+
+
+@pytest.mark.parametrize("err", [None, [], ""])
+def test_empty_err_is_success(err: Any) -> None:
+    raw: dict[str, Any] = {"err": err, "result": {"results": []}}
+    assert parse_response(raw, QUERY, from_cache=False).hits == ()
+
+
+def test_malformed() -> None:
+    with pytest.raises(MalformedResponse):
+        parse_response(load("malformed.json")["response"], QUERY, from_cache=False)
+    bad: list[Any] = [[], {"result": None}, {"result": {"results": "x"}}, {}]
+    for raw in bad:
+        with pytest.raises(MalformedResponse):
+            parse_response(raw, QUERY, from_cache=False)
+
+
+def test_total_unknown_when_absent() -> None:
+    raw: dict[str, Any] = {"result": {"results": []}}
+    assert parse_response(raw, QUERY, from_cache=False).total is None
+
+
+def test_cache_key_stable_under_key_order() -> None:
+    body = build_request(QUERY)
+    reordered = dict(reversed(list(body.items())))
+    assert list(reordered) != list(body)
+    assert cache_key(body) == cache_key(reordered)
+    assert len(cache_key(body)) == 64
+
+
+def test_cache_key_changes_with_sent_fields() -> None:
+    base = cache_key(build_request(QUERY))
+    for other in (
+        SearchQuery(terms="hitzewelle", channel="ard"),
+        SearchQuery(terms="hitzewelle"),
+        SearchQuery(terms="hitzewelle", channel="zdf", size=10),
+        SearchQuery(terms="hitzewelle", channel="zdf", offset=25),
+        SearchQuery(terms="hitzewelle", channel="zdf", fields=("title",)),
+    ):
+        assert cache_key(build_request(other)) != base
+
+
+def test_cache_key_ignores_since() -> None:
+    with_since = SearchQuery(terms="hitzewelle", channel="zdf", since=date(2025, 1, 1))
+    assert cache_key(build_request(with_since)) == cache_key(build_request(QUERY))

@@ -20,6 +20,7 @@ LAYERS: dict[str, int] = {
     "__init__": CORE,
     "state": CORE,
     "subtitles": CORE,
+    "search": CORE,
     "api": ADAPTER,
     "tracing": ADAPTER,
     "config": ADAPTER,
