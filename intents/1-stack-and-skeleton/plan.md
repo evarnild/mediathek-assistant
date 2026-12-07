@@ -526,3 +526,16 @@ mapping. Dotted-key test: adding `"prompts.x": CORE` to LAYERS fails it. One
 equivalent mutant: `parts[1:]` to `parts[1]` in `add` (the layer depends on the
 first part only; the full dotted name only improves messages).
 Divergence: none.
+
+### 2026-12-07: review round 3 rework
+
+Commit: see `git log` (one `§1:` commit). Python tests 59 (unchanged count;
+architecture 34), kit tests 375; `npm run verify` green.
+
+- 1 (W4, W5): `test_real_tree_is_clean` collects `_module_files(SRC)` once and
+  asserts `{"__init__", "cli", "config", "tracing"}` is a subset of the dotted
+  names found, before checking imports. Both mutants (`"srcx"` in `SRC`;
+  `_module_files(SRC / "none")`) now fail that test: KILLED, restored by copy
+  and byte-identical.
+- Nit: the long line in `docs/architecture.md` principle 1 is wrapped.
+Divergence: none.

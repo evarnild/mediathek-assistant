@@ -142,8 +142,11 @@ def _dotted(path: Path, root: Path) -> str:
 
 
 def test_real_tree_is_clean() -> None:
+    files = _module_files(SRC)
+    # Guard: an empty or misplaced walk would make the check below pass vacuously.
+    assert {"__init__", "cli", "config", "tracing"} <= {_dotted(p, SRC) for p in files}
     problems: list[str] = []
-    for path in _module_files(SRC):
+    for path in files:
         problems.extend(check_imports(_dotted(path, SRC), path.read_text(encoding="utf-8")))
     assert problems == []
 
