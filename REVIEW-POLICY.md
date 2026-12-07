@@ -42,8 +42,9 @@ is not a defence.
 
 If `npm run verify` stops running the tests, or a module loses its tests,
 the Attested tier is suspended for those paths until the tests are back.
-**Until §1 adds the product's test suite, only the kit itself (`scripts/`)
-meets this**, so any `src/` change before then is reviewed as Reviewed.
+**Since §1, both the kit (`scripts/`, `npm run test:kit`) and the product
+(`src/`, the pytest suite) meet this**; a `src/` module without tests falls
+back to Reviewed.
 
 ### Against rubber-stamping
 
@@ -74,7 +75,7 @@ a hook in a real session) and record that you did, before the merge.
 
 - **When one is owed.** `/review` sets `live-check: owed` when any of these
   holds:
-  1. the diff touches a runtime path listed here. the product's runtime
+  1. the diff touches a runtime path listed here. The product's runtime
      paths are `src/mediathek/cli.py` (entry point), `api.py`, `tracing.py`
      (integration adapters), `graph.py`, `nodes.py` and `baseline.py`;
   2. the diff touches `.claude/settings.json` (its hooks run in every

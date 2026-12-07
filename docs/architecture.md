@@ -22,7 +22,9 @@ needs; reviews cite them by number.
    package `__init__`), in `src/mediathek/`. It imports only the standard
    library, `pydantic` and other core modules. It never imports `httpx`,
    `langfuse`, `langchain*`, `langgraph*`, `anthropic`, `pydantic_settings`
-   or `config`. *Enforced* by `tests/test_architecture.py`, which also
+   or `config`; `langchain*` and `langgraph*` match by name prefix. It does
+   not read the environment (`os.environ`, `os.getenv`, `os.putenv`).
+   *Enforced* by `tests/test_architecture.py`, which also
    proves on fixture sources that each rule fires.
 2. **Dependencies point one way.** A module imports only from its own layer
    or the layers below; skipping a layer downwards is allowed. *Enforced* by
@@ -32,7 +34,7 @@ needs; reviews cite them by number.
    | Layer | Modules | May import |
    | --- | --- | --- |
    | core (pure) | `state`, `subtitles` | stdlib, `pydantic`, other core modules |
-   | adapters (I/O) | `api`, `tracing`, `config` | the core, and I/O libraries (`httpx`, `langfuse`, `pydantic_settings`) |
+   | adapters (I/O) | `api`, `tracing`, `config` | the core, and I/O libraries (`httpx`, `langfuse`, `langchain_core` for callback types, `pydantic_settings`) |
    | agents | `nodes`, `graph`, `baseline` | the core, the adapters, LangGraph and LangChain |
    | entry | `cli` | anything |
 
