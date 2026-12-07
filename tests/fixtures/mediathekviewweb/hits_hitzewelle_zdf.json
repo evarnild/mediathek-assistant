@@ -1,0 +1,79 @@
+{
+  "request": {
+    "queries": [
+      {
+        "fields": [
+          "title",
+          "topic",
+          "description"
+        ],
+        "query": "hitzewelle"
+      },
+      {
+        "fields": [
+          "channel"
+        ],
+        "query": "zdf"
+      }
+    ],
+    "sortBy": "timestamp",
+    "sortOrder": "desc",
+    "future": false,
+    "offset": 0,
+    "size": 3
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "channel": "ZDF-tivi",
+          "topic": "Zogg",
+          "title": "Versumpft (S01/E17)",
+          "description": "Es wütet eine schlimme Hitzewelle und Fifi hat sich einen Sonnenbrand geholt. Die Ärzte empfehlen ihr, sich zu Ferdinand in den Sumpf zu gesellen. Das soll ihren Sonnenbrand lindern.",
+          "timestamp": 1796526000,
+          "duration": 653,
+          "size": 212860928,
+          "url_website": "https://www.zdf.de/video/animation/zogg-104/folge17-versumpft-100",
+          "url_subtitle": "https://utstreaming.zdf.de/mtt/tivi/26/11/261130_folge17_versumpft_zog/3/F1055451_hoh_deu_Zogg_Versumpft.xml",
+          "filmlisteTimestamp": 1796544660,
+          "id": "nLb44iOl9+Z3fhUS1D2dTlZppJwRx4Yu5BwEbZKW+l8="
+        },
+        {
+          "channel": "ZDF",
+          "topic": "Bettys Diagnose",
+          "title": "Hitzewelle (S07/E05)",
+          "description": "Eine Hitzewelle macht dem Team der Klinik zu schaffen. Ausgerechnet jetzt muss Mechthild die wichtigen Quartalsberichte fertigstellen.",
+          "timestamp": 1790491620,
+          "duration": 2586,
+          "size": 917504000,
+          "url_website": "https://www.zdf.de/video/serien/bettys-diagnose-106/hitzewelle-120",
+          "url_subtitle": "https://utstreaming.zdf.de/mtt/zdf/20/10/201016_1925_sendung_bet/5/F1024175_hoh_deu_Bettys_Diagnose_Hitzewelle_270320.xml",
+          "filmlisteTimestamp": 1791170580,
+          "id": "q1DrBspqxN9T4A3RkfdlDYBXLhLQm5wY9fajkLQvVho="
+        },
+        {
+          "channel": "ZDF",
+          "topic": "Bettys Diagnose",
+          "title": "Hitzewelle (S07/E05) (Audiodeskription)",
+          "description": "Eine Hitzewelle macht dem Team der Klinik zu schaffen. Ausgerechnet jetzt muss Mechthild die wichtigen Quartalsberichte fertigstellen.",
+          "timestamp": 1790491620,
+          "duration": 2586,
+          "size": 917504000,
+          "url_website": "https://www.zdf.de/video/serien/bettys-diagnose-106/hitzewelle-120",
+          "url_subtitle": "",
+          "filmlisteTimestamp": 1791170580,
+          "id": "4X8JW9kxED0h/UFoNwiuThyOSnvItxyypk3+SrK45+8="
+        }
+      ],
+      "queryInfo": {
+        "filmlisteTimestamp": 1796663460,
+        "searchEngineTime": "3.34",
+        "resultCount": 3,
+        "totalResults": 167,
+        "totalRelation": "eq",
+        "totalEntries": 717211
+      }
+    },
+    "err": null
+  }
+}
