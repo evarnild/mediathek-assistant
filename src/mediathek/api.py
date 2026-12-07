@@ -6,12 +6,15 @@ Adapter (I/O). The pure query building and parsing live in `search.py`. Be a goo
 videos are never downloaded.
 """
 
+import contextlib
 import json
 import os
 import threading
 import time
+import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime
+from http.cookiejar import Cookie, CookieJar, CookiePolicy
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
@@ -43,6 +46,26 @@ class RequestFailed(MediathekError):
         super().__init__(f"request failed after {attempts} {noun}: {cause}")
 
 
+class _NoCookies(CookiePolicy):
+    """A cookie policy that stores nothing and returns nothing: the client sends no cookies."""
+
+    netscape = True
+    rfc2965 = False
+    hide_cookie2 = False
+
+    def set_ok(self, cookie: Cookie, request: urllib.request.Request) -> bool:
+        return False
+
+    def return_ok(self, cookie: Cookie, request: urllib.request.Request) -> bool:
+        return False
+
+    def domain_return_ok(self, domain: str, request: urllib.request.Request) -> bool:
+        return False
+
+    def path_return_ok(self, path: str, request: urllib.request.Request) -> bool:
+        return False
+
+
 def _retryable(status: int) -> bool:
     return status == 429 or status >= 500
 
@@ -70,6 +93,7 @@ class MediathekClient:
         self._last_start: float | None = None
         self._http = httpx.Client(
             transport=transport,
+            cookies=CookieJar(policy=_NoCookies()),
             timeout=settings.http_timeout_s,
             headers={"User-Agent": settings.user_agent, "Content-Type": "text/plain"},
         )
@@ -123,8 +147,11 @@ class MediathekClient:
             return None
 
     def _store(self, key: str, body: dict[str, Any], raw: Any) -> None:
-        """Write the entry atomically: a temporary file in the same folder, then a rename."""
-        self._cache_dir.mkdir(parents=True, exist_ok=True)
+        """Write the entry atomically: a temporary file in the same folder, then a rename.
+
+        Best effort (spec B9): when the write or the rename fails, the temporary file is
+        removed and the entry is simply not written; the caller still has its answer.
+        """
         entry = {
             "request": body,
             "fetched_at": datetime.now(UTC).isoformat(),
@@ -132,8 +159,13 @@ class MediathekClient:
         }
         target = self._cache_dir / f"{key}.json"
         temporary = Path(f"{target}.{os.getpid()}.{threading.get_ident()}.tmp")
-        temporary.write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(temporary, target)
+        try:
+            self._cache_dir.mkdir(parents=True, exist_ok=True)
+            temporary.write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(temporary, target)
+        except OSError:
+            with contextlib.suppress(OSError):
+                temporary.unlink(missing_ok=True)
 
     # -- the service ------------------------------------------------------------------
 
