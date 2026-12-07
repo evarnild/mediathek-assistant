@@ -14,5 +14,4 @@ decisions:
 - Layers are enforced by `tests/test_architecture.py` (core, adapters, agents, entry), with no extra dependency.
 open questions:
 - Langfuse host: cloud or self-hosted (the default is the cloud URL).
-later: docs/backlog.md (distil a tagger; after session 1)
 next: 1.1 api.py (the MediathekViewWeb client, cache, one request per second, recorded-response tests)
