@@ -121,8 +121,20 @@ describe('checkChange', () => {
     const files = Array.from({ length: 6 }, (_, i) => ({ path: `docs/a${i}.md`, added: 1, deleted: 0 }));
     expect(checkChange(base({ ...adj, diff: files })).routes.join()).toMatch(/6 files/);
 
-    const rules = checkChange(base({ ...adj, diff: [{ path: 'src/core/config.ts', added: 1, deleted: 1 }] }));
+    const rules = checkChange(base({ ...adj, diff: [{ path: 'src/mediathek/graph.py', added: 1, deleted: 1 }] }));
     expect(rules.routes.join()).toMatch(/core code/);
+  });
+
+  it('knows which mediathek modules are core code', () => {
+    const adj = { branch: 'adjust/27-copy', metadata: meta({ type: 'adjustment' }), intentFiles: ['intent.md', 'metadata.yml'] };
+    const touch = (path) => checkChange(base({ ...adj, diff: [{ path, added: 1, deleted: 1 }] })).routes.join();
+    for (const core of ['state', 'subtitles', 'api', 'nodes', 'graph', 'baseline']) {
+      expect(touch(`src/mediathek/${core}.py`), core).toMatch(/core code/);
+    }
+    expect(touch('src/mediathek/prompts/planner.md')).toMatch(/core code/);
+    for (const plumbing of ['src/mediathek/cli.py', 'src/mediathek/config.py', 'src/mediathek/tracing.py']) {
+      expect(touch(plumbing), plumbing).not.toMatch(/core code/);
+    }
   });
 
   it('does not count intents/ artefacts toward the adjustment limits', () => {
@@ -160,7 +172,7 @@ describe('checkChange', () => {
         branch: 'feat/27-x',
         metadata: meta({ type: 'feature', spec_accepted: '2026-10-07' }),
         intentFiles: ['intent.md', 'spec.md', 'plan.md', 'metadata.yml'],
-        diff: [{ path: 'src/core/triage.ts', added: 30, deleted: 2 }],
+        diff: [{ path: 'src/mediathek/nodes.py', added: 30, deleted: 2 }],
       }),
     );
     expect(r.routes.join()).toMatch(/Core code .* no test change/);

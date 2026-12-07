@@ -16,13 +16,16 @@ status.
 ## Snapshot
 
 - 2026-12-07: repository created with the AI-native SDLC kit (ai-sdlc-kit).
-  There is no product code yet. Stack: intended stack Python 3.12 + uv, LangGraph, langchain-anthropic, Pydantic, httpx, pytest, Langfuse, confirmed by §1.
+- §1: stack confirmed. Python 3.12 + uv, Pydantic, Langfuse, pytest, ruff
+  and mypy are in. LangGraph, langchain-anthropic, httpx and
+  langgraph-checkpoint-sqlite arrive with the intent that first imports
+  them. The skeleton is in place: typed config, a Langfuse tracing hook
+  that is off without keys, a stub `mediathek` CLI, and an import-layer
+  test. `npm run verify` checks the kit and the Python code. Working notes
+  are in `PROGRESS.md`. The handover brief is `outline.md`.
 
 ## Next
 
-- The first intent (id 1, the one `npm run queue -- --next-id` prints):
-  confirm the Python 3.12 + uv, LangGraph, langchain-anthropic, Pydantic, httpx, pytest, Langfuse stack and build the project skeleton. Extend `npm run verify`
-  with build, lint and test. Write `CLAUDE.md` → "Architecture". Narrow
-  `CORE_CODE`. Name the live-check and Reviewed-tier paths. Define
-  `npm run setup:worktree` if a fresh worktree needs dependencies. Start it
-  with `/intent --feature`.
+- Outline step 1.1: `api.py`, the MediathekViewWeb client with an on-disk
+  cache, one request per second and recorded-response tests. Start it with
+  `/intent --feature`.

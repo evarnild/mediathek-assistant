@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "SDLC kit only for now; the stack is §1's decision. The kit's scripts need Node ≥ 22 and nothing else.",
+  "description": "AI-native SDLC kit plus the mediathek Python product (uv); the kit needs Node ≥ 22.",
   "engines": { "node": ">=22" },
   "scripts": {
     "test:kit": "node --test \"scripts/*.test.mjs\"",
@@ -14,6 +14,8 @@
     "spawn": "node scripts/spawn-intent.mjs",
     "sessions": "node scripts/sessions.mjs",
     "deliver": "node scripts/deliver.mjs",
-    "verify": "npm run test:kit"
+    "setup:worktree": "uv sync --locked",
+    "verify:py": "uv run ruff check && uv run ruff format --check && uv run mypy && uv run pytest",
+    "verify": "npm run test:kit && npm run verify:py"
   }
 }

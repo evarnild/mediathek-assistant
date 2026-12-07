@@ -12,20 +12,36 @@ Each principle says how it is checked:
 - **Judged**: review pass 10 reads the plan's "Where this goes" section and
   the diff against it.
 
-The stack is §1's decision, so principles 1 and 2 are placeholders until
-then. §1 names the layers, says which import rules enforce them (a lint rule,
-or a test that proves each rule fires), and narrows `BUDGETED` and
-`BUDGET_EXCLUDE` in `scripts/size-budget-lib.mjs` (principle 8). Add, renumber
-or drop principles as the project needs; reviews cite them by number.
+The layer table for principles 1 and 2 lives once, in
+`tests/test_architecture.py`. Add, renumber or drop principles as the project
+needs; reviews cite them by number.
 
 ## Layers and dependencies
 
-1. **The core stays pure.** <§1: the folders holding the domain logic, and
-   what they never import (frameworks, I/O, UI, model SDKs).> *Judged* until
-   an import rule enforces it.
-2. **Dependencies point one way.** <§1: the layers in order, for example
-   `ui` → `app` → `domain`, never back up; skipping a layer downwards is
-   allowed.> *Judged* until an import rule enforces it.
+1. **The core stays pure.** The core is `state` and `subtitles` (and the
+   package `__init__`), in `src/mediathek/`. It imports only the standard
+   library, `pydantic` and other core modules. It never imports `httpx`,
+   `langfuse`, `langchain*`, `langgraph*`, `anthropic`, `pydantic_settings`
+   or `config`; `langchain*` and `langgraph*` match by name prefix. It does
+   not read the environment (`os.environ`, `os.getenv`, `os.putenv`). The
+   enforcement is a denylist of named libraries plus a syntactic check of `os`
+   environment reads (aliased or dynamic imports are not caught).
+   *Enforced* by `tests/test_architecture.py`, which also
+   proves on fixture sources that each rule fires.
+2. **Dependencies point one way.** A module imports only from its own layer
+   or the layers below; skipping a layer downwards is allowed. *Enforced* by
+   `tests/test_architecture.py`, which also fails on a module missing from
+   its table.
+
+   | Layer | Modules | May import |
+   | --- | --- | --- |
+   | core (pure) | `state`, `subtitles` | stdlib, `pydantic`, other core modules |
+   | adapters (I/O) | `api`, `tracing`, `config` | the core, and I/O libraries (`httpx`, `langfuse`, `langchain_core` for callback types, `pydantic_settings`) |
+   | agents | `nodes`, `graph`, `baseline` | the core, the adapters, LangGraph and LangChain |
+   | entry | `cli` | anything |
+
+   The size budget (principle 8) covers `src/**/*.py` and the kit's
+   `scripts/**/*.mjs`; `.venv/` is excluded.
 
 ## Where logic lives
 

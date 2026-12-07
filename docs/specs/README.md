@@ -1,0 +1,22 @@
+# Specs index
+
+This is an index only. A spec's text lives in `intents/<id>-*/spec.md`, once
+(principle 4); nothing else lives in `docs/specs/`. Each row links to the spec
+of the § that builds the outline step, or says "not started".
+
+| Outline step | What | Spec |
+| --- | --- | --- |
+| 0 | Skeleton | [§1](../../intents/1-stack-and-skeleton/spec.md) |
+| 1.1 | `api.py` | not started |
+| 1.2 | `subtitles.py` | not started |
+| 1.3 | `baseline.py` and `cli.py` | not started |
+| 1.4 | `evals/questions.yaml` | not started |
+| 2.1 | `state.py` and planner | not started |
+| 2.2 | `search_worker` with `Send` fan-out | not started |
+| 2.3 | `subtitle_reader` and `synthesiser` | not started |
+| 2.4 | Langfuse tracing per node, cost tally | not started |
+| 3.1 | Verifier with loop limit | not started |
+| 3.2 | `editor_review` with `interrupt()` | not started |
+| 3.3 | LLM judge | not started |
+| 3.4 | `run_eval.py` and the comparison | not started |
+| 3.5 | Security check (injected instructions) | not started |

@@ -1,0 +1,59 @@
+"""The one typed settings object: every limit, model name and credential lives here."""
+
+from pathlib import Path
+from typing import Any
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from mediathek import __version__
+
+
+class Settings(BaseSettings):
+    """Settings from the environment and a `.env` file; the environment wins."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="MEDIATHEK_",
+        env_file=".env",
+        extra="ignore",
+    )
+
+    # Current Claude 5 model IDs as of 2026-12, overridable with MEDIATHEK_MODEL_*.
+    # Strong: planner, synthesiser, verifier (the owner chose Sonnet 5.5 for now).
+    model_strong: str = "claude-sonnet-5-5"
+    # Cheap: workers.
+    model_cheap: str = "claude-haiku-5-5"
+
+    max_workers: int = Field(default=5, ge=1, le=5)
+    max_verifier_loops: int = Field(default=2, ge=1, le=2)
+    run_token_budget: int = Field(default=200_000, gt=0)
+    http_timeout_s: float = Field(default=20.0, gt=0)
+    user_agent: str = f"mediathek-assistant/{__version__} (research prototype)"
+    cache_dir: Path = Path("data/cache")
+
+    # Provider credentials keep the providers' standard names (no prefix).
+    anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
+    langfuse_public_key: SecretStr | None = Field(
+        default=None, validation_alias="LANGFUSE_PUBLIC_KEY"
+    )
+    langfuse_secret_key: SecretStr | None = Field(
+        default=None, validation_alias="LANGFUSE_SECRET_KEY"
+    )
+    langfuse_host: str = Field(
+        default="https://cloud.langfuse.com", validation_alias="LANGFUSE_HOST"
+    )
+
+    @field_validator(
+        "anthropic_api_key", "langfuse_public_key", "langfuse_secret_key", mode="before"
+    )
+    @classmethod
+    def _blank_credential_is_unset(cls, value: Any) -> Any:
+        """`KEY=` in .env.example copied to .env means unset, not an empty key."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+
+def load_settings() -> Settings:
+    """Load the settings from the environment and `.env` in the working directory."""
+    return Settings()

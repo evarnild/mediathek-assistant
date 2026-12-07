@@ -419,3 +419,123 @@ No test calls a model, Langfuse or the network.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-07 — all seven subtasks (implementer)
+
+Commits: `e802d24` project and verify chain; `8c18911` settings; tracing,
+CLI, architecture test and kit-narrowing commits (see `git log`); the
+documents commit last. Python tests: 38 (config 11, tracing 5, cli 4,
+architecture 17, version 1); kit tests: 375 (all green).
+
+Langfuse, read from the installed package (langfuse with `py.typed`, no
+mypy override needed): `langfuse.langchain.CallbackHandler` is
+`LangchainCallbackHandler(*, public_key=None, trace_context=None)`; it takes
+no secret key or host, and calls `get_client(public_key=...)`. Credentials
+belong on `langfuse.Langfuse(public_key, secret_key, base_url|host, ...)`,
+which registers itself as the singleton for its public key. So `_make_handler`
+builds the `Langfuse` client first, then the handler by public key. The SDK
+exports spans in a background thread (no network at construction) and logs
+failures as warnings. Importing `langfuse.langchain` needs `langchain-core>=1`
+(added; v1.9.2 installed). Dependencies added: pydantic, pydantic-settings,
+langfuse, langchain-core; dev ruff, mypy, pytest.
+
+Divergences:
+- The client is built with `base_url=` rather than `host=`: in the SDK
+  `LANGFUSE_BASE_URL` in the environment beats `host`, which would silently
+  override the configured host. The test asserts the arguments.
+- Added a validator: a blank credential (`KEY=` copied from `.env.example`)
+  is unset, otherwise tracing would turn on with empty keys. Test added.
+- `OVERVIEW.md` is not edited (the implementer rules forbid it); the plan's
+  Snapshot/Next rewrite is left to the coordinator.
+- Per-commit checks for subtasks 2 to 5 ran `npm run verify:py` (the kit
+  tests are untouched there); the full `npm run verify` ran for 1, 6 and 7.
+- Kit tests moved off `src/` assumptions: `scripts/deliver.test.mjs` used
+  `src/x18.txt` as a core file; it now uses `src/mediathek/graph.py` and
+  `nodes.py`. Size-budget fixtures changed from `.ts` to `.py`.
+- `ruff format` needed no `line-ending` pin.
+
+### Round 1 rework (2026-12-07)
+
+Commits: `9c456f3` (code and tests), `730dd28` (docs). Tests: Python 56
+(architecture 31, cli 5, config 13, tracing 6, version 1), kit 375, all green.
+
+What each finding became:
+- 1 (prefix): `langchain*`/`langgraph*` match by prefix in
+  `tests/test_architecture.py`; fixtures `langchain_openai`, `langgraph_sdk`,
+  `langchain_community.chat_models`. Killed by `test_checker_flags_violations`.
+- 2 (K4-K7): the kit test loops over the six modules plus `prompts/`; mutants
+  dropping `state`, `subtitles`, `api` or `baseline` each fail it.
+- 4: README states the stack, uv, `setup:worktree`, `uv run mediathek ask|config`.
+- 5 (P3): `test_unrelated_dotenv_key_is_ignored`.
+- 6 (P24): `test_whitespace_environment_credential_is_unset` and
+  `test_whitespace_secret_key_means_tracing_off`.
+- 7 (P4): `populate_by_name` removed.
+- 8 (C11): `test_no_command_is_usage_error`.
+- 9 (nested): the checker takes dotted names, resolves a module by its own
+  entry or nearest listed package, and resolves relative imports by package;
+  `test_real_tree_is_clean` and `test_every_module_is_listed` walk all
+  subfolders; nested fixtures patch the table with `monkeypatch.setitem`, so
+  the real table stays in the test only.
+- 10 (os.environ): `os.environ/getenv/putenv` attributes and
+  `from os import ...` flagged in the core; fixtures, plus an accept case for
+  a non-core module and for `os.path` in the core.
+- 11: `langchain_core` in the adapters row of `docs/architecture.md` and
+  `CLAUDE.md`; principle 1 also states the prefix and environment rules.
+- 12, 13: `REVIEW-POLICY.md` lines 45 and 77 amended.
+- 14 (dead code): `CORE_FORBIDDEN_MODULES` removed; a core import of `config`
+  is already a higher-layer violation, still covered by its fixture.
+- 19: `tests/conftest.py` also clears `LANGSMITH_*` and `LANGCHAIN_*`.
+
+Mutants rerun by copy-and-restore, all killed: K4-K7, P3, P24, C11, prefix off,
+os attribute off, `from os import` off, nested-prefix lookup off.
+
+Divergence: the new tracing test for whitespace keys is an addition to B7's
+config test, both kept.
+
+### 2026-12-07: review round 2 rework
+
+Commit: 0974554 (code, tests, docs). Python tests 59 (architecture 34, cli 5,
+config 13, tracing 6, version 1); kit tests 375 unchanged; `npm run verify` green.
+
+- 1: `_module_files(root)` and `_dotted(path, root)` take a root;
+  `test_module_walk_reaches_subfolders` builds `prompts/planner.py` and `cli.py`
+  in `tmp_path` and expects `["cli", "prompts.planner"]`. Kills `rglob` to `glob`
+  and `_dotted` to `path.stem`.
+- 4, 5 (owner: spec B13 as amended): the layer table holds top-level names only;
+  `_layer_of` is now `LAYERS.get(name.split(".")[0])`, so the nearest-package
+  search and dotted-entry lookup are gone. `test_layer_table_has_top_level_names_only`
+  rejects any dotted key. Fixtures with `prompts` patched in cover every import
+  form (`from mediathek.prompts import planner`, `import mediathek.prompts.planner`,
+  `from .writer import W`, `from ..graph import G`, `from . import y`,
+  `prompts.__init__`), and a second fixture with `prompts` at the agent layer
+  flags each form from a lower layer.
+- 2 (AR9): `from .writer import W` in `prompts.planner` asserted clean.
+- 3 (AR18): accept case `("state", "x = settings.environ\n")`.
+- 6: `package.json` description reworded.
+- 7: one sentence in `docs/architecture.md` principle 1 (denylist plus
+  syntactic `os` check; aliased or dynamic imports not caught).
+
+Mutants (single replace, restored by copy), all KILLED: rglob to glob and
+`_dotted` to stem (`test_module_walk_reaches_subfolders`); `_layer_of` full name
+or last part, package empty, `from . import` base dropped
+(`test_nested_module_takes_its_subpackage_layer`); `from .x` base dropped, level
+ignored (`test_every_import_form_of_a_subpackage_module_is_layered`); `id == "os"`
+to `!= ""` (accept case); prefix off, `> layer` shifted, unlisted unreported,
+unlisted as core, `os.` attribute off, `from os import` off, dunder `__init__`
+mapping. Dotted-key test: adding `"prompts.x": CORE` to LAYERS fails it. One
+equivalent mutant: `parts[1:]` to `parts[1]` in `add` (the layer depends on the
+first part only; the full dotted name only improves messages).
+Divergence: none.
+
+### 2026-12-07: review round 3 rework
+
+Commit: see `git log` (one `§1:` commit). Python tests 59 (unchanged count;
+architecture 34), kit tests 375; `npm run verify` green.
+
+- 1 (W4, W5): `test_real_tree_is_clean` collects `_module_files(SRC)` once and
+  asserts `{"__init__", "cli", "config", "tracing"}` is a subset of the dotted
+  names found, before checking imports. Both mutants (`"srcx"` in `SRC`;
+  `_module_files(SRC / "none")`) now fail that test: KILLED, restored by copy
+  and byte-identical.
+- Nit: the long line in `docs/architecture.md` principle 1 is wrapped.
+Divergence: none.

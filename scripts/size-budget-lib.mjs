@@ -21,20 +21,18 @@ export function countLines(text) {
 
 const norm = (p) => p.replace(/\\/g, '/');
 
-// Which files the budget covers. Stack-neutral until §1 chooses the stack:
-// §1 narrows BUDGETED to the stack's source files and adds generated or
-// vendored files to BUDGET_EXCLUDE (as it narrows CORE_CODE in
-// intent-check-lib.mjs), and says so in docs/architecture.md.
+// Which files the budget covers: the product's Python sources and the kit's
+// own scripts (the stack is Python, see docs/architecture.md).
 
 /** Hand-written source files, by folder and extension. */
-export const BUDGETED = [/^(src|scripts|server|tools|lib|app)\/.+\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|cs|rb|php|swift)$/];
+export const BUDGETED = [/^src\/.+\.py$/, /^scripts\/.+\.mjs$/];
 
 /** Tests (any common naming), generated and vendored files. */
 export const BUDGET_EXCLUDE = [
   /\.(test|spec)\.[^/]+$/,
   /(^|\/)test_[^/]+\.py$/,
   /_test\.(py|go)$/,
-  /(^|\/)(__tests__|tests?|generated|vendor|node_modules)\//,
+  /(^|\/)(__tests__|tests?|generated|vendor|node_modules|\.venv)\//,
 ];
 
 /** A budgeted file matches a BUDGETED pattern and no BUDGET_EXCLUDE one. */

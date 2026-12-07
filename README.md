@@ -4,15 +4,20 @@ A multi-agent LangGraph prototype that answers editorial research questions abou
 
 Run with the AI-native SDLC from the start.
 
-So far the repository holds only the process kit. What gets built, and with
-which stack, is decided by §1. See [`sdlc.md`](sdlc.md) for how a change
-moves from intent to merge, [`OVERVIEW.md`](OVERVIEW.md) for the snapshot,
-and `npm run queue` for what is queued.
+The repository holds the AI-native SDLC kit and the Python product under
+`src/mediathek/` (Python 3.12 with uv, LangGraph, langchain-anthropic,
+Pydantic, httpx, pytest and Langfuse; `pyproject.toml` installs what the
+code imports so far). See [`sdlc.md`](sdlc.md) for how a change moves from
+intent to merge, [`OVERVIEW.md`](OVERVIEW.md) for the snapshot, and
+`npm run queue` for what is queued.
 
 ```
+npm run setup:worktree  # uv sync --locked: the Python environment
 npm run verify        # the one check before a change is done
 npm run check:intent  # does this branch match its intent?
 npm run queue         # every intent by status, generated from metadata.yml
+uv run mediathek ask "<question>"  # the CLI (a stub for now)
+uv run mediathek config            # the effective settings, secrets hidden
 ```
 
-The kit needs Node ≥ 22 and nothing else.
+Prerequisites: Node ≥ 22 for the kit, and [uv](https://docs.astral.sh/uv/) for the Python product.

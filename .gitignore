@@ -10,3 +10,12 @@ dist/
 
 # Per-worktree session brief.
 CLAUDE.local.md
+
+# Python project and secrets.
+.env
+.venv/
+data/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
