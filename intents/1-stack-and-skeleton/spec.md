@@ -61,7 +61,7 @@ than repeating them, and records the decisions that have no other home.
 
   | Setting | Default |
   | --- | --- |
-  | strong model (planner, synthesiser, verifier) | `claude-opus-5-5` |
+  | strong model (planner, synthesiser, verifier) | `claude-sonnet-5-5` (the owner's choice, 2026-12-07: "use sonnet 5.5 for the planner for now") |
   | cheap model (workers) | `claude-haiku-5-5` |
   | `max_workers` | `5` |
   | `max_verifier_loops` | `2` |
@@ -226,7 +226,7 @@ than repeating them, and records the decisions that have no other home.
   without status or gates (B24). Comment site: the header of
   `docs/specs/README.md` and the top of `PROGRESS.md`.
 - **"Don't hard-code outdated [model names]" (`outline.md`).** The defaults
-  in B5 are the current model IDs, Claude 5 family, as of 2026-12. They live
+  in B5 are current model IDs, Claude 5 family, as of 2026-12. They live
   in `config.py` only and can be overridden by `MEDIATHEK_*` variables.
   That is "in config", not hard-coded in a node. Comment site: the two
   model fields.
@@ -340,11 +340,12 @@ than repeating them, and records the decisions that have no other home.
 
 ## Assumptions I made
 
-- **Model defaults are Opus 5.5 and Haiku 5.5:** `claude-opus-5-5` for the
-  strong roles and `claude-haiku-5-5` for the workers. The outline asks for
-  "a strong model" and "a cheap fast model". Sonnet 5.5 would make the
-  strong role cheaper, and you can switch with one environment variable. The
-  eval's cost comparison will show whether to.
+- **The strong model's default is Sonnet 5.5, `claude-sonnet-5-5`.** You
+  said "use sonnet 5.5 for the planner for now" when you accepted the spec.
+  I applied that to the whole strong role (planner, synthesiser, verifier),
+  because B5 has one setting for the role and the spec has no setting per
+  node. Opus 5.5 is one environment variable away. The workers keep Haiku
+  5.5, `claude-haiku-5-5`.
 - **The run budget is in tokens (200000), not money.** Token counts come
   straight from the API, but a money figure needs a price table that would
   drift. A cost tally can come with the graph intent.

@@ -9,14 +9,14 @@ review_tier: reviewed    # touches scripts/intent-check-lib.mjs, REVIEW-POLICY.m
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
 # an agent recorded it on your request. Leave empty until passed.
 intent_accepted: 2026-12-07 by-agent
-spec_accepted:           # feature only
+spec_accepted: 2026-12-07 by-agent    # owner: "accept the spec" (with the strong model set to Sonnet 5.5)
 plan_approved:           # feature, fix, refactor
 live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-07 by-agent    # owner: "yes /auto 1"
 auto_round:              # /auto only: the review round a stopped run is in, 1 to 3
-auto_stopped: spec drafted, waiting for spec_accepted
+auto_stopped:
 follows_up:              # fix only: id of the intent whose change caused this defect, if known
 links:
 blocked_by:
