@@ -77,7 +77,10 @@ than repeating them, and records the decisions that have no other home.
 - **B7.** Credentials are optional when the settings load. A missing
   `ANTHROPIC_API_KEY` fails only where a model is called, which is not in
   §1. Credentials are secret types. Their `repr` and `str` never show the
-  value, and nothing in the package logs or prints them.
+  value, and nothing in the package logs or prints them. A credential that
+  is empty or only whitespace counts as unset, so a `KEY=` line copied
+  from `.env.example` leaves tracing off. *(Amended in round 1, by the
+  owner's decision of 2026-12-07.)*
 
 ### Tracing (`src/mediathek/tracing.py`)
 
@@ -111,17 +114,28 @@ than repeating them, and records the decisions that have no other home.
   | Layer | Modules | May import |
   | --- | --- | --- |
   | core (pure) | `state`, `subtitles` | stdlib, `pydantic`, other core modules |
-  | adapters (I/O) | `api`, `tracing`, `config` | the core, and I/O libraries (`httpx`, `langfuse`, `pydantic_settings`) |
+  | adapters (I/O) | `api`, `tracing`, `config` | the core, and I/O libraries (`httpx`, `langfuse`, `pydantic_settings`), plus `langchain_core` for the callback types `tracing` returns |
   | agents | `nodes`, `graph`, `baseline` | the core, the adapters, LangGraph and LangChain |
   | entry | `cli` | anything |
 
   The core never imports `httpx`, `langfuse`, `langchain*`, `langgraph*`,
-  `anthropic` or `os.environ`-reading helpers.
+  `anthropic` or `os.environ`-reading helpers. `langchain*` and
+  `langgraph*` match by name prefix, so `langchain_openai` and
+  `langgraph_sdk` are forbidden too. *(Amended in round 1, by the owner's
+  decision of 2026-12-07: the prefix wording, and `langchain_core` in the
+  adapters row.)*
 - **B13.** An architecture test, `tests/test_architecture.py`, reads every
   module under `src/mediathek/` with `ast`. It fails when:
   - a module imports from a layer above its own;
   - a core module imports one of the libraries B12 forbids;
-  - a module isn't in the layer table at all.
+  - a module isn't in the layer table at all;
+  - a core module reads the environment: `os.environ`, `os.getenv`,
+    `os.putenv`, or `from os import environ, getenv`.
+
+  Modules in subfolders are checked too. The table names each one by its
+  dotted path below `mediathek` (for example `prompts.planner`), or names
+  a whole subpackage (`prompts`) whose modules all sit in one layer.
+  *(Amended in round 1, by the owner's decision of 2026-12-07.)*
 
   So every new module has to be placed in the table, which lives once in
   the test. The test also proves its own rules fire, on a fixture of a
