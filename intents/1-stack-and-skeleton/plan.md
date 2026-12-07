@@ -491,3 +491,38 @@ os attribute off, `from os import` off, nested-prefix lookup off.
 
 Divergence: the new tracing test for whitespace keys is an addition to B7's
 config test, both kept.
+
+### 2026-12-07: review round 2 rework
+
+Commit: 0974554 (code, tests, docs). Python tests 59 (architecture 34, cli 5,
+config 13, tracing 6, version 1); kit tests 375 unchanged; `npm run verify` green.
+
+- 1: `_module_files(root)` and `_dotted(path, root)` take a root;
+  `test_module_walk_reaches_subfolders` builds `prompts/planner.py` and `cli.py`
+  in `tmp_path` and expects `["cli", "prompts.planner"]`. Kills `rglob` to `glob`
+  and `_dotted` to `path.stem`.
+- 4, 5 (owner: spec B13 as amended): the layer table holds top-level names only;
+  `_layer_of` is now `LAYERS.get(name.split(".")[0])`, so the nearest-package
+  search and dotted-entry lookup are gone. `test_layer_table_has_top_level_names_only`
+  rejects any dotted key. Fixtures with `prompts` patched in cover every import
+  form (`from mediathek.prompts import planner`, `import mediathek.prompts.planner`,
+  `from .writer import W`, `from ..graph import G`, `from . import y`,
+  `prompts.__init__`), and a second fixture with `prompts` at the agent layer
+  flags each form from a lower layer.
+- 2 (AR9): `from .writer import W` in `prompts.planner` asserted clean.
+- 3 (AR18): accept case `("state", "x = settings.environ\n")`.
+- 6: `package.json` description reworded.
+- 7: one sentence in `docs/architecture.md` principle 1 (denylist plus
+  syntactic `os` check; aliased or dynamic imports not caught).
+
+Mutants (single replace, restored by copy), all KILLED: rglob to glob and
+`_dotted` to stem (`test_module_walk_reaches_subfolders`); `_layer_of` full name
+or last part, package empty, `from . import` base dropped
+(`test_nested_module_takes_its_subpackage_layer`); `from .x` base dropped, level
+ignored (`test_every_import_form_of_a_subpackage_module_is_layered`); `id == "os"`
+to `!= ""` (accept case); prefix off, `> layer` shifted, unlisted unreported,
+unlisted as core, `os.` attribute off, `from os import` off, dunder `__init__`
+mapping. Dotted-key test: adding `"prompts.x": CORE` to LAYERS fails it. One
+equivalent mutant: `parts[1:]` to `parts[1]` in `add` (the layer depends on the
+first part only; the full dotted name only improves messages).
+Divergence: none.
