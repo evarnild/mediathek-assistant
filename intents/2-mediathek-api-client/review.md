@@ -1,0 +1,344 @@
+<!-- generated-by: mediathek-assistant/review@0.3.0 -->
+# §2 review: MediathekViewWeb client with on-disk cache, rate limit and recorded-response tests
+
+verdict: rework
+tier: reviewed
+reviewed-commit: cae9baa4fa988cd2a2835a28ce75176e7319842a
+round: 1
+sampled: no
+run: auto
+live-check: owed
+
+**Bottom line:** `verify` and `check:intent` are green, and no test
+reaches the network (checked with sockets and DNS blocked). But two HIGH
+findings stand:
+
+- **H1:** the thread-safety lock that AC7 is meant to prove isn't proven.
+  The suite passes with the lock removed.
+- **H2:** the client sends server-set cookies back to the service, against
+  B7.
+
+There are also five MEDIUM findings and eight LOW ones. M5 needs the
+owner's decision, so the auto run stops.
+
+**Tier, and what set it:** Reviewed, from the path table:
+`src/mediathek/api.py`, `src/mediathek/config.py`, `.env.example` and
+`scripts/intent-check-lib.mjs`. `review_tier` is empty. The HIGH findings
+would raise the tier to Reviewed on their own.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. All 8 implementer divergences are acceptable: `harness.py`, mypy over `tools/`, `fetch_raw` bypassing the cache, the per-thread temp name, the request-mismatch miss (see M2), backoff before the limiter, a cache-write `OSError` propagating (see M5), and the docs following B17. The `OVERVIEW.md` half of B18 was done by the coordinator (7bfe4c6) |
+| 2 | Type check | pass (PASS) |
+| 3 | Behaviour against the spec | findings (3): H2 (B7 cookies), M4 (AC12), L7 (B16 request count) |
+| 4 | Tests prove the behaviour | findings: 15 of 97 behavioural mutants survive (H1, M1–M3, L1–L3, L8), plus a blind spot in the AC12 guard (M4) |
+| 5 | Conventions | pass. No model calls; no test reaches the network (sockets and DNS blocked: 0 attempts) |
+| 6 | Numbers in prose | pass |
+| 7 | Documentation | findings (1): L4 |
+| 8 | Guardrails and hygiene | pass. ruff and mypy are clean; `httpx` is justified; no secrets; untrusted text is stripped of C0/C1 before the terminal |
+| 9 | Repository-specific footguns | pass (the list is empty). Proposed addition: "a concurrency test that still passes with the lock removed" (H1) |
+| 10 | Architecture | findings (1): L6 (principle 11). Principles 1–3 hold, and the layer test enforces them |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: PASS (intent 2, feature)
+  note:  29 file(s), 1722 line(s) changed outside intents/.
+exit: 0
+```
+
+## Findings
+
+### HIGH
+
+**H1. The AC7 thread test doesn't prove the lock.**
+
+- **Where:** `src/mediathek/api.py:69` and `:146-151`, tested by
+  `tests/test_api.py:194-215` (`test_threads_are_spaced`).
+- **What survives:** replacing `threading.Lock()` with
+  `contextlib.nullcontext()` leaves all 150 tests passing (mutant A8).
+  Under the GIL, with an instant fake `sleep`, the threads run one after
+  another anyway.
+- **The test is also racy by design.** It records the start time in the
+  transport handler (`tests/conftest.py:34-37`), after the lock is
+  released, on a clock that other threads' sleeps advance.
+  - With `sys.setswitchinterval(1e-6)`, the unmodified code failed it in
+    300 of 300 runs.
+  - A fake sleep that yields with a real `time.sleep(0.01)`, and records
+    each start where the limiter sets `_last_start`, held 20 of 20 with
+    the lock and 0 of 20 without it.
+- **Needs rework:** make the threaded test yield inside the fake sleep and
+  record starts in the limiter, so that A8 fails.
+
+**H2. The client sends server-set cookies back, against B7 ("sends no
+cookies").**
+
+- **Where:** `src/mediathek/api.py:71-75`.
+- **Why:** `httpx.Client` keeps a cookie jar by default. A `MockTransport`
+  that answers with `Set-Cookie: lb=node7` gets `Cookie: lb=node7` on the
+  next request. `test_headers_and_timeout` only looks at the first request.
+- **Needs rework:** stop the client from storing cookies, for example with
+  a cookie jar whose policy rejects everything. Add a test that returns
+  `Set-Cookie` and asserts the next request carries no `Cookie` header.
+
+### MEDIUM
+
+**M1. The atomic cache write (B9) isn't proven.**
+
+- **Where:** `src/mediathek/api.py:134-136`.
+- **What survives:** A22, writing straight to the target
+  (`temporary = target`).
+- **Needs rework:** a test where the write fails part-way (patch the temp
+  file's write to raise) on a `refresh=True` over an existing entry. Assert
+  that the old entry is intact and still parses.
+
+**M2. The defensive cache-read branches are untested.**
+
+- **Where:** `src/mediathek/api.py:119-122`.
+- **What survives:** A16 (the request-mismatch miss removed), A17
+  (`MediathekError` not caught) and A17b (`KeyError` not caught).
+- **Needs rework:** add cases to `test_corrupt_cache_is_a_miss`:
+  - (a) a valid response stored under a different `request` → refetch;
+  - (b) the matching request holding `service_error.json`'s response →
+    refetch;
+  - (c) `{}` → refetch.
+
+**M3. Backing off outside the lock isn't proven.**
+
+- **Where:** `src/mediathek/api.py:158-161`.
+- **What survives:** A28b, the backoff sleep wrapped in `with self._lock:`.
+- **Needs rework:** a threaded test, using H1's yielding fake sleep, where
+  one thread is in a 2 s or 4 s backoff while another thread's request
+  starts without waiting for that backoff.
+
+**M4. AC12 ("every client in tests uses `MockTransport`") is broken, and
+its guard has a blind spot.**
+
+- **Where:** `tests/test_cli.py:106-111` and `tests/test_fixtures.py:79-94`.
+- **The broken test:** `test_make_client_builds_a_real_client` builds a real
+  client with no transport. It opened no socket, but it breaks the AC's
+  letter. It also asserts only `isinstance`, so C10 (`_make_client` passing
+  changed settings) survives.
+- **The guard's blind spot:** it only matches a bare `MediathekClient(...)`.
+  An `api.MediathekClient(Settings())` call slipped past it (G1b).
+- **Needs rework:**
+  - replace the test: monkeypatch `mediathek.cli.MediathekClient` with a
+    recorder, and assert it received the loaded settings object;
+  - extend the guard to attribute calls (`ast.Attribute`,
+    `attr == "MediathekClient"`).
+
+**M5. On Windows, a cache write can fail the whole search when another
+thread is reading the same entry.**
+
+- **Where:** `src/mediathek/api.py:125-136`. B10 says the client is "safe to
+  share across threads".
+- **The mechanism:** `os.replace` onto a file another handle has open
+  raises `PermissionError [WinError 5]`. This was shown on this machine.
+- **The effect:** `_store` raises `OSError` after a successful fetch. The
+  search fails with a non-`MediathekError`, the CLI prints a traceback, and
+  the `.tmp` file is left behind.
+- The window is narrow today, but `search_worker` will fan out.
+- **Needs decision:**
+  - keep a cache-write failure fatal, as the implementer's Progress says;
+    or
+  - make the store best-effort: on failure, remove the temp file, skip the
+    write, and return the fetched result (perhaps with one retry).
+
+  The spec leaves this open.
+
+### LOW
+
+**L1.** `src/mediathek/cli.py:81`: C9 survives, so with `--since` and
+nothing dropped the summary could print ", 0 before …". **Needs rework:**
+a CLI test with `--since 2026-01-01` on the hits fixture, asserting the
+summary is exactly `3 hits (fetched)`.
+
+**L2.** `src/mediathek/cli.py:124`: the `--size` default of 25 is set a
+second time, against principle 4. C17 (default 10) survives. **Needs
+rework:** default `None`, and pass `size` only when it is given.
+
+**L3.** `src/mediathek/search.py:124,125,138,182`: the type guards are
+untested.
+
+- What survives:
+  - S17: a bool timestamp is accepted;
+  - S18: a float timestamp is rejected;
+  - S22: a bool duration is accepted;
+  - S33: a non-int `totalResults` passes through.
+- **Needs rework:** one parametrised test covering each case.
+
+**L4.** `README.md:14-21` doesn't document the new command. **Needs
+rework:** add a
+`uv run mediathek search "<terms>" [--channel C] [--since YYYY-MM-DD] [--size N] [--refresh]`
+line.
+
+**L5.** `src/mediathek/search.py:135` and `api.py:165`: some bad responses
+escape as exceptions that aren't `MediathekError`. This was probed offline.
+
+- A `timestamp` of 1e20 raises `OverflowError`, and NaN raises
+  `ValueError`.
+- A corrupt gzip body raises `httpx.DecodingError`.
+
+Each gives a CLI traceback and loses the whole page. Worth a look: treat an
+unusable timestamp as missing (skip and count it), and map `DecodingError`
+to `MalformedResponse`.
+
+**L6.** `src/mediathek/search.py:171`: `since` is compared on the UTC date,
+with no comment saying so (principle 11). A broadcast between midnight and
+01:00 or 02:00 German time falls on the previous UTC date. Worth a look:
+add a comment, or let the planner intent choose Europe/Berlin.
+
+**L7.** `tools/record_fixtures.py:85`, via `api.py:109`: B16 says "at most
+one request per fixture: at most 2 requests", but `fetch_raw` retries up to
+3 times, so a run could make 6. Worth a look: turn off retries for the
+recorder, or amend B16. Either is the owner's choice.
+
+**L8.** `src/mediathek/api.py:171`: 3xx and 204 responses surface as
+`MalformedResponse: response body is not JSON`, not `RequestFailed: HTTP
+301`. A32 (the `< 200` arm) survives, but that arm is unreachable in
+practice. Worth a look: treat every non-2xx as `RequestFailed`.
+
+### Mutants
+
+97 behavioural mutants were run one at a time against the full pytest suite
+(150 tests). Each was applied by byte replacement, checked to change the
+file, and restored from a byte backup, with git clean afterwards.
+
+**Survivors (15):**
+
+| Mutant | Line | Change | Finding |
+| --- | --- | --- | --- |
+| S17 | search.py:124 | bool-timestamp check removed | L3 |
+| S18 | search.py:125 | `int \| float` → `int` | L3 |
+| S22 | search.py:138 | bool-duration check removed | L3 |
+| S33 | search.py:182 | `total=total` with no int check | L3 |
+| A8 | api.py:69 | lock → `nullcontext` | H1 |
+| A16 | api.py:119 | request-mismatch miss removed | M2 |
+| A17 | api.py:122 | `MediathekError` not caught | M2 |
+| A17b | api.py:122 | `KeyError` not caught | M2 |
+| A22 | api.py:134 | non-atomic write | M1 |
+| A28b | api.py:161 | backoff inside the lock | M3 |
+| A32 | api.py:171 | `< 200` arm removed | L8 |
+| C4 | cli.py:62 | `max(duration, 0)` clamp removed | Worth a look (negative durations) |
+| C9 | cli.py:81 | ", 0 before" condition | L1 |
+| C10 | cli.py:88 | `_make_client` changes settings | M4 |
+| C17 | cli.py:124 | `--size` default 10 | L2 |
+
+**Killed (82)**, as recorded by the reviewer:
+
+- `search.py`: 32, including the query bounds, `build_request`'s exact
+  shape, `sort_keys`, error messages, empty-string handling, UTC datetimes,
+  the `since` inclusivity, filter and count, and `total` and `from_cache`.
+- `api.py`: 31, including the endpoint, the attempt count, retryable
+  statuses, the settings-driven interval, the headers, the timeout,
+  `refresh`, parse-before-store, the cache exception catches (`OSError`,
+  `ValueError`, `TypeError`), `mkdir`, `os.replace`, the limiter's
+  spacing, start time and exact sleeps, the backoff values, transport-error
+  retries, 4xx not retried, and causes.
+- `cli.py`: 15, including the C0/C1/newline stripping of every field and
+  the error, `--:--`, cached/fetched, the skipped count, the exit codes,
+  `parser.error`, and `refresh`, `since` and `channel` being passed on.
+- `config.py`: 2 (`ge=1.0`, the default 1.0).
+- Kit: J1, `search` removed from `CORE_CODE`, killed by "knows which
+  mediathek modules are core code".
+- Guards (`test_fixtures.py`), by injected violation: G1, G2 and G3–G7 are
+  killed. G1b (`api.MediathekClient(...)`) **survives** (M4).
+
+**Mutants a rework is expected to kill:**
+
+- A8 (H1);
+- A22 (M1);
+- A16, A17 and A17b (M2);
+- A28b (M3);
+- C10 and G1b (M4);
+- C9 (L1);
+- C17 (L2);
+- S17, S18, S22 and S33 (L3).
+
+New tests are also needed for H2 (no `Cookie` on the request after a
+`Set-Cookie`), and for M5 if the store becomes best-effort.
+
+## Not checked
+
+- **The real service's behaviour:** whether it sets cookies (H2 is shown
+  with a mock only), whether it ever answers 429, 3xx or gzip, and its real
+  latency. No live requests were allowed (live-check rule 3).
+- **`tools/record_fixtures.py`:** not run, as forbidden. `trim()` has no
+  test, because tests may not import the recorder (B16).
+- **Survivors under ruff and mypy:** survivors were run against pytest
+  only. They are semantic mutants that static checks can't see.
+- **Real-thread timing:** H1 and M3 rest on fake-clock experiments.
+- **M5's full two-thread reproduction** through `MediathekClient`: only the
+  `os.replace` mechanism was shown.
+- **The usage terms:** the spec's "none published (2026-12-07)" is taken on
+  trust.
+
+## Live check
+
+- **Owed:** rule 1 (`src/mediathek/api.py` and `src/mediathek/cli.py`)
+  and rule 3 (the real service's responses and cookie behaviour).
+- **When and where:** after the rework passes review, before the merge, in
+  `C:/Users/eric/src/mediathek-assistant-wt/2-mediathek-api-client`.
+- **Steps:**
+  1. Run `uv run mediathek search "Hitzewelle" --channel zdf`.
+     - You should see up to 25 lines of `YYYY-MM-DD  CHANNEL  mm:ss  title  url`,
+       newest first (ZDF and ZDF-tivi), ending `<n> hits (fetched)`.
+  2. Run the same command again.
+     - It should return at once, with the same lines and `(cached)`.
+  3. Add `--refresh`.
+     - You should see `(fetched)` again, after at most about a second.
+  4. Run `ls data/cache/mediathekviewweb/`.
+     - You should see exactly one `<64-hex>.json`, and no `*.tmp`.
+     - `git status --short` should show nothing from `data/`.
+  5. Run `uv run mediathek search "Hitzewelle" --channel zdf --since 2025-01-01`.
+     - You should see `(cached)`, because `since` shares the cache entry.
+     - When older hits were dropped, the summary should end
+       `, <f> before 2025-01-01`. No line should be dated before
+       2025-01-01.
+
+## Verified myself vs. taken on trust
+
+Verified myself:
+
+- **Reviewer:** `HEAD` is `cae9baa` on `feat/2-mediathek-api-client`, and
+  `main` is an ancestor. There is no remote.
+- **Reviewer:** `npm run verify` exits 0: 375 kit tests, ruff, 53 files
+  formatted, mypy (17 files) and 150 pytest tests. The per-file counts
+  match Progress.
+- **Reviewer:** `npm run check:intent` gives PASS.
+- **Reviewer:** AC12. The full suite passed (150) with junk keys,
+  `HTTP(S)_PROXY=http://127.0.0.1:9`, and `socket.connect`,
+  `create_connection` and `getaddrinfo` patched to raise. There were 0
+  socket attempts.
+- **Reviewer:** 97 Python mutants, 1 kit mutant and 8 guard injections.
+  Restores were by byte copy, and git was clean at the end.
+- **Reviewer:** offline probes: the thread race and yielding-sleep design
+  (H1), cookie echo (H2), `os.replace` against an open reader (M5), and the
+  301, 204, 1e20-timestamp and gzip outcomes (L5, L8).
+- **Reviewer:** `npm run size:baseline` prints `{}`, and
+  `sdlc:scan --sample-due auto --exclude 2` gives "sampled: no".
+- **Coordinator, re-run:** `npm run verify` exits 0: "pass 375 / fail 0",
+  "All checks passed!", "53 files already formatted", "Success: no issues
+  found in 17 source files", and "150 passed".
+- **Coordinator, re-run:** `npm run check:intent` gives
+  `type-check: PASS (intent 2, feature)`, exit 0.
+- **Coordinator, re-run:** all 15 survivors (S17, S18, S22, S33, A8, A16,
+  A17, A17b, A22, A28b, A32, C4, C9, C10, C17), one at a time against the
+  full pytest suite. Each SURVIVED with "150 passed", matching the
+  reviewer. Each restore was byte-identical, and `git status --short` was
+  clean.
+- **Coordinator, re-run:** H2, offline. A `MockTransport` answering with
+  `Set-Cookie: lb=node7` saw the `Cookie` headers `[None, 'lb=node7']` on
+  two searches. This confirms the cookie echo.
+
+Taken on trust:
+
+- that the two recorded fixtures are real 2026-12-07 responses. The
+  coordinator recorded them (commit 4c136fa), so this is first-hand for the
+  coordinator, but the reviewer didn't see the run.
+- the spec's usage-terms finding.
