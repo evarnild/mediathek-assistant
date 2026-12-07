@@ -356,3 +356,25 @@ No test opens a socket.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-07 - subtasks 1-5 (implementer)
+
+Commits: `30a3c47` (search.py, hand-written fixtures), `e4d8665` (api.py, config, httpx), `8408ea5` (CLI), `f4f7e21` (recorder, fixture caps), then the bookkeeping commit (CORE_CODE, CLAUDE.md, docs, PROGRESS.md, this entry, status).
+
+Shipped: B1-B17 as specified. Test counts at the end: 150 pytest tests (test_search 32, test_api 32, test_cli 21, test_fixtures 10, test_config 14, test_architecture 34, test_tracing 6, test_version 1, plus the kit's 375 node tests). No test opens a socket: every `MediathekClient` in tests has a `MockTransport` (enforced by an ast guard in `test_fixtures.py`).
+
+Mutants run and killed: no spacing sleep, backoff constant 1, a cache hit resetting the spacing, `since` made exclusive, C1 controls not stripped, 4xx retried, error responses cached.
+
+Divergences and notes:
+- **OVERVIEW.md not edited (B18 half).** The launch rules forbid it for a subagent; PROGRESS.md is done. The coordinator or owner owes the Snapshot line and Next -> step 1.2.
+- **Test helpers are in `tests/harness.py`,** not `conftest.py` (tests have no package, so test modules cannot import conftest cleanly). `conftest.py` holds only the `mock_client` fixture. test_cli.py and test_api.py import `harness` as a top-level module.
+- **mypy now also checks `tools/`** (`files` in pyproject.toml). `tools/record_fixtures.py` `trim()` has no test: tests may not import the recorder (B16).
+- **`fetch_raw` does not use `refresh=True` or a temporary cache dir** (the plan's step 4 mentions both); it bypasses the cache entirely, so neither is needed.
+- **Cache temp file name** is `<key>.json.<pid>.<thread>.tmp`, not `<key>.json.tmp`, so two threads writing one key cannot clash.
+- **Cache read** also checks that the entry's `request` equals the body (a mismatch is a miss), and a cached entry that fails to parse is a miss.
+- **Retry backoff sleeps before the limiter,** `2 ** (attempt - 1)` for attempts 2 and 3 (2 s, 4 s); the spacing wait then only sleeps the remainder (tested with a 5 s interval).
+- A cache write failure (`OSError`) propagates; the plan and spec do not say otherwise.
+- **Docs also touched:** `docs/architecture.md` (core list) and `docs/specs/README.md` (row 1.1 now links §2), which name the core modules.
+- **Loose channel matching** (`zdf` returned `ZDF-tivi`): no exact-channel filter was added, for the planner intent to decide. Recorded in PROGRESS.md.
+- `npm run size:baseline` still prints `{}`. `uv add httpx` gave `httpx>=0.29.0`.
+
