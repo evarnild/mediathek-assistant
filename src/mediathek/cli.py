@@ -32,8 +32,7 @@ def _describe(item: ErrorDetails) -> str:
 
 def _report_invalid_settings(error: ValidationError) -> None:
     for item in error.errors():
-        field = ".".join(str(part) for part in item["loc"])
-        print(f"invalid setting {field}: {item['msg']}", file=sys.stderr)
+        print(f"invalid setting {_describe(item)}", file=sys.stderr)
 
 
 def _config() -> int:
