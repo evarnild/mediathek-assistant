@@ -8,6 +8,6 @@ import pytest
 def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """No developer environment or `.env` reaches a test."""
     for name in list(os.environ):
-        if name.startswith(("MEDIATHEK_", "ANTHROPIC_", "LANGFUSE_")):
+        if name.startswith(("MEDIATHEK_", "ANTHROPIC_", "LANGFUSE_", "LANGSMITH_", "LANGCHAIN_")):
             monkeypatch.delenv(name)
     monkeypatch.chdir(tmp_path)

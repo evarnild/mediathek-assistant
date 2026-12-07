@@ -76,3 +76,15 @@ def test_secret_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
     s = load_settings()
     assert SENTINEL not in repr(s)
     assert SENTINEL not in str(s)
+
+
+def test_unrelated_dotenv_key_is_ignored(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("OTHER=1")
+    assert load_settings().max_workers == 5
+
+
+def test_whitespace_environment_credential_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", " ")
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-sentinel")
+    s = load_settings()
+    assert s.langfuse_secret_key is None

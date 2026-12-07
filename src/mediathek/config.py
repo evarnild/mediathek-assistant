@@ -16,7 +16,6 @@ class Settings(BaseSettings):
         env_prefix="MEDIATHEK_",
         env_file=".env",
         extra="ignore",
-        populate_by_name=True,
     )
 
     # Current Claude 5 model IDs as of 2026-12, overridable with MEDIATHEK_MODEL_*.

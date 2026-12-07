@@ -46,3 +46,10 @@ def test_config_invalid(
     err = capsys.readouterr().err
     assert "max_workers" in err
     assert "Traceback" not in err
+
+
+def test_no_command_is_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as info:
+        main([])
+    assert info.value.code == 2
+    assert capsys.readouterr().out == ""

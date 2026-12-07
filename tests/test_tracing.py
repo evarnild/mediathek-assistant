@@ -61,3 +61,9 @@ def test_make_handler_passes_keys_and_host(monkeypatch: pytest.MonkeyPatch) -> N
         {"public_key": "pk-junk", "secret_key": "sk-junk", "base_url": "https://lf.example"}
     ]
     assert handler_calls == [{"public_key": "pk-junk"}]
+
+
+def test_whitespace_secret_key_means_tracing_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-junk")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", " ")
+    assert tracing.run_callbacks(Settings()) == []
