@@ -140,6 +140,15 @@ def test_failed_rename_is_not_fatal(
     assert list(h.cache_dir.glob("*")) == []  # no entry, no .tmp left behind
 
 
+def test_uncreatable_cache_folder_is_not_fatal(mock_client: MockClientFactory) -> None:
+    h = mock_client(ok)
+    h.cache_dir.parent.write_text("a file where the cache folder should go", encoding="utf-8")
+    result = h.client.search(QUERY)  # mkdir raises; the answer still comes back
+    assert (h.calls, result.from_cache, len(result.hits)) == (1, False, 3)
+    assert h.cache_dir.parent.is_file()
+    assert list(h.cache_dir.parent.parent.rglob("*.tmp")) == []
+
+
 def test_write_failing_part_way_leaves_the_old_entry(
     mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:

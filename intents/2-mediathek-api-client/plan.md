@@ -396,3 +396,10 @@ Shipped, finding -> test -> mutant killed:
 Test counts: 167 pytest tests (was 150; test_api 39, test_cli 24, test_search 39), plus the kit's 375 node tests. All 16 mutants above were run one at a time against the full suite, each KILLED, each restored by byte copy (identical).
 
 Divergences: the new `_NoCookies` policy class in `api.py` (stdlib `http.cookiejar` only, no dependency). The thread tests build their client directly with a `MockTransport` (not via `mock_client`) because they need a custom clock and sleep.
+
+### Round-2 rework
+
+- **L9** `test_uncreatable_cache_folder_is_not_fatal` (the cache root is a regular file, so `mkdir` raises; `search` returns 3 hits, from_cache False, 1 request, no `.tmp` left). Kills N9 (`mkdir` moved before the `try`): run against the suite, KILLED by this test alone, restored by byte copy (identical). No `src/` change.
+- Not changed, as the owner decides: L10, the 1 s sleep, the Barrier nit.
+
+Test counts: 168 pytest tests (was 167; test_api 40).
