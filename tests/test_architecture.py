@@ -2,8 +2,8 @@
 
 The table lives here, once. A module imports only from its own layer or below; the core
 imports no I/O library and does not read the environment. Every module under src/mediathek
-must be listed: top-level ones by name, nested ones by dotted path below `mediathek`
-(`prompts.planner`) or through a listed subpackage (`prompts`) whose modules share a layer.
+must be listed by its top-level name; a module in a subfolder takes the layer of its
+subpackage (`prompts.planner` sits wherever `prompts` does), so the table has no dotted keys.
 """
 
 import ast
@@ -44,13 +44,8 @@ OS_ENVIRONMENT = ("environ", "getenv", "putenv")
 
 
 def _layer_of(name: str) -> int | None:
-    """The layer of a dotted module name: its own entry, else its nearest listed package."""
-    parts = name.split(".")
-    for end in range(len(parts), 0, -1):
-        key = ".".join(parts[:end])
-        if key in LAYERS:
-            return LAYERS[key]
-    return None
+    """The layer of a dotted module name: that of its top-level module or subpackage."""
+    return LAYERS.get(name.split(".")[0])
 
 
 def _imported(module_name: str, tree: ast.AST) -> tuple[set[str], set[str]]:
@@ -138,23 +133,35 @@ def check_imports(module_name: str, source: str) -> list[str]:
     return problems
 
 
-def _module_files() -> list[Path]:
-    return sorted(SRC.rglob("*.py"))
+def _module_files(root: Path) -> list[Path]:
+    return sorted(root.rglob("*.py"))
 
 
-def _dotted(path: Path) -> str:
-    return ".".join(path.relative_to(SRC).with_suffix("").parts)
+def _dotted(path: Path, root: Path) -> str:
+    return ".".join(path.relative_to(root).with_suffix("").parts)
 
 
 def test_real_tree_is_clean() -> None:
     problems: list[str] = []
-    for path in _module_files():
-        problems.extend(check_imports(_dotted(path), path.read_text(encoding="utf-8")))
+    for path in _module_files(SRC):
+        problems.extend(check_imports(_dotted(path, SRC), path.read_text(encoding="utf-8")))
     assert problems == []
 
 
 def test_every_module_is_listed() -> None:
-    assert [_dotted(p) for p in _module_files() if _layer_of(_dotted(p)) is None] == []
+    unlisted = [_dotted(p, SRC) for p in _module_files(SRC) if _layer_of(_dotted(p, SRC)) is None]
+    assert unlisted == []
+
+
+def test_layer_table_has_top_level_names_only() -> None:
+    assert [key for key in LAYERS if "." in key] == []
+
+
+def test_module_walk_reaches_subfolders(tmp_path: Path) -> None:
+    (tmp_path / "prompts").mkdir()
+    (tmp_path / "prompts" / "planner.py").write_text("", encoding="utf-8")
+    (tmp_path / "cli.py").write_text("", encoding="utf-8")
+    assert [_dotted(p, tmp_path) for p in _module_files(tmp_path)] == ["cli", "prompts.planner"]
 
 
 @pytest.mark.parametrize(
@@ -190,6 +197,7 @@ def test_checker_flags_violations(module: str, source: str) -> None:
         ("__init__", "from importlib.metadata import version\n"),
         ("state", "from pydantic import BaseModel\nfrom . import subtitles\n"),
         ("state", "import os\nfrom os import path\nos.path.join('a')\n"),
+        ("state", "x = settings.environ\n"),
         ("api", "import httpx\nfrom mediathek.state import Run\n"),
         ("api", "import os\nkey = os.environ['X']\n"),
         ("graph", "from mediathek.api import fetch\nimport langgraph\n"),
@@ -203,33 +211,43 @@ def test_checker_accepts_allowed_imports(module: str, source: str) -> None:
 @pytest.fixture
 def nested_table(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(LAYERS, "prompts", CORE)
-    monkeypatch.setitem(LAYERS, "adapters.http", ADAPTER)
 
 
-def test_nested_module_is_found_by_its_subpackage(nested_table: None) -> None:
+def test_nested_module_takes_its_subpackage_layer(nested_table: None) -> None:
     assert check_imports("prompts.planner", "from pydantic import BaseModel\n") == []
     assert check_imports("prompts.planner", "import httpx\n") != []
     assert check_imports("prompts.sub.deep", "import os\nos.environ\n") != []
-
-
-def test_nested_module_is_found_by_dotted_path(nested_table: None) -> None:
-    assert check_imports("adapters.http", "import httpx\n") == []
-    assert check_imports("adapters.http", "from mediathek import graph\n") != []
+    assert check_imports("prompts.__init__", "import httpx\n") != []
+    assert check_imports("prompts.__init__", "from . import planner\n") == []
 
 
 def test_unlisted_nested_module_fails(nested_table: None) -> None:
     assert check_imports("adapters.other", "import json\n") == [
         "adapters.other: not in the layer table"
     ]
-    assert check_imports("lonely.planner", "import json\n") != []
+    assert check_imports("state", "from mediathek.lonely.planner import x\n") != []
 
 
-def test_nested_imports_are_layered(nested_table: None) -> None:
-    assert check_imports("api", "from mediathek.adapters.http import get\n") == []
-    assert check_imports("state", "from mediathek.adapters.http import get\n") != []
-    assert check_imports("state", "from mediathek.adapters.unlisted import x\n") != []
+def test_every_import_form_of_a_subpackage_module_is_layered(nested_table: None) -> None:
+    assert check_imports("api", "from mediathek.prompts import planner\n") == []
+    assert check_imports("api", "import mediathek.prompts.planner\n") == []
     assert check_imports("api", "from mediathek.prompts.planner import P\n") == []
+    assert check_imports("state", "from mediathek.prompts import planner\n") == []
+    assert check_imports("prompts.planner", "from .writer import W\n") == []
     assert check_imports("prompts.planner", "from . import writer\n") == []
+    assert check_imports("prompts.x", "from . import y\n") == []
     assert check_imports("prompts.planner", "from .. import graph\n") != []
-    assert check_imports("adapters.http", "from .. import state\n") == []
-    assert check_imports("adapters.http", "from ..graph import build\n") != []
+    assert check_imports("prompts.x", "from ..graph import G\n") != []
+
+
+def test_higher_subpackage_is_flagged_from_a_lower_layer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(LAYERS, "prompts", AGENT)
+    assert check_imports("graph", "from mediathek.prompts import planner\n") == []
+    assert check_imports("api", "from mediathek.prompts import planner\n") != []
+    assert check_imports("api", "import mediathek.prompts.planner\n") != []
+    assert check_imports("api", "from mediathek.prompts.planner import P\n") != []
+    assert check_imports("state", "from . import prompts\n") != []
+    assert check_imports("prompts.planner", "from ..api import fetch\n") == []
+    assert check_imports("prompts.planner", "from ..cli import main\n") != []

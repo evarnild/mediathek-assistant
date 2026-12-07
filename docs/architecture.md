@@ -23,7 +23,7 @@ needs; reviews cite them by number.
    library, `pydantic` and other core modules. It never imports `httpx`,
    `langfuse`, `langchain*`, `langgraph*`, `anthropic`, `pydantic_settings`
    or `config`; `langchain*` and `langgraph*` match by name prefix. It does
-   not read the environment (`os.environ`, `os.getenv`, `os.putenv`).
+   not read the environment (`os.environ`, `os.getenv`, `os.putenv`). The enforcement is a denylist of named libraries plus a syntactic check of `os` environment reads (aliased or dynamic imports are not caught).
    *Enforced* by `tests/test_architecture.py`, which also
    proves on fixture sources that each rule fires.
 2. **Dependencies point one way.** A module imports only from its own layer

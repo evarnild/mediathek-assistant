@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "SDLC kit only for now; the stack is §1's decision. The kit's scripts need Node ≥ 22 and nothing else.",
+  "description": "AI-native SDLC kit plus the mediathek Python product (uv); the kit needs Node ≥ 22.",
   "engines": { "node": ">=22" },
   "scripts": {
     "test:kit": "node --test \"scripts/*.test.mjs\"",
