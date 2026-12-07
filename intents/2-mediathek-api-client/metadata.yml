@@ -15,7 +15,7 @@ merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-07 by-agent    # owner: "b /auto 2"
 auto_round: 3
-auto_stopped:
+auto_stopped: agent error
 follows_up:              # fix only: id of the intent whose change caused this defect, if known
 links:
   - intents/1-stack-and-skeleton    provides config (user_agent, http_timeout_s, cache_dir) and the layer test
