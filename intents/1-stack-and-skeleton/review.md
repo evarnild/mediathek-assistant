@@ -3,6 +3,273 @@
 
 verdict: rework
 tier: reviewed
+reviewed-commit: 0a9a2bdafd46f6f36c2b2426c5de4a72dd22e76d
+round: 2
+sampled: no
+run: auto
+live-check: owed
+
+**Bottom line:** the round 1 rework is real, and almost all of it is proven.
+
+- `npm run verify` is green: 375 kit tests, and 56 Python tests that also
+  pass under junk credentials and a junk `.env`.
+- `check:intent`'s only error is the owed live check.
+- Every round 1 survivor is now killed: K4–K7, P3, P24 and C11.
+
+The verdict is still rework. The new nested-module support in
+`tests/test_architecture.py` is only partly proven: five mutants on its new
+lines survive. In particular, the real-tree walk into subfolders (AR12,
+AR13) is untested, and that was round 1 finding 9's point. Two design
+points also need the owner's decision.
+
+**Tier, and what set it:** Reviewed, from the path table:
+`REVIEW-POLICY.md`, `scripts/intent-check-lib.mjs`,
+`src/mediathek/config.py`, `.env.example` and `src/mediathek/tracing.py`.
+`metadata.yml` (`review_tier: reviewed`) agrees.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. The rework commits map one-to-one to round 1's findings, `OVERVIEW.md` is updated (6c8a3e1), and there is no unplanned scope |
+| 2 | Type check | pass, with the allowed exception: FAIL, whose only error is the owed live check |
+| 3 | Behaviour against the spec | findings (1): B13 dotted-path naming rejects `from mediathek.<pkg> import <mod>` (finding 4) |
+| 4 | Tests prove the behaviour | findings (3): survivors AR12/AR13, AR9, AR18 and AR6 |
+| 5 | Conventions | pass |
+| 6 | Numbers in prose | pass. Progress counts reproduced: Python 56 (architecture 31, cli 5, config 13, tracing 6, version 1), kit 375 |
+| 7 | Documentation | findings (2): the `package.json` description is stale; principle 1 says *Enforced* more broadly than the checker enforces |
+| 8 | Guardrails and hygiene | pass |
+| 9 | Repository-specific footguns | pass (the list is empty) |
+| 10 | Architecture | pass. The adapters row names `langchain_core` in the spec, `docs/architecture.md` and `CLAUDE.md` |
+
+**Round 1 findings, resolution checked:**
+
+- 1, the prefix rule: resolved (`tests/test_architecture.py:111-112`, with
+  fixtures at :168-171).
+- 2, K4–K7: resolved (`scripts/intent-check-lib.test.mjs:131-133`).
+- 3, `OVERVIEW.md`: resolved, as decided.
+- 4, the stale `README.md`: resolved.
+- 5, P3: resolved.
+- 6, blank credentials: resolved, as decided (spec B7).
+- 7, `populate_by_name`: resolved, by removing it.
+- 8, C11: resolved.
+- 9, nested modules: **partly resolved** (findings 1 and 4 below).
+- 10, `os.environ`: resolved.
+- 11, `langchain_core` in the adapters row: resolved, as decided.
+- 12 and 13, `REVIEW-POLICY.md`: resolved.
+- 14, the dead branch: resolved, by removing it.
+- 19, `LANGSMITH_*`/`LANGCHAIN_*`: resolved.
+- 15–18: no action was decided. They are unchanged.
+
+## Type check
+
+```
+type-check: FAIL (intent 1, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/1-stack-and-skeleton/review.md → ## Live check, then set live_checked: <date> in intents/1-stack-and-skeleton/metadata.yml.
+  note:  29 file(s), 1967 line(s) changed outside intents/.
+exit: 1
+```
+
+This is the only error, and clearing it is the owner's job (the review
+skill's exception). It is not a rework finding.
+
+## Findings
+
+1. **MEDIUM** `tests/test_architecture.py:141-146` (`_module_files`,
+   `_dotted`): no test proves that the real-tree walk reaches subfolders.
+   - Amended B13 says "Modules in subfolders are checked too".
+   - AR12 (`rglob` → `glob`) and AR13 (`_dotted` → `path.stem`) both
+     survive. With either one, a future `src/mediathek/prompts/x.py` escapes
+     `test_real_tree_is_clean` and `test_every_module_is_listed`.
+   - **Needs rework:** make the walk take a root (`_module_files(root)`,
+     `_dotted(path, root)`). Add a test that builds
+     `tmp_path/"prompts"/"planner.py"` and `tmp_path/"cli.py"`, and asserts
+     the dotted names `["cli", "prompts.planner"]`.
+2. **LOW** `tests/test_architecture.py:87`: a `from .sibling import Name`
+   inside a subpackage is untested. AR9 (dropping the package base)
+   survives. **Needs rework:** add
+   `assert check_imports("prompts.planner", "from .writer import W\n") == []`
+   to `test_nested_imports_are_layered`.
+3. **LOW** `tests/test_architecture.py:102`: AR18 (`id == "os"` →
+   `id != ""`) survives, so nothing pins that only `os.` reads are flagged.
+   **Needs rework:** add an accept case
+   `("state", "x = settings.environ\n")` to
+   `test_checker_accepts_allowed_imports`.
+4. **LOW** `tests/test_architecture.py:74-77`: a nested module named only by
+   its dotted path, as B13 allows (`prompts.planner`), is rejected when
+   imported the natural way.
+   - `from mediathek.prompts import planner` resolves to `prompts` alone, so
+     it reports "imports unlisted module prompts".
+   - A subpackage's `__init__.py` is walked as `prompts.__init__`, while
+     imports of the package resolve to `prompts`.
+   - It fails loudly, and no nested module exists yet.
+   - **Needs decision:**
+     - (a) resolve `from <pkg> import <name>` to `<pkg>.<name>` when that has
+       a layer of its own, else to `<pkg>`, and treat `<pkg>` and
+       `<pkg>.__init__` as the same entry; or
+     - (b) narrow B13 to "a nested module is listed through its subpackage",
+       dropping the dotted-path option.
+5. **LOW** `tests/test_architecture.py:46-53` (`_layer_of` precedence): AR6
+   (a listed package beats a module's own dotted entry) survives. Nothing
+   rejects a table holding both `prompts` and `prompts.x`, although B13 says
+   a listed subpackage's modules "all sit in one layer".
+   **Needs decision:**
+   - pin "own entry first" with a fixture that has both entries; or
+   - reject a dotted entry below a listed subpackage, which enforces B13's
+     one-layer rule.
+6. **LOW** `package.json:6`: the description still reads "SDLC kit only for
+   now; the stack is §1's decision. The kit's scripts need Node ≥ 22 and
+   nothing else." **Needs rework:** reword it to the confirmed stack, for
+   example "AI-native SDLC kit plus the mediathek Python product (uv); the
+   kit needs Node ≥ 22."
+7. **LOW** `docs/architecture.md:21-28`, principle 1: it says the core
+   "imports only the standard library, `pydantic` and other core modules",
+   marked *Enforced*.
+   - The checker is a denylist, so `import numpy` or `import socket` in the
+     core passes.
+   - It is also syntactic: `import os as o`, `os.environb`, `os.unsetenv`,
+     `from os import *` and `importlib.import_module(...)` all pass. These
+     were probed.
+   - B13 requires only the denylist.
+   - Worth a look: one sentence saying the enforcement is a named-library
+     denylist plus a syntactic `os` check.
+8. **LOW**, the implementer's assumptions. That `import os as o` and
+   `os.getenvb` are not caught is acceptable, given B13's listed forms. That
+   a listed subpackage covers every module below it matches B13, apart from
+   finding 5. Worth a look.
+
+### Mutants
+
+Each mutant was applied by an exact, single-occurrence replace and restored
+by copy. They ran one at a time: Python mutants against
+`npm run verify:py`, kit mutants against the full `npm run test:kit`.
+
+| Mutant | file:line | Change | Result | Killed by |
+| --- | --- | --- | --- | --- |
+| AR1 | test_architecture.py:112 | prefix match → exact | KILLED | 4 × `test_checker_flags_violations` |
+| AR2 | :103 | `os.` attribute check off | KILLED | flags [os.environ/getenv/putenv] |
+| AR3 | :106 | `from os import` check off | KILLED | flags [from os import …] |
+| AR4 | :136 | environment reads not reported | KILLED | 5 flags cases |
+| AR5 | :49 | exact name only | KILLED | nested tests |
+| AR6 | :49 | shortest prefix first | **SURVIVED** | — |
+| AR7 | :66 | first name part only | KILLED | `test_nested_imports_are_layered` |
+| AR8 | :85 | relative base ignores level | KILLED | same |
+| AR9 | :87 | `from .x` drops the package base | **SURVIVED** | — |
+| AR10 | :89 | `from . import x` drops the base | KILLED | same |
+| AR11 | :60 | package always `[]` | KILLED | same |
+| AR12 | :142 | `rglob` → `glob` | **SURVIVED** | — |
+| AR13 | :146 | `_dotted` → `path.stem` | **SURVIVED** | — |
+| AR14 | :118 | unlisted module treated as core | KILLED | flags [mystery], `test_unlisted_nested_module_fails` |
+| AR15 | :126 | unlisted import not reported | KILLED | nested tests |
+| AR16 | :127 | `> layer` → `> layer + 1` | KILLED | 6 flags + 2 nested |
+| AR17 | :112 | exact denylist off | KILLED | flags [httpx] |
+| AR18 | :102 | `id == "os"` → `id != ""` | **SURVIVED** | — |
+| P3 | config.py:18 | `extra="forbid"` | KILLED | `test_unrelated_dotenv_key_is_ignored` |
+| P24 | config.py:52 | `.strip()` removed | KILLED | `test_whitespace_environment_credential_is_unset`, `test_whitespace_secret_key_means_tracing_off` |
+| P27 | config.py:52 | blank validator off | KILLED | `test_blank_credentials_are_unset` and the above |
+| C11 | cli.py:38 | `required=False` | KILLED | `test_no_command_is_usage_error` |
+| F2 | conftest.py:11 | `LANGSMITH_`/`LANGCHAIN_` not cleared | SURVIVED (expected: nothing reads them yet) | — |
+| F3 | conftest.py:12 | `delenv` → `pass` | SURVIVED in a clean shell; KILLED under a junk environment | config/tracing tests |
+| F4 | conftest.py:13 | no `chdir` | KILLED | `test_env_beats_dotenv` |
+| K4–K7 | intent-check-lib.mjs:156 | drop state, subtitles, api, baseline | KILLED (each) | "knows which mediathek modules are core code" |
+
+**Mutants a rework is expected to kill:**
+
+- AR12 and AR13 (finding 1);
+- AR9 (finding 2);
+- AR18 (finding 3);
+- AR6, if finding 5 is decided as "pin";
+- the `from mediathek.prompts import planner` case, if finding 4 is decided
+  as (a).
+
+## Not checked
+
+- **A real Langfuse round trip** (live-check rule 3). B9 was probed offline
+  in round 1 only.
+- **AC1's fresh clone and AC2's fault injection** were not repeated.
+  `pyproject.toml`, `uv.lock` and the `package.json` scripts are unchanged
+  since round 1.
+- **The kit mutants K1–K3 and K8–K12** were not re-run. Their lines are
+  unchanged since round 1.
+- **Dynamic or aliased imports** are not caught, by design (finding 7).
+- **`sampled:`** was not computed, because the verdict is not attest.
+- **Linux and macOS** were not tried; Windows only.
+
+## Live check
+
+- **Owed:** rule 1 (`src/mediathek/cli.py` is an entry point and
+  `src/mediathek/tracing.py` an integration adapter) and rule 3 (the
+  real-key Langfuse display).
+- **When and where:** after the rework, in the worktree
+  `C:/Users/eric/src/mediathek-assistant-wt/1-stack-and-skeleton`.
+- **Steps:**
+  1. Make sure there is no `.env`. Run `uv run mediathek config`.
+     - You should see `tracing: off`, and `anthropic_api_key`,
+       `langfuse_public_key` and `langfuse_secret_key` all `unset`.
+  2. Run `cp .env.example .env`. Fill in your real `LANGFUSE_PUBLIC_KEY` and
+     `LANGFUSE_SECRET_KEY`. If you self-host, set `LANGFUSE_HOST`, because
+     `LANGFUSE_BASE_URL` is not read. Run `uv run mediathek config`.
+     - You should see `tracing: on`, both keys as `set`, your host on the
+       `langfuse_host:` line, and no key value anywhere.
+  3. In `.env`, set `LANGFUSE_SECRET_KEY=` (empty). Run
+     `uv run mediathek config`.
+     - You should see `tracing: off` and `langfuse_secret_key: unset`.
+       Restore the key afterwards, or delete `.env`.
+  4. Run `uv run mediathek ask "Hitzewelle"`, then `echo $?`.
+     - You should see `not implemented yet: the assistant arrives with the
+       later intents`, and `2`.
+  5. Run `git status --short`.
+     - `.env` must not appear.
+- No trace is expected in Langfuse yet.
+
+## Verified myself vs. taken on trust
+
+Verified myself:
+
+- **Reviewer:** `npm run verify` exits 0: 375 kit tests, ruff "All checks
+  passed!", "42 files already formatted", mypy "Success: no issues found in
+  10 source files", and "56 passed".
+- **Reviewer:** `npm run check:intent` exits 1, with the owed live check as
+  its only error.
+- **Reviewer:** AC9, with a junk environment (keys,
+  `MEDIATHEK_MAX_WORKERS=3`, `LANGSMITH_TRACING`, `LANGCHAIN_TRACING_V2`)
+  and a junk `.env` (with `OTHER=1`): 56 passed. The `.env` was deleted
+  afterwards.
+- **Reviewer:** ran the CLI by hand: `config` with and without `.env`;
+  `ask` exits 2; a bare `mediathek` prints usage and exits 2.
+- **Reviewer:** AC12, `git check-ignore` prints all three paths.
+- **Reviewer:** the checker probes behind findings 4 and 7.
+- **Reviewer:** the 28 mutants in the table.
+- **Reviewer:** `main` is `b840853`, the merge-base, and untouched.
+- **Coordinator, re-run:** `npm run verify` exits 0: "pass 375 / fail 0",
+  "All checks passed!", "42 files already formatted", "Success: no issues
+  found in 10 source files", and "56 passed".
+- **Coordinator, re-run:** `npm run check:intent` exits 1, with the owed
+  live check as its only error (quoted above).
+- **Coordinator, re-run:** AR6, AR9, AR18, AR12 and AR13 against
+  `npm run verify:py`. All SURVIVED, matching the reviewer.
+- **Coordinator, re-run:** the kills the rework claimed:
+  - P3 KILLED (`test_unrelated_dotenv_key_is_ignored`);
+  - P24 KILLED (`test_whitespace_environment_credential_is_unset`,
+    `test_whitespace_secret_key_means_tracing_off`);
+  - C11 KILLED (`test_no_command_is_usage_error`);
+  - K4–K7 each KILLED on the full `npm run test:kit` (374 pass, 1 fail
+    each).
+
+  All match the reviewer and the implementer.
+- **Coordinator, re-run:** every restore was byte-identical, and the final
+  `git status --short` is clean.
+
+Taken on trust:
+
+- the round 1 results for the unchanged lines (K1–K3 and K8–K12, AC1, AC2).
+
+# Round 1 (history)
+
+# §1 review: Confirm the Python/LangGraph stack and build the project skeleton
+
+verdict: rework
+tier: reviewed
 reviewed-commit: d12e8244fd06bab777a98dbdfaf539484baa9279
 round: 1
 sampled: no
