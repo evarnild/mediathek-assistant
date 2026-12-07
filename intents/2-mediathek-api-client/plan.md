@@ -378,3 +378,21 @@ Divergences and notes:
 - **Loose channel matching** (`zdf` returned `ZDF-tivi`): no exact-channel filter was added, for the planner intent to decide. Recorded in PROGRESS.md.
 - `npm run size:baseline` still prints `{}`. `uv add httpx` gave `httpx>=0.29.0`.
 
+### 2026-12-07 - review round 1 rework (implementer)
+
+Commits: `5c4681f` (api.py and its tests), `220a8cd` (CLI, search tests, guard, README), then this entry.
+
+Shipped, finding -> test -> mutant killed:
+- **H1** `test_threads_are_spaced`: the fake sleep also really sleeps 10 ms, and each start is the clock value the thread read last (where the limiter sets `_last_start`). Kills A8 (lock -> `nullcontext`). Flakiness, 20 runs each: with the lock 20/20 pass; with A8 0/20 pass.
+- **H2** `_NoCookies` policy on the client's cookie jar; `test_no_cookies_are_stored_or_sent` (Set-Cookie answered, no `Cookie` on the next two requests). Kills the mutant removing the jar.
+- **M1** `test_write_failing_part_way_leaves_the_old_entry` (refresh over an entry, `write_text` writes half then raises): kills A22.
+- **M2** `test_corrupt_cache_is_a_miss` gained: `{}`, a valid response under another request, and the matching request holding the service error: kills A16, A17, A17b.
+- **M3** `test_backoff_does_not_hold_up_other_threads` (20/20 with the lock-free backoff): kills A28b.
+- **M4** `test_make_client_passes_the_loaded_settings` (recorder, no real client; replaces the real-client test) plus a `search`-level check: kills C10. The AC12 guard also matches `x.MediathekClient(...)`: kills G1b.
+- **M5** (spec B9 as amended) `_store` removes the temp file and swallows `OSError`: `test_failed_rename_is_not_fatal`, and `test_unreadable_cache_entry_is_a_miss` now expects a result, not an error. A mutant narrowing the except is killed.
+- **L1** `test_search_since_with_nothing_dropped_has_no_before_note`: kills C9. **L2** `--size` defaults to None and is passed only when given; `test_search_size_defaults_to_the_query_default`: kills C17. **L3** `test_type_guards` (7 cases): kills S17, S18, S22, S33. **L4** README line added.
+- Not changed, as the owner decided: L5-L8 and C4.
+
+Test counts: 167 pytest tests (was 150; test_api 39, test_cli 24, test_search 39), plus the kit's 375 node tests. All 16 mutants above were run one at a time against the full suite, each KILLED, each restored by byte copy (identical).
+
+Divergences: the new `_NoCookies` policy class in `api.py` (stdlib `http.cookiejar` only, no dependency). The thread tests build their client directly with a `MockTransport` (not via `mock_client`) because they need a custom clock and sleep.
