@@ -453,3 +453,41 @@ Divergences:
   `src/x18.txt` as a core file; it now uses `src/mediathek/graph.py` and
   `nodes.py`. Size-budget fixtures changed from `.ts` to `.py`.
 - `ruff format` needed no `line-ending` pin.
+
+### Round 1 rework (2026-12-07)
+
+Commits: `9c456f3` (code and tests), `730dd28` (docs). Tests: Python 56
+(architecture 31, cli 5, config 13, tracing 6, version 1), kit 375, all green.
+
+What each finding became:
+- 1 (prefix): `langchain*`/`langgraph*` match by prefix in
+  `tests/test_architecture.py`; fixtures `langchain_openai`, `langgraph_sdk`,
+  `langchain_community.chat_models`. Killed by `test_checker_flags_violations`.
+- 2 (K4-K7): the kit test loops over the six modules plus `prompts/`; mutants
+  dropping `state`, `subtitles`, `api` or `baseline` each fail it.
+- 4: README states the stack, uv, `setup:worktree`, `uv run mediathek ask|config`.
+- 5 (P3): `test_unrelated_dotenv_key_is_ignored`.
+- 6 (P24): `test_whitespace_environment_credential_is_unset` and
+  `test_whitespace_secret_key_means_tracing_off`.
+- 7 (P4): `populate_by_name` removed.
+- 8 (C11): `test_no_command_is_usage_error`.
+- 9 (nested): the checker takes dotted names, resolves a module by its own
+  entry or nearest listed package, and resolves relative imports by package;
+  `test_real_tree_is_clean` and `test_every_module_is_listed` walk all
+  subfolders; nested fixtures patch the table with `monkeypatch.setitem`, so
+  the real table stays in the test only.
+- 10 (os.environ): `os.environ/getenv/putenv` attributes and
+  `from os import ...` flagged in the core; fixtures, plus an accept case for
+  a non-core module and for `os.path` in the core.
+- 11: `langchain_core` in the adapters row of `docs/architecture.md` and
+  `CLAUDE.md`; principle 1 also states the prefix and environment rules.
+- 12, 13: `REVIEW-POLICY.md` lines 45 and 77 amended.
+- 14 (dead code): `CORE_FORBIDDEN_MODULES` removed; a core import of `config`
+  is already a higher-layer violation, still covered by its fixture.
+- 19: `tests/conftest.py` also clears `LANGSMITH_*` and `LANGCHAIN_*`.
+
+Mutants rerun by copy-and-restore, all killed: K4-K7, P3, P24, C11, prefix off,
+os attribute off, `from os import` off, nested-prefix lookup off.
+
+Divergence: the new tracing test for whitespace keys is an addition to B7's
+config test, both kept.
