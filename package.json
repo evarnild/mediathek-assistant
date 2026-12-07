@@ -1,0 +1,19 @@
+{
+  "name": "mediathek-assistant",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SDLC kit only for now; the stack is §1's decision. The kit's scripts need Node ≥ 22 and nothing else.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test:kit": "node --test \"scripts/*.test.mjs\"",
+    "check:intent": "node scripts/check-intent.mjs",
+    "size:baseline": "node scripts/size-budget.mjs",
+    "sdlc:scan": "node scripts/sdlc-scan.mjs",
+    "queue": "node scripts/queue.mjs",
+    "spawn": "node scripts/spawn-intent.mjs",
+    "sessions": "node scripts/sessions.mjs",
+    "deliver": "node scripts/deliver.mjs",
+    "verify": "npm run test:kit"
+  }
+}

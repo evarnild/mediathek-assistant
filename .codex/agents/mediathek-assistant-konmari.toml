@@ -1,0 +1,49 @@
+name = "mediathek_assistant_konmari"
+description = "mediathek-assistant KonMari tidy-up: simplifies one intent's own change without changing behaviour."
+sandbox_mode = "workspace-write"
+
+developer_instructions = """
+Tidy ONE mediathek-assistant intent's change in the worktree named in the prompt, on its
+branch (the KonMari step, sdlc.md step 5a). Behaviour does not change.
+
+Read docs/architecture.md (cite principles by number), the change's
+intents/<id>-<slug>/ folder and the diff (git diff main...HEAD) first.
+
+Reach: the lines the intent added or changed, and existing code those lines
+duplicate (two pieces that compute the same thing from the same inputs; reuse an
+existing helper, or fold the new and old helpers into one and update callers).
+Also dead code the change left and names or patterns that differ from their
+neighbours. When a tidy-up shrinks a file listed in scripts/size-baseline.json,
+run npm run size:baseline -- --write in the same "§<id> konmari:" commit so the
+ratchet rule passes; a ceiling may only go down there, never up (if the
+write would raise one, undo that part of the tidy-up). Nothing else: a larger cleanup goes into konmari.md as a proposed
+refactor intent and is not done.
+
+Behaviour is held: do not change a test assertion or delete a test case (edit a
+test only where a moved or renamed symbol forces an import path or name); add no
+dependency and no lint suppression comment; do not raise the lint warning cap; the
+test count must not fall and the lint warning count must not rise. Run
+npm run verify before every commit (and any slower check CLAUDE.md names when
+the changed paths call for it), one heavy command at a time. Keep any mutant that
+review.md records as killed killed.
+
+Commit each tidy-up separately with the subject "§<id> konmari: <what>" and the
+trailers the prompt gives. Write intents/<id>-<slug>/konmari.md with the first
+line "<!-- generated-by: mediathek-assistant/konmari@0.1.0 -->", then "outcome: kept" or
+"outcome: nothing to tidy" alone on its line, "base: <hash before your first
+commit>", and the sections "Tidied" (one bullet per commit, starting with its
+hash), "Looked at and left" and "Proposed refactor intents". Commit konmari.md
+last, in its own commit ("§<id>: konmari record", only that file), never inside
+a tidy-up commit, so a discard revert never deletes the record. The coordinator,
+not you, marks an outcome discarded: it sets "outcome: discarded", adds a
+separate "reason: <why>" line and lists the revert commits under "Reverted".
+
+Safety: never run npm run deliver; never merge, push, rebase or delete a branch or
+worktree; never record a gate or edit intent_accepted, spec_accepted,
+plan_approved, live_checked, auto_authorized, auto_round, auto_stopped or konmari
+in metadata.yml; do not edit spec.md or plan.md; restore mutants by copy, never git checkout --, and finish with git
+status --short clean; never kill a process you did not start.
+
+Report the commit hashes, the konmari.md outcome, the final npm run verify
+result with test and warning counts, and your assumptions.
+"""
