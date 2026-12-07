@@ -1,6 +1,189 @@
 <!-- generated-by: mediathek-assistant/review@0.3.0 -->
 # §2 review: MediathekViewWeb client with on-disk cache, rate limit and recorded-response tests
 
+verdict: escalate
+tier: reviewed
+reviewed-commit: 2c4a07314ebb8ec99347a8a56e48d4b0b21b52a7
+round: 3
+sampled: no
+run: auto
+live-check: owed
+
+**Bottom line:** the L9 rework holds, and nothing in the change still needs
+rework. The tier is Reviewed, so the verdict is `escalate`: the owner reads
+the diff, then runs the AC13 live check.
+
+- `test_uncreatable_cache_folder_is_not_fatal` kills N9.
+- `verify` is green: 375 kit tests and 168 pytest tests.
+- `check:intent` fails only on the owed live check, which is the owner's
+  gate.
+- A8, A22 and H2 are still killed.
+
+**Tier, and what set it:** Reviewed, by the path table: `src/mediathek/api.py`,
+`config.py`, `.env.example` and `scripts/intent-check-lib.mjs`.
+`review_tier` is empty.
+
+**What this round covered:** the diff since round 2
+(`git diff --stat 7c435ab HEAD`):
+
+- `tests/test_api.py` +9 (a45725c);
+- the Progress entry (a45725c);
+- the round-2 `review.md` (ff85da0);
+- auto bookkeeping in `metadata.yml`.
+
+`src/` is unchanged. A first attempt at this round stalled, made no
+change, and was redone.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. a45725c is exactly the L9 rework (one test, plus the "Round-2 rework" Progress entry) |
+| 2 | Type check | FAIL, but the only error is the owed live check (the owner's gate). Not rework. |
+| 3 | Behaviour against the spec | unchanged since round 2 (pass). B9 now also covers creating the folder. |
+| 4 | Tests prove the behaviour | pass. N9 is killed, and A8, A22 and H2 are still killed. |
+| 5 | Conventions | pass. The new test uses `mock_client` (MockTransport, fake clock). No network. |
+| 6 | Numbers in prose | pass. Progress says 168, and 168 were measured. |
+| 7 | Documentation | unchanged since round 2 (pass). L10 stays open by the owner's choice. |
+| 8 | Guardrails and hygiene | pass. No dependency, secret, real data or suppression. |
+| 9 | Repository-specific footguns | unchanged since round 2 (pass) |
+| 10 | Architecture | unchanged since round 2 (pass) |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 2, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/2-mediathek-api-client/review.md → ## Live check, then set live_checked: <date> in intents/2-mediathek-api-client/metadata.yml.
+  note:  30 file(s), 1981 line(s) changed outside intents/.
+exit: 1
+```
+
+This is the only error. It is the owner's gate (the live-check rule, set in
+round 1), not rework.
+
+## Findings
+
+**L9, resolved.** `tests/test_api.py:143-149` writes a regular file at the
+cache root (`tmp_path/"cache"`), so `mkdir(parents=True, exist_ok=True)` at
+`api.py:163` raises. The test asserts:
+
+- 1 request, `from_cache=False` and 3 hits;
+- the cache root is still a file;
+- no `*.tmp` anywhere.
+
+**New findings:** none.
+
+**Still open by the owner's decision, not rework:**
+
+- from round 1: L5 (non-`MediathekError` escapes), L6 (UTC `since`), L7
+  (the recorder's retries), L8 (3xx reported as malformed), and C4;
+- from round 2: L10 (`_NoCookies` return-side overrides have no effect),
+  the 1 s real sleep in `test_context_manager_closes`, and the `Barrier`
+  with no timeout.
+
+### Mutants
+
+Each was run against the full suite without `-x`, and restored by byte copy
+(sha256-identical).
+
+| Mutant | Target | Result | Killed by |
+| --- | --- | --- | --- |
+| N9 | api.py:162-163, `mkdir` before the `try` | KILLED (1 failed, 167 passed) | test_uncreatable_cache_folder_is_not_fatal |
+| A8 | api.py:92, lock → `nullcontext` | KILLED | test_threads_are_spaced |
+| A22 | api.py:161, `temporary = target` | KILLED | test_write_failing_part_way_leaves_the_old_entry |
+| H2 | api.py:96, `cookies=` line removed | KILLED | test_no_cookies_are_stored_or_sent |
+
+- **Survivors:** none in this round's set.
+- **Accepted survivors, from round 2:** N3, along with `domain_return_ok`
+  and `path_return_ok` (L10); N10; and N11.
+- **Open by the owner's decision:** A32 (L8) and C4.
+- **Mutants a rework is expected to kill:** none.
+
+## Not checked
+
+- **The real service:** its cookies, its answers to 429, 3xx or gzip, and
+  its latency. These are proven only against `MockTransport` (live-check
+  rule 3).
+- **A real concurrent Windows `os.replace` race.**
+- **`tools/record_fixtures.py`:** not run, and `trim()` is untested (B16).
+- **Survivors under ruff and mypy:** survivors were scored against pytest
+  only.
+- **Round-2 kills not in this round's set:** M5-narrowed, N8, A16, A17,
+  A17b, A28b, and the C, S and G mutants. `src/` is unchanged since round
+  2, so they weren't re-run.
+- **A8 was run once,** not 20 times.
+- **`main` has moved** (§3's intent files only). This branch isn't rebased.
+  A rebase before delivery means a new round.
+
+## Live check
+
+- **Owed:** rule 1 (`src/mediathek/api.py` and `src/mediathek/cli.py`) and
+  rule 3 (the real service's responses and cookies).
+- **When and where:** now, before the merge, in
+  `C:/Users/eric/src/mediathek-assistant-wt/2-mediathek-api-client`.
+- **Steps (AC13):**
+  1. Run `uv run mediathek search "Hitzewelle" --channel zdf`.
+     - You should see up to 25 lines of `YYYY-MM-DD  CHANNEL  mm:ss  title  url`,
+       newest first (ZDF or ZDF-tivi), ending `<n> hits (fetched)`.
+  2. Run the same command again.
+     - It should return at once, with the same lines and `(cached)`.
+  3. Run it again with `--refresh`.
+     - You should see `(fetched)` again, after about a second at most.
+  4. Run `ls data/cache/mediathekviewweb/`.
+     - You should see exactly one `<64-hex>.json` and no `*.tmp`.
+     - `git status --short` should show nothing from `data/`.
+  5. Run `uv run mediathek search "Hitzewelle" --channel zdf --since 2025-01-01`.
+     - You should see `(cached)`.
+     - No line should be dated before 2025-01-01.
+     - The summary should end `, <f> before 2025-01-01` only when older hits
+       were dropped.
+  6. Run `uv run mediathek search "Hitzewelle" --size 3 --refresh`.
+     - You should see exactly 3 lines and `3 hits (fetched)`.
+- **At every step:** no traceback.
+
+## Verified myself vs. taken on trust
+
+Verified myself:
+
+- **Reviewer:** `HEAD` is 2c4a073 on `feat/2-mediathek-api-client`, and
+  there is no remote. The only code change since round 2 is the 9-line test
+  (`git diff 7c435ab HEAD -- src/ tests/`).
+- **Reviewer:** `npm run verify` exits 0: 375 of 375 kit tests, "All checks
+  passed!", "54 files already formatted", mypy "no issues found in 17
+  source files", and "168 passed".
+- **Reviewer:** `npm run check:intent` exits 1, with only the live-check
+  error. `sdlc:scan --sample-due auto --exclude 2` gives "sampled: no".
+- **Reviewer:** read the new test and the `mock_client` fixture. N9, A8,
+  A22 and H2 were each run as above, restored byte-identically, and git was
+  clean afterwards.
+- **Coordinator, re-run:** `npm run verify` exits 0: "pass 375 / fail 0",
+  "All checks passed!", "54 files already formatted", "Success: no issues
+  found in 17 source files", and "168 passed".
+- **Coordinator, re-run:** `npm run check:intent` gives
+  `type-check: FAIL (intent 2, feature)`. The only error is "A live check
+  is owed and not recorded", exit 1.
+- **Coordinator, re-run:** N9, H2, A8 and A22, one at a time against the
+  full suite. Each was KILLED with "1 failed, 167 passed", by
+  `test_uncreatable_cache_folder_is_not_fatal`,
+  `test_no_cookies_are_stored_or_sent`, `test_threads_are_spaced` and
+  `test_write_failing_part_way_leaves_the_old_entry` respectively. This
+  matches the reviewer. Restores were byte-identical, and
+  `git status --short` was clean.
+
+Taken on trust:
+
+- that the recorded fixtures are real 2026-12-07 responses. The coordinator
+  recorded them (4c136fa).
+- the spec's usage-terms finding.
+- the round-2 kills that weren't re-run, since `src/` is unchanged.
+
+# Round 2 (history)
+
+# §2 review: MediathekViewWeb client with on-disk cache, rate limit and recorded-response tests
+
 verdict: rework
 tier: reviewed
 reviewed-commit: 7c435ab6296d504fe19c6123a634ad43f3559da1
