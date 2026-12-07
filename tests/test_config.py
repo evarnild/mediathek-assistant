@@ -1,0 +1,68 @@
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from mediathek import __version__
+from mediathek.config import Settings, load_settings
+
+SENTINEL = "sk-sentinel-0123456789"
+
+
+def test_defaults() -> None:
+    s = Settings()
+    assert s.model_strong == "claude-sonnet-5-5"
+    assert s.model_cheap == "claude-haiku-5-5"
+    assert s.max_workers == 5
+    assert s.max_verifier_loops == 2
+    assert s.run_token_budget == 200_000
+    assert s.http_timeout_s == 20.0
+    assert s.user_agent == f"mediathek-assistant/{__version__} (research prototype)"
+    assert s.cache_dir == Path("data/cache")
+    assert s.anthropic_api_key is None
+    assert s.langfuse_public_key is None
+    assert s.langfuse_secret_key is None
+    assert s.langfuse_host == "https://cloud.langfuse.com"
+
+
+def test_env_beats_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("MEDIATHEK_MAX_WORKERS=4\n")
+    assert load_settings().max_workers == 4
+    monkeypatch.setenv("MEDIATHEK_MAX_WORKERS", "3")
+    assert load_settings().max_workers == 3
+
+
+def test_credentials_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LANGFUSE_HOST", "https://lf.example")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", SENTINEL)
+    s = load_settings()
+    assert s.langfuse_host == "https://lf.example"
+    assert s.anthropic_api_key is not None
+    assert s.anthropic_api_key.get_secret_value() == SENTINEL
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("MEDIATHEK_MAX_WORKERS", "0"),
+        ("MEDIATHEK_MAX_WORKERS", "6"),
+        ("MEDIATHEK_MAX_VERIFIER_LOOPS", "0"),
+        ("MEDIATHEK_MAX_VERIFIER_LOOPS", "3"),
+        ("MEDIATHEK_HTTP_TIMEOUT_S", "0"),
+        ("MEDIATHEK_RUN_TOKEN_BUDGET", "-1"),
+    ],
+)
+def test_invalid(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValidationError) as info:
+        load_settings()
+    field = name.removeprefix("MEDIATHEK_").lower()
+    assert field in str(info.value)
+
+
+def test_secret_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", SENTINEL)
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", SENTINEL)
+    s = load_settings()
+    assert SENTINEL not in repr(s)
+    assert SENTINEL not in str(s)
