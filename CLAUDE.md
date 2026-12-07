@@ -7,15 +7,22 @@ code in this repository.
 
 mediathek-assistant: A multi-agent LangGraph prototype that answers editorial research questions about public-broadcaster Mediathek content with a sourced overview, measured against a single-agent baseline.
 
-So far the repository holds only the
-AI-native SDLC kit (from ai-sdlc-kit, first built for heraklios). The
-product's stack and architecture are **§1's decision** (intended stack Python 3.12 + uv, LangGraph, langchain-anthropic, Pydantic, httpx, pytest, Langfuse, confirmed by §1). Until §1
-merges, there is no product code, and no section below describes any.
+The repository holds the AI-native SDLC kit (from ai-sdlc-kit, first built
+for heraklios) and the Python product under `src/mediathek/`. The confirmed
+stack is Python 3.12 with uv, LangGraph, langchain-anthropic, Pydantic,
+httpx, pytest, langgraph-checkpoint-sqlite and Langfuse. `pyproject.toml`
+installs only what the code already imports (today pydantic,
+pydantic-settings, langfuse, langchain-core; dev: ruff, mypy, pytest). The
+rest arrives with the intent that first imports it.
+
+**Every session starts by reading `outline.md` and `PROGRESS.md`.**
 
 ## Commands
 
 ```
-npm run verify        # THE check before a change is done (today: the kit's own tests)
+npm run setup:worktree  # uv sync --locked: the Python environment (spawn runs it in a new worktree)
+npm run verify        # THE check before a change is done: kit tests, ruff check, ruff format --check, mypy, pytest
+uv run mediathek ask "<question>"   # the CLI (ask is a stub for now); uv run mediathek config shows the settings
 npm run check:intent  # does this branch's change match its intent? (intents/README.md)
 npm run size:baseline  # measure the size budget; --write rewrites scripts/size-baseline.json (a shrinking change runs it)
 npm run sdlc:scan     # the evidence behind docs/sdlc-grid.md
@@ -26,9 +33,9 @@ npm run deliver -- <id>  # merge a reviewed intent, bookkeep, push, remove workt
 npm run test:kit      # node --test over scripts/*.test.mjs
 ```
 
-The kit needs Node ≥ 22 and nothing else: no `npm install`. §1 extends
-`verify` with the product's build, lint and tests, whatever the stack is.
-Keep it **one** command.
+The kit needs Node ≥ 22 and nothing else: no `npm install`. The Python side
+needs `uv` on the PATH (it provides Python 3.12 itself). `verify` stays
+**one** command; without `uv` it fails rather than skipping the Python steps.
 
 ## How work flows
 
@@ -133,30 +140,47 @@ npm run sessions -- --log 30    # the raw event tail
   once. Merges and reviews are serial, so more sessions mostly add rebases.
 - Spawned worktrees live outside the repo on purpose, so the project's
   tools never pick up a nested checkout. Each worktree installs its own
-  dependencies: §1 defines `npm run setup:worktree` (for example `npm ci` or
-  `uv sync`) once the stack has any, and spawn runs it.
+  dependencies: `npm run setup:worktree` (`uv sync --locked`) installs them, and
+  spawn runs it.
 
 ## Architecture
 
 The principles, how each is checked and the recorded exceptions are in
 `docs/architecture.md`; this section is the module map.
 
-None yet. §1 writes this section: the modules, the boundary between pure,
-tested logic and I/O (model calls, channels, storage), and the conventions
-worth knowing before editing. When it does, it also:
+Python package `src/mediathek/`, in four layers (a module imports only its own
+layer or below; `tests/test_architecture.py` holds the table and enforces it,
+and a new module must be added to it):
 
-- narrows `CORE_CODE` in `scripts/intent-check-lib.mjs` to the modules whose
-  mistakes cost most;
-- fills in `docs/architecture.md` (layers, boundaries and how each
-  principle is enforced), narrows `BUDGETED` and `BUDGET_EXCLUDE` in
-  `scripts/size-budget-lib.mjs` to the stack's source files, and runs
-  `npm run size:baseline -- --write`;
-- names the runtime paths that owe a live check (`REVIEW-POLICY.md` →
-  "Live checks", rule 1);
-- names the paths behind the Reviewed tier's "by meaning" list (prompts,
-  user-facing output, credentials, personal data);
-- defines `npm run setup:worktree` if a fresh worktree needs dependencies
-  installed before `npm run verify` can pass.
+| Layer | Modules | Job |
+| --- | --- | --- |
+| core (pure) | `state`, `subtitles` | typed state and subtitle parsing; no I/O, no model or HTTP library, no `config` |
+| adapters (I/O) | `api`, `tracing`, `config` | MediathekViewWeb client, Langfuse callbacks, the one typed `Settings` |
+| agents | `nodes`, `graph`, `baseline` | the multi-agent graph and the single-agent baseline |
+| entry | `cli` | the `mediathek` command; wires and presents only |
+
+Today only `config`, `tracing` and `cli` exist; the rest arrive with the
+outline's steps.
+
+- **Pure vs I/O.** Logic that can be a pure function lives in the core and is
+  tested without I/O. Model calls, HTTP, Langfuse and the filesystem sit in
+  adapters. Tests fake or record them; nothing in the suite touches the
+  network.
+- **One home per value.** Every limit, model name and credential lives in
+  `config.py` (`MEDIATHEK_*` variables, provider keys under their own names,
+  `.env` gitignored, `.env.example` documents them). Prompts live only in
+  `src/mediathek/prompts/`.
+- **Tracing** is `tracing.run_callbacks(settings)`: no callbacks unless both
+  Langfuse keys are set. `tracing_enabled` is the one rule for that.
+- **Tests** isolate the environment (`tests/conftest.py`): no developer
+  `.env` or key reaches them.
+- **Kit bookkeeping.** `CORE_CODE` (`scripts/intent-check-lib.mjs`) is
+  `state, subtitles, api, nodes, graph, baseline` and `prompts/`. The size
+  budget covers `src/**/*.py` and `scripts/**/*.mjs`. Runtime paths that owe
+  a live check, and the Reviewed-tier paths, are in `REVIEW-POLICY.md`.
+- `PROGRESS.md` holds the working notes the kit has no place for;
+  `docs/specs/README.md` indexes the specs, which live in
+  `intents/<id>-*/spec.md`.
 
 ## Conventions that already apply
 

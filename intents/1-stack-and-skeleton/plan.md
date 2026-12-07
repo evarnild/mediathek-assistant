@@ -419,3 +419,37 @@ No test calls a model, Langfuse or the network.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-07 — all seven subtasks (implementer)
+
+Commits: `e802d24` project and verify chain; `8c18911` settings; tracing,
+CLI, architecture test and kit-narrowing commits (see `git log`); the
+documents commit last. Python tests: 38 (config 11, tracing 5, cli 4,
+architecture 17, version 1); kit tests: 375 (all green).
+
+Langfuse, read from the installed package (langfuse with `py.typed`, no
+mypy override needed): `langfuse.langchain.CallbackHandler` is
+`LangchainCallbackHandler(*, public_key=None, trace_context=None)`; it takes
+no secret key or host, and calls `get_client(public_key=...)`. Credentials
+belong on `langfuse.Langfuse(public_key, secret_key, base_url|host, ...)`,
+which registers itself as the singleton for its public key. So `_make_handler`
+builds the `Langfuse` client first, then the handler by public key. The SDK
+exports spans in a background thread (no network at construction) and logs
+failures as warnings. Importing `langfuse.langchain` needs `langchain-core>=1`
+(added; v1.9.2 installed). Dependencies added: pydantic, pydantic-settings,
+langfuse, langchain-core; dev ruff, mypy, pytest.
+
+Divergences:
+- The client is built with `base_url=` rather than `host=`: in the SDK
+  `LANGFUSE_BASE_URL` in the environment beats `host`, which would silently
+  override the configured host. The test asserts the arguments.
+- Added a validator: a blank credential (`KEY=` copied from `.env.example`)
+  is unset, otherwise tracing would turn on with empty keys. Test added.
+- `OVERVIEW.md` is not edited (the implementer rules forbid it); the plan's
+  Snapshot/Next rewrite is left to the coordinator.
+- Per-commit checks for subtasks 2 to 5 ran `npm run verify:py` (the kit
+  tests are untouched there); the full `npm run verify` ran for 1, 6 and 7.
+- Kit tests moved off `src/` assumptions: `scripts/deliver.test.mjs` used
+  `src/x18.txt` as a core file; it now uses `src/mediathek/graph.py` and
+  `nodes.py`. Size-budget fixtures changed from `.ts` to `.py`.
+- `ruff format` needed no `line-ending` pin.

@@ -1,8 +1,9 @@
 """The one typed settings object: every limit, model name and credential lives here."""
 
 from pathlib import Path
+from typing import Any
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from mediathek import __version__
@@ -42,6 +43,16 @@ class Settings(BaseSettings):
     langfuse_host: str = Field(
         default="https://cloud.langfuse.com", validation_alias="LANGFUSE_HOST"
     )
+
+    @field_validator(
+        "anthropic_api_key", "langfuse_public_key", "langfuse_secret_key", mode="before"
+    )
+    @classmethod
+    def _blank_credential_is_unset(cls, value: Any) -> Any:
+        """`KEY=` in .env.example copied to .env means unset, not an empty key."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 def load_settings() -> Settings:

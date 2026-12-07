@@ -60,6 +60,16 @@ def test_invalid(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None
     assert field in str(info.value)
 
 
+def test_blank_credentials_are_unset(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text(
+        "ANTHROPIC_API_KEY=\nLANGFUSE_PUBLIC_KEY=\nLANGFUSE_SECRET_KEY= \n"
+    )
+    s = load_settings()
+    assert s.anthropic_api_key is None
+    assert s.langfuse_public_key is None
+    assert s.langfuse_secret_key is None
+
+
 def test_secret_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", SENTINEL)
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", SENTINEL)

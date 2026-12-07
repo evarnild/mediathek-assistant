@@ -27,7 +27,7 @@ You may escalate by hand at any time without giving a reason.
 | --- | --- | --- | --- |
 | **Automated** | `npm run verify` and `npm run check:intent` are green, then merge | nothing beyond merging | `intents/**` artefacts only; `docs/**`; `README.md` wording |
 | **Attested** | `/review` runs every pass and writes `review.md` | read the report, not the diff; merge if you agree with its scope | `src/**` not listed below, tests-only changes, `scripts/**` not listed below, build config |
-| **Reviewed** | the same report, and you read the diff | full read, then merge | this file; the kit's enforcement (`scripts/intent-check-lib.mjs`, `scripts/check-intent.mjs`, and the merge preconditions in `scripts/deliver-lib.mjs`, `scripts/deliver.mjs`); lint guardrails once they exist (a config change that loosens a rule, a raised or removed warning cap, a new disable comment in `src/`); `.claude/agents/**`, `.codex/agents/**`, `.claude/skills/**`; `.claude/settings.json` and the hook script it runs, `scripts/session-event.mjs` (they run in every session); **and, by meaning until §1 names the paths:** model prompts and agent instructions the product ships, anything that sends text to a user or an external system without a human in between, credential handling, and storage or logging of users' personal data |
+| **Reviewed** | the same report, and you read the diff | full read, then merge | this file; the kit's enforcement (`scripts/intent-check-lib.mjs`, `scripts/check-intent.mjs`, and the merge preconditions in `scripts/deliver-lib.mjs`, `scripts/deliver.mjs`); lint guardrails once they exist (a config change that loosens a rule, a raised or removed warning cap, a new disable comment in `src/`); `.claude/agents/**`, `.codex/agents/**`, `.claude/skills/**`; `.claude/settings.json` and the hook script it runs, `scripts/session-event.mjs` (they run in every session); **and these product paths:** prompts and agent instructions (`src/mediathek/prompts/**`, the judge's rubric in `evals/judge.py`), text sent to an external system without a human in between (`src/mediathek/api.py`, queries to MediathekViewWeb; `src/mediathek/tracing.py`, questions and answers to Langfuse), credential handling (`src/mediathek/config.py`, `.env.example`), and personal data (none is stored; a change that starts storing it is Reviewed and adds its paths here). **By meaning, as a backstop for anything those paths miss:** model prompts and agent instructions the product ships, anything that sends text to a user or an external system without a human in between, credential handling, and storage or logging of users' personal data |
 
 **Approving means:** "I read what the checker did, I accept its scope,
 including the Not-checked list, and I take responsibility for this change."
@@ -74,9 +74,9 @@ a hook in a real session) and record that you did, before the merge.
 
 - **When one is owed.** `/review` sets `live-check: owed` when any of these
   holds:
-  1. the diff touches a runtime path listed here. §1 adds the product's
-     entry points, UI and integration adapters; until then this rule names
-     nothing;
+  1. the diff touches a runtime path listed here. the product's runtime
+     paths are `src/mediathek/cli.py` (entry point), `api.py`, `tracing.py`
+     (integration adapters), `graph.py`, `nodes.py` and `baseline.py`;
   2. the diff touches `.claude/settings.json` (its hooks run in every
      session);
   3. a "Not checked" item is runtime behaviour that only a live run can
