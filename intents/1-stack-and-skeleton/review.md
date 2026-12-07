@@ -1,6 +1,170 @@
 <!-- generated-by: mediathek-assistant/review@0.3.0 -->
 # §1 review: Confirm the Python/LangGraph stack and build the project skeleton
 
+verdict: escalate
+tier: reviewed
+reviewed-commit: f175c21bc65294ddb0849e69a3f7f1ba4036dc41
+round: 4
+sampled: no
+run: manual
+live-check: owed
+
+**Bottom line:** round 3's one finding is fixed and proven. The guard in
+`test_real_tree_is_clean` kills W4 and W5. Nothing needs rework. Two
+test-only mutants survive in the architecture test (Worth a look, below);
+neither is a gap in what the product does.
+
+Across rounds 1–3 the branch met AC1–AC12, and nothing in this round's
+change touches them. AC13 is the owner's live check.
+
+The tier is Reviewed, so the verdict is `escalate`: the owner reads the diff,
+does the live check, records `live_checked:`, then merges.
+
+This round ran by hand, after the `/auto 1` run stopped out of rounds
+(`auto_round: 3`). It reviews only the change since round 3
+(`458d69d..f175c21`). Earlier rounds are kept below as history.
+
+**Tier, and what set it:** Reviewed, from the path table. The branch
+touches `REVIEW-POLICY.md`, `scripts/intent-check-lib.mjs`,
+`src/mediathek/config.py`, `.env.example` and `src/mediathek/tracing.py`.
+`metadata.yml` (`review_tier: reviewed`) agrees. Nothing lowers it.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. The change since round 3 is the guard (`tests/test_architecture.py:145-147`), a rewrap at `docs/architecture.md:26-28`, a Progress entry, and the auto-stop record in `metadata.yml`. Nothing is out of scope |
+| 2 | Type check | pass, with the allowed exception: FAIL, whose only error is the owed live check |
+| 3 | Behaviour against the spec | pass. The guard makes B13's "reads every module under `src/mediathek/`" fail loudly if the walk finds nothing |
+| 4 | Tests prove the behaviour | pass, with two Worth-a-look survivors (below) |
+| 5 | Conventions | pass. No model, Langfuse or network call |
+| 6 | Numbers in prose | pass. Progress says Python 59 and kit 375, both reproduced |
+| 7 | Documentation | pass. Principle 1 is now wrapped |
+| 8 | Guardrails and hygiene | pass. No dependency, lint or config change |
+| 9 | Repository-specific footguns | pass (the list is empty) |
+| 10 | Architecture | pass. Unchanged since round 3 |
+
+## Type check
+
+```
+type-check: FAIL (intent 1, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/1-stack-and-skeleton/review.md → ## Live check, then set live_checked: <date> in intents/1-stack-and-skeleton/metadata.yml.
+  note:  29 file(s), 1992 line(s) changed outside intents/.
+exit: 1
+```
+
+This is the only error. Clearing it is the owner's job (the review skill's
+exception), not rework.
+
+## Findings
+
+1. **LOW** `tests/test_architecture.py:153` (`test_every_module_is_listed`):
+   its own walk could be made vacuous without any test failing.
+   - Mutant W7b, pointing that test's `_module_files(SRC)` at
+     `SRC / "x"`, survives (59 passed).
+   - Not blocking:
+     - The realistic failure, `SRC` itself wrong or the package moved, is
+       W4. It is caught for both tests, since they share `SRC` and
+       `_module_files`.
+     - W7b is a hand-edit that makes a test check nothing. Any test can be
+       weakened that way.
+   - Worth a look: reuse the guarded file list in both tests (a small
+     `_real_files()` helper that asserts the known modules).
+2. **LOW** `tests/test_architecture.py:147`: the guard's own set is
+   unproven. Mutant G1 (`{...} <= …` → `set() <= …`) survives.
+   - That is inherent: a guard that is itself weakened passes.
+   - W4 and W5 prove the guard fires as written.
+   - Worth a look, no action.
+
+### Mutants
+
+Each mutant was applied by an exact, single-occurrence replace and restored
+by copy. Each restore was byte-compared with `cmp`, and `git status --short`
+was clean afterwards. They ran one at a time against `npm run verify:py`.
+
+| Mutant | file:line | Change | Result | Killed by |
+| --- | --- | --- | --- | --- |
+| W4 | test_architecture.py:15 | `"src"` → `"srcx"` in `SRC` | KILLED | `test_real_tree_is_clean` (the guard) |
+| W5 | :145 | `files = _module_files(SRC / "none")` | KILLED | `test_real_tree_is_clean` (the guard) |
+| W7 | :153 | `_module_files(SRC / "none")` in `test_every_module_is_listed` | KILLED by ruff E501 only (line too long) | — |
+| W7b | :153 | the same with `SRC / "x"`, so it fits | **SURVIVED** (pytest, 59 passed) | — (finding 1) |
+| G1 | :147 | the guard set → `set()` | **SURVIVED** (59 passed) | — (finding 2) |
+
+The docs rewrap and the Progress entry are prose, so there was nothing to
+mutate there.
+
+## Not checked
+
+- **A real Langfuse round trip** (live-check rule 3). B9 was probed offline
+  in round 1 only.
+- **The rest of the branch** was not re-mutated: `src/`, `scripts/`, the
+  verify chain and `config`/`tracing`/`cli`. None of it changed since
+  round 3. Rounds 1–3 cover it (history below).
+- **AC1's fresh clone and AC2's fault injection** were not repeated.
+  `pyproject.toml`, `uv.lock` and the `package.json` scripts are unchanged
+  since round 1.
+- **Aliased or dynamic imports** are not caught, by design. This is
+  documented in principle 1.
+- **Linux and macOS** were not tried; Windows only.
+
+## Live check
+
+- **Owed:** rule 1 (`src/mediathek/cli.py` is an entry point and
+  `src/mediathek/tracing.py` an integration adapter) and rule 3 (the
+  real-key Langfuse display, AC13).
+- **Where:** the worktree
+  `C:/Users/eric/src/mediathek-assistant-wt/1-stack-and-skeleton`.
+- **Steps:**
+  1. Make sure there is no `.env`. Run `uv run mediathek config`.
+     - You should see `tracing: off`, and `anthropic_api_key`,
+       `langfuse_public_key` and `langfuse_secret_key` all `unset`.
+  2. Run `cp .env.example .env`. Fill in your real `LANGFUSE_PUBLIC_KEY` and
+     `LANGFUSE_SECRET_KEY`. If you self-host, set `LANGFUSE_HOST`, because
+     `LANGFUSE_BASE_URL` is not read. Run `uv run mediathek config`.
+     - You should see `tracing: on`, both keys as `set`, your host on the
+       `langfuse_host:` line, and no key value anywhere.
+  3. In `.env`, set `LANGFUSE_SECRET_KEY=` (empty). Run
+     `uv run mediathek config`.
+     - You should see `tracing: off` and `langfuse_secret_key: unset`.
+       Restore the key afterwards, or delete `.env`.
+  4. Run `uv run mediathek ask "Hitzewelle"`, then `echo $?`.
+     - You should see `not implemented yet: the assistant arrives with the
+       later intents`, and `2`.
+  5. Run `git status --short`.
+     - `.env` must not appear.
+- No trace is expected in Langfuse yet: nothing makes a run until the
+  baseline intent.
+
+## Verified myself vs. taken on trust
+
+Verified myself (coordinator, in the worktree at `f175c21` on
+`feat/1-stack-and-skeleton`):
+
+- **`npm run verify`:** exit 0. "pass 375 / fail 0", ruff "All checks
+  passed!", "42 files already formatted", mypy "Success: no issues found in
+  10 source files", and "59 passed".
+- **`npm run check:intent`:** exit 1, with the owed live check as its only
+  error (quoted above).
+- **The diff since round 3** (`git diff 458d69d f175c21`): read in full.
+- **Mutants:** W4, W5, W7, W7b and G1, with the results in the table.
+- **`npm run sdlc:scan -- --sample-due manual --exclude 1`:** "nth attested
+  manual change = 1, every 5, sampled: no". The verdict is not attest
+  anyway.
+- **Commit `350c81b`:** touches only `docs/architecture.md`, `plan.md` and
+  `tests/test_architecture.py`, despite the implementer's note that it had
+  swept in `review.md`.
+- **Final `git status --short`:** clean.
+
+Taken on trust:
+
+- rounds 1–3's results for the code unchanged since (see history);
+- the round 3 rework's own W4/W5 kills. I re-ran both, so these are now
+  confirmed rather than trusted.
+
+# Round 3 (history)
+
+# §1 review: Confirm the Python/LangGraph stack and build the project skeleton
+
 verdict: rework
 tier: reviewed
 reviewed-commit: 458d69dd624f44ef24030ed5721c43d98da6582f
