@@ -142,16 +142,18 @@ function unquote(v) {
   return s;
 }
 
-// Path rules. The stack is not chosen yet (§1 decides it), so these are
-// deliberately language-neutral; §1 narrows CORE_CODE to the modules whose
-// mistakes cost most, for example a domain or engine module.
+// Path rules. TEST_RE stays language-neutral; CORE_CODE (below) is the stack's.
 const TEST_RE = [
   /\.(test|spec)\.[cm]?[jt]sx?$/, // JS/TS
   /(^|\/)test_[^/]+\.py$/, // pytest
   /_test\.(py|go)$/,
   /(^|\/)(tests?|__tests__)\//, // anything under a test directory
 ];
-export const CORE_CODE = [/^src\//];
+// Core code is the agent logic (state, nodes, graph, baseline), the handling of
+// untrusted subtitle text, the external-API citizen rules (api) and the prompts.
+// config, tracing and cli are plumbing and not core. §1 names these files before
+// most of them exist, so the first intent to create one meets the rule.
+export const CORE_CODE = [/^src\/mediathek\/(state|subtitles|api|nodes|graph|baseline)\.py$/, /^src\/mediathek\/prompts\//];
 
 const isTest = (p) => TEST_RE.some((re) => re.test(p));
 const isCoreCode = (p) => CORE_CODE.some((re) => re.test(p)) && !isTest(p);
