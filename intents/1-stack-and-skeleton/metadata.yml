@@ -16,7 +16,7 @@ merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-07 by-agent    # owner: "go with your recommendations and /auto 1"
 auto_round: 2
-auto_stopped:
+auto_stopped: decision needed
 follows_up:              # fix only: id of the intent whose change caused this defect, if known
 links:
 blocked_by:
