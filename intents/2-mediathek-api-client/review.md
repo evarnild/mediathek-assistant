@@ -180,6 +180,55 @@ Taken on trust:
 - the spec's usage-terms finding.
 - the round-2 kills that weren't re-run, since `src/` is unchanged.
 
+## KonMari check
+
+There are three tidy-ups: 153356a (`cli.py`, the settings errors reuse
+`_describe`), 82b4d24 (`search.py`, one `_number` guard for the timestamp
+and duration), and 346da12 (the tests, one fixture loader in
+`tests/harness.py`). The record, 96d417f, says `outcome: kept`.
+`reviewed-commit` stays at 2c4a073.
+
+- **Coordinator, re-run:** `npm run verify` exits 0: "pass 375 / fail 0",
+  "All checks passed!" with no lint warnings, "55 files already formatted",
+  "Success: no issues found in 17 source files", and "168 passed".
+  - The test count is unchanged, at 168.
+  - The format count rose from 54 to 55 because of the new `konmari.md`.
+    Ruff's format check also counts Markdown files.
+- **Coordinator, re-run:** `npm run check:intent` gives
+  `type-check: FAIL (intent 2, feature)`. The only error is the owed live
+  check, as before.
+- **Coordinator, re-run:** the killed mutants whose files the tidy-up
+  changed, re-applied to the moved lines one at a time against the full
+  suite. All were KILLED:
+  - S17/S22 (the bool check removed from `_number`):
+    `test_type_guards[bool-timestamp-skipped]` and
+    `[bool-duration-unknown]`;
+  - S18 (int only): `test_type_guards[float-timestamp-accepted]` and
+    `[float-duration-truncated]`;
+  - S20b (the timestamp guard dropped):
+    `test_each_required_field_is_required[timestamp]`;
+  - S21b (duration always None): `test_search_prints_hits_and_summary` and
+    others;
+  - S33: `test_type_guards[string-total-unknown]`;
+  - K-desc (the settings error loses its detail): `test_config_invalid` and
+    `test_search_invalid_settings_exits_1`;
+  - C9: `test_search_since_with_nothing_dropped_has_no_before_note`;
+  - C10: `test_make_client_passes_the_loaded_settings`.
+
+  Each restore was byte-identical, and `git status --short` was clean.
+- **Coordinator, re-run:** `npm run size:baseline` prints `{}`. No
+  budgeted file was involved, and no ceiling changed.
+- **Reviewer's read** (only the KonMari commits): **clean**.
+  - Every touched line was added by this branch.
+  - Behaviour is unchanged. The `_describe` text is identical. `_number`
+    has the same semantics: bool is rejected, `int | float` is accepted,
+    `int()` still truncates, and NaN/inf behave as before.
+  - No test assertion, case or id changed. Each new loader returns what
+    the old one did, and still reads the file afresh on every call.
+  - No dependency, suppression or cap was added.
+  - `konmari.md` was committed alone.
+  - Principles 3–6 are respected.
+
 # Round 2 (history)
 
 # §2 review: MediathekViewWeb client with on-disk cache, rate limit and recorded-response tests
