@@ -1,0 +1,26 @@
+# generated-by: mediathek-assistant/intent@0.3.0
+id: 2
+slug: mediathek-api-client
+type: feature            # feature | fix | refactor | adjustment | experiment
+status: accepted          # draft | accepted | in-progress | in-review | done | abandoned | deferred
+title: MediathekViewWeb client with on-disk cache, rate limit and recorded-response tests
+review_tier:             # empty = REVIEW-POLICY.md's path table decides; set only to raise it (attested | reviewed)
+# Gates: the date you passed each one (a bare date), or `<date> by-agent` when
+# an agent recorded it on your request. Leave empty until passed.
+intent_accepted: 2026-12-07 by-agent
+spec_accepted:           # feature only
+plan_approved:           # feature, fix, refactor
+live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
+merged:                  # merge commit hash
+konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
+auto_authorized:         # /auto only: the date the owner typed /auto <id> (a bare date, or `<date> by-agent`); NOT a gate
+auto_round:              # /auto only: the review round a stopped run is in, 1 to 3
+auto_stopped:            # /auto only: why it stopped, written without ` #`; cleared on resume
+follows_up:              # fix only: id of the intent whose change caused this defect, if known
+links:
+  - intents/1-stack-and-skeleton    provides config (user_agent, http_timeout_s, cache_dir) and the layer test
+# Hard prerequisites only: "cannot be built correctly until that intent is
+# merged". One per line, `<id>    <reason>`. Not a gate: any agent drafting the
+# intent, spec or plan may write it. Related work stays in links.
+blocked_by:
+  # - 13    its test checks the growth
