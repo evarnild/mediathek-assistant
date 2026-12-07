@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     http_timeout_s: float = Field(default=20.0, gt=0)
     user_agent: str = f"mediathek-assistant/{__version__} (research prototype)"
     cache_dir: Path = Path("data/cache")
+    # Minimum seconds between MediathekViewWeb request starts (outline: at most one per
+    # second). It can be raised, never lowered below the outline's limit.
+    api_min_interval_s: float = Field(default=1.0, ge=1.0)
 
     # Provider credentials keep the providers' standard names (no prefix).
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
