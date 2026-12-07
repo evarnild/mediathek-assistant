@@ -132,10 +132,16 @@ than repeating them, and records the decisions that have no other home.
   - a core module reads the environment: `os.environ`, `os.getenv`,
     `os.putenv`, or `from os import environ, getenv`.
 
-  Modules in subfolders are checked too. The table names each one by its
-  dotted path below `mediathek` (for example `prompts.planner`), or names
-  a whole subpackage (`prompts`) whose modules all sit in one layer.
-  *(Amended in round 1, by the owner's decision of 2026-12-07.)*
+  Modules in subfolders are checked too. A module in a subfolder is
+  listed through its subpackage: the table names the whole subpackage
+  (`prompts`), and all its modules, `__init__` included, sit in that one
+  layer. The table holds top-level names only. A dotted entry such as
+  `prompts.planner` is rejected by the test, so a subpackage and a module
+  inside it can't be listed in different layers. Any import of a
+  subpackage module, whether `from mediathek.prompts import planner`,
+  `from .writer import W` or `from ..graph import G`, resolves to that
+  subpackage's layer. *(Amended in round 1, then narrowed in round 2 by the
+  owner's decision of 2026-12-07: listing by subpackage only.)*
 
   So every new module has to be placed in the table, which lives once in
   the test. The test also proves its own rules fire, on a fixture of a
