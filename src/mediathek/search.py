@@ -109,6 +109,13 @@ def _text(value: Any) -> str | None:
     return value if isinstance(value, str) and value != "" else None
 
 
+def _number(value: Any) -> int | float | None:
+    """A number (a JSON bool is not one), else None."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return value
+
+
 def _parse_hit(raw: Any) -> Hit | None:
     """One hit, or None when it lacks id, title, timestamp or url_website."""
     if not isinstance(raw, dict):
@@ -116,16 +123,10 @@ def _parse_hit(raw: Any) -> Hit | None:
     hit_id = _text(raw.get("id"))
     title = _text(raw.get("title"))
     url_website = _text(raw.get("url_website"))
-    timestamp = raw.get("timestamp")
-    if (
-        hit_id is None
-        or title is None
-        or url_website is None
-        or isinstance(timestamp, bool)
-        or not isinstance(timestamp, int | float)
-    ):
+    timestamp = _number(raw.get("timestamp"))
+    if hit_id is None or title is None or url_website is None or timestamp is None:
         return None
-    duration = raw.get("duration")
+    duration = _number(raw.get("duration"))
     return Hit(
         id=hit_id,
         channel=_text(raw.get("channel")) or "",
@@ -133,11 +134,7 @@ def _parse_hit(raw: Any) -> Hit | None:
         title=title,
         description=_text(raw.get("description")),
         broadcast_at=datetime.fromtimestamp(timestamp, tz=UTC),
-        duration_s=(
-            int(duration)
-            if isinstance(duration, int | float) and not isinstance(duration, bool)
-            else None
-        ),
+        duration_s=None if duration is None else int(duration),
         url_website=url_website,
         url_subtitle=_text(raw.get("url_subtitle")),
     )
