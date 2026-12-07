@@ -1,11 +1,10 @@
-import json
 from datetime import UTC, date, datetime
-from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
+from harness import fixture_document, fixture_response
 from mediathek.search import (
     Hit,
     MalformedResponse,
@@ -16,14 +15,6 @@ from mediathek.search import (
     cache_key,
     parse_response,
 )
-
-FIXTURES = Path(__file__).parent / "fixtures" / "mediathekviewweb"
-
-
-def load(name: str) -> dict[str, Any]:
-    data: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
-    return data
-
 
 QUERY = SearchQuery(terms="hitzewelle", channel="zdf")
 
@@ -83,17 +74,17 @@ def test_build_request_without_channel() -> None:
 
 
 def test_build_request_matches_recorded_request() -> None:
-    recorded = load("hits_hitzewelle_zdf.json")
+    recorded = fixture_document("hits_hitzewelle_zdf.json")
     assert (
         build_request(SearchQuery(terms="hitzewelle", channel="zdf", size=3))
         == (recorded["request"])
     )
-    empty = load("empty_no_match.json")
+    empty = fixture_document("empty_no_match.json")
     assert build_request(SearchQuery(terms="xqzvnomatchzzq", size=3)) == empty["request"]
 
 
 def test_parse_recorded_hits() -> None:
-    result = parse_response(load("hits_hitzewelle_zdf.json")["response"], QUERY, from_cache=False)
+    result = parse_response(fixture_response("hits_hitzewelle_zdf.json"), QUERY, from_cache=False)
     assert [h.title for h in result.hits] == [
         "Versumpft (S01/E17)",
         "Hitzewelle (S07/E05)",
@@ -115,7 +106,7 @@ def test_parse_recorded_hits() -> None:
 
 def test_parse_empty_response() -> None:
     result = parse_response(
-        load("empty_no_match.json")["response"], SearchQuery(terms="x"), from_cache=True
+        fixture_response("empty_no_match.json"), SearchQuery(terms="x"), from_cache=True
     )
     assert result.hits == ()
     assert result.total == 0
@@ -123,7 +114,7 @@ def test_parse_empty_response() -> None:
 
 
 def test_incomplete_hit_skipped() -> None:
-    result = parse_response(load("incomplete_hit.json")["response"], QUERY, from_cache=False)
+    result = parse_response(fixture_response("incomplete_hit.json"), QUERY, from_cache=False)
     assert result.skipped == 1
     assert [h.id for h in result.hits] == ["hand-written-1"]
     assert result.hits[0].description is None
@@ -132,7 +123,7 @@ def test_incomplete_hit_skipped() -> None:
 
 @pytest.mark.parametrize("missing", ["id", "title", "timestamp", "url_website"])
 def test_each_required_field_is_required(missing: str) -> None:
-    hit = load("incomplete_hit.json")["response"]["result"]["results"][0]
+    hit = fixture_response("incomplete_hit.json")["result"]["results"][0]
     del hit[missing]
     raw = {"result": {"results": [hit, "not a dict"]}, "err": None}
     result = parse_response(raw, QUERY, from_cache=False)
@@ -140,7 +131,7 @@ def test_each_required_field_is_required(missing: str) -> None:
 
 
 def test_since_filters_and_counts() -> None:
-    raw = load("hits_hitzewelle_zdf.json")["response"]
+    raw = fixture_response("hits_hitzewelle_zdf.json")
     query = SearchQuery(terms="hitzewelle", since=date(2026, 12, 6))
     result = parse_response(raw, query, from_cache=False)
     assert [h.title for h in result.hits] == ["Versumpft (S01/E17)"]
@@ -154,7 +145,7 @@ def test_since_filters_and_counts() -> None:
 
 
 def test_service_error() -> None:
-    raw = load("service_error.json")["response"]
+    raw = fixture_response("service_error.json")
     with pytest.raises(ServiceError) as info:
         parse_response(raw, QUERY, from_cache=False)
     assert info.value.messages == ["Query syntax error: unexpected token"]
@@ -176,7 +167,7 @@ def test_empty_err_is_success(err: Any) -> None:
 
 def test_malformed() -> None:
     with pytest.raises(MalformedResponse):
-        parse_response(load("malformed.json")["response"], QUERY, from_cache=False)
+        parse_response(fixture_response("malformed.json"), QUERY, from_cache=False)
     bad: list[Any] = [[], {"result": None}, {"result": {"results": "x"}}, {}]
     for raw in bad:
         with pytest.raises(MalformedResponse):
@@ -184,7 +175,7 @@ def test_malformed() -> None:
 
 
 def _one_hit(**overrides: Any) -> dict[str, Any]:
-    hit = load("incomplete_hit.json")["response"]["result"]["results"][0]
+    hit = fixture_response("incomplete_hit.json")["result"]["results"][0]
     return {**{k: v for k, v in hit.items() if k != "duration"}, **overrides}
 
 

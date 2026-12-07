@@ -7,8 +7,9 @@ from typing import Any
 
 import pytest
 
+from harness import FIXTURES
+
 TESTS = Path(__file__).parent
-FIXTURES = TESTS / "fixtures" / "mediathekviewweb"
 
 
 def fixture_files() -> list[Path]:

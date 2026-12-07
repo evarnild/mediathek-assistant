@@ -1,13 +1,30 @@
-"""Test doubles for the MediathekViewWeb client: a fake clock and a mock-transport harness."""
+"""Test doubles for the MediathekViewWeb client: a fake clock, a mock-transport harness and
+the recorded fixtures."""
 
+import json
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import httpx
 
 from mediathek.api import MediathekClient
+
+FIXTURES = Path(__file__).parent / "fixtures" / "mediathekviewweb"
+
+
+def fixture_document(name: str) -> dict[str, Any]:
+    """A recorded fixture: `{"request": ..., "response": ...}`."""
+    data: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+    return data
+
+
+def fixture_response(name: str) -> dict[str, Any]:
+    """A recorded fixture's service response."""
+    response: dict[str, Any] = fixture_document(name)["response"]
+    return response
 
 
 class FakeClock:

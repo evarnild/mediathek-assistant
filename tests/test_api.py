@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 
-from harness import FakeClock, MockClientFactory
+from harness import FakeClock, MockClientFactory, fixture_response
 from mediathek.api import ENDPOINT, MediathekClient, RequestFailed
 from mediathek.config import Settings
 from mediathek.search import (
@@ -19,15 +19,6 @@ from mediathek.search import (
     ServiceError,
     build_request,
 )
-
-FIXTURES = Path(__file__).parent / "fixtures" / "mediathekviewweb"
-
-
-def fixture_response(name: str) -> dict[str, Any]:
-    data: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
-    response: dict[str, Any] = data["response"]
-    return response
-
 
 HITS = fixture_response("hits_hitzewelle_zdf.json")
 QUERY = SearchQuery(terms="hitzewelle", channel="zdf", size=3)

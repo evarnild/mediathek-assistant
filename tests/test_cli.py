@@ -1,12 +1,11 @@
 import copy
 import json
-from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
-from harness import MockClientFactory
+from harness import MockClientFactory, fixture_response
 from mediathek.api import MediathekClient
 from mediathek.cli import NOT_IMPLEMENTED, main
 from mediathek.config import Settings
@@ -66,16 +65,7 @@ def test_no_command_is_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
 
 # -- mediathek search ---------------------------------------------------------------
 
-FIXTURES = Path(__file__).parent / "fixtures" / "mediathekviewweb"
-
-
-def recorded(name: str) -> dict[str, Any]:
-    data: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
-    response: dict[str, Any] = data["response"]
-    return response
-
-
-HITS = recorded("hits_hitzewelle_zdf.json")
+HITS = fixture_response("hits_hitzewelle_zdf.json")
 FIRST_LINE = (
     "2026-12-06  ZDF-tivi  10:53  Versumpft (S01/E17)  "
     "https://www.zdf.de/video/animation/zogg-104/folge17-versumpft-100"
@@ -188,7 +178,7 @@ def test_search_size_defaults_to_the_query_default(served: Any) -> None:
 
 
 def test_search_reports_skipped(served: Any, capsys: pytest.CaptureFixture[str]) -> None:
-    served(recorded("incomplete_hit.json"))
+    served(fixture_response("incomplete_hit.json"))
     assert main(["search", "hitze"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines == [
@@ -198,7 +188,7 @@ def test_search_reports_skipped(served: Any, capsys: pytest.CaptureFixture[str])
 
 
 def test_search_no_hits_is_success(served: Any, capsys: pytest.CaptureFixture[str]) -> None:
-    served(recorded("empty_no_match.json"))
+    served(fixture_response("empty_no_match.json"))
     assert main(["search", "xqzvnomatchzzq"]) == 0
     assert capsys.readouterr().out == "0 hits (fetched)\n"
 
