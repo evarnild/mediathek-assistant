@@ -1,0 +1,25 @@
+{
+  "request": {
+    "queries": [
+      {
+        "fields": [
+          "title",
+          "topic",
+          "description"
+        ],
+        "query": "hitzewelle"
+      }
+    ],
+    "sortBy": "timestamp",
+    "sortOrder": "desc",
+    "future": false,
+    "offset": 0,
+    "size": 3
+  },
+  "response": {
+    "result": null,
+    "err": [
+      "Query syntax error: unexpected token"
+    ]
+  }
+}

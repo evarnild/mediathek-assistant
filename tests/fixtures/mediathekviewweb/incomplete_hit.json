@@ -1,0 +1,46 @@
+{
+  "request": {
+    "queries": [
+      {
+        "fields": [
+          "title",
+          "topic",
+          "description"
+        ],
+        "query": "hitzewelle"
+      }
+    ],
+    "sortBy": "timestamp",
+    "sortOrder": "desc",
+    "future": false,
+    "offset": 0,
+    "size": 3
+  },
+  "response": {
+    "result": {
+      "results": [
+        {
+          "channel": "ZDF",
+          "topic": "Beispiel",
+          "title": "Hitze im Test",
+          "description": "",
+          "timestamp": 1790491620,
+          "duration": 600,
+          "url_website": "https://example.org/video/1",
+          "url_subtitle": "",
+          "id": "hand-written-1"
+        },
+        {
+          "channel": "ZDF",
+          "topic": "Beispiel",
+          "description": "no id, title, timestamp or url",
+          "duration": 60
+        }
+      ],
+      "queryInfo": {
+        "totalResults": 2
+      }
+    },
+    "err": null
+  }
+}

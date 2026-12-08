@@ -2,7 +2,7 @@
 id: 2
 slug: mediathek-api-client
 type: feature            # feature | fix | refactor | adjustment | experiment
-status: accepted          # draft | accepted | in-progress | in-review | done | abandoned | deferred
+status: in-review         # draft | accepted | in-progress | in-review | done | abandoned | deferred
 title: MediathekViewWeb client with on-disk cache, rate limit and recorded-response tests
 review_tier:             # empty = REVIEW-POLICY.md's path table decides; set only to raise it (attested | reviewed)
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
@@ -10,12 +10,12 @@ review_tier:             # empty = REVIEW-POLICY.md's path table decides; set on
 intent_accepted: 2026-12-07 by-agent
 spec_accepted: 2026-12-07 by-agent    # owner: "yes" (incl. 2 live fixture-recording requests by the coordinator)
 plan_approved: 2026-12-07 by-agent    # auto: owner "/auto 2" (auto_authorized 2026-12-07)
-live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
+live_checked: 2026-12-08 by-agent    # owner: "Live checked 2"
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
-auto_authorized: 2026-12-07 by-agent    # owner: "yes /auto 2"
-auto_round:              # /auto only: the review round a stopped run is in, 1 to 3
-auto_stopped:
+auto_authorized: 2026-12-07 by-agent    # owner: "yes /auto 3 and /auto 2"
+auto_round: 3
+auto_stopped: escalate, owner reads the diff
 follows_up:              # fix only: id of the intent whose change caused this defect, if known
 links:
   - intents/1-stack-and-skeleton    provides config (user_agent, http_timeout_s, cache_dir) and the layer test

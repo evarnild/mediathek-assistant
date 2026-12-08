@@ -356,3 +356,50 @@ No test opens a socket.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-07 - subtasks 1-5 (implementer)
+
+Commits: `30a3c47` (search.py, hand-written fixtures), `e4d8665` (api.py, config, httpx), `8408ea5` (CLI), `f4f7e21` (recorder, fixture caps), then the bookkeeping commit (CORE_CODE, CLAUDE.md, docs, PROGRESS.md, this entry, status).
+
+Shipped: B1-B17 as specified. Test counts at the end: 150 pytest tests (test_search 32, test_api 32, test_cli 21, test_fixtures 10, test_config 14, test_architecture 34, test_tracing 6, test_version 1, plus the kit's 375 node tests). No test opens a socket: every `MediathekClient` in tests has a `MockTransport` (enforced by an ast guard in `test_fixtures.py`).
+
+Mutants run and killed: no spacing sleep, backoff constant 1, a cache hit resetting the spacing, `since` made exclusive, C1 controls not stripped, 4xx retried, error responses cached.
+
+Divergences and notes:
+- **OVERVIEW.md not edited (B18 half).** The launch rules forbid it for a subagent; PROGRESS.md is done. The coordinator or owner owes the Snapshot line and Next -> step 1.2.
+- **Test helpers are in `tests/harness.py`,** not `conftest.py` (tests have no package, so test modules cannot import conftest cleanly). `conftest.py` holds only the `mock_client` fixture. test_cli.py and test_api.py import `harness` as a top-level module.
+- **mypy now also checks `tools/`** (`files` in pyproject.toml). `tools/record_fixtures.py` `trim()` has no test: tests may not import the recorder (B16).
+- **`fetch_raw` does not use `refresh=True` or a temporary cache dir** (the plan's step 4 mentions both); it bypasses the cache entirely, so neither is needed.
+- **Cache temp file name** is `<key>.json.<pid>.<thread>.tmp`, not `<key>.json.tmp`, so two threads writing one key cannot clash.
+- **Cache read** also checks that the entry's `request` equals the body (a mismatch is a miss), and a cached entry that fails to parse is a miss.
+- **Retry backoff sleeps before the limiter,** `2 ** (attempt - 1)` for attempts 2 and 3 (2 s, 4 s); the spacing wait then only sleeps the remainder (tested with a 5 s interval).
+- A cache write failure (`OSError`) propagates; the plan and spec do not say otherwise.
+- **Docs also touched:** `docs/architecture.md` (core list) and `docs/specs/README.md` (row 1.1 now links §2), which name the core modules.
+- **Loose channel matching** (`zdf` returned `ZDF-tivi`): no exact-channel filter was added, for the planner intent to decide. Recorded in PROGRESS.md.
+- `npm run size:baseline` still prints `{}`. `uv add httpx` gave `httpx>=0.29.0`.
+
+### 2026-12-07 - review round 1 rework (implementer)
+
+Commits: `5c4681f` (api.py and its tests), `220a8cd` (CLI, search tests, guard, README), then this entry.
+
+Shipped, finding -> test -> mutant killed:
+- **H1** `test_threads_are_spaced`: the fake sleep also really sleeps 10 ms, and each start is the clock value the thread read last (where the limiter sets `_last_start`). Kills A8 (lock -> `nullcontext`). Flakiness, 20 runs each: with the lock 20/20 pass; with A8 0/20 pass.
+- **H2** `_NoCookies` policy on the client's cookie jar; `test_no_cookies_are_stored_or_sent` (Set-Cookie answered, no `Cookie` on the next two requests). Kills the mutant removing the jar.
+- **M1** `test_write_failing_part_way_leaves_the_old_entry` (refresh over an entry, `write_text` writes half then raises): kills A22.
+- **M2** `test_corrupt_cache_is_a_miss` gained: `{}`, a valid response under another request, and the matching request holding the service error: kills A16, A17, A17b.
+- **M3** `test_backoff_does_not_hold_up_other_threads` (20/20 with the lock-free backoff): kills A28b.
+- **M4** `test_make_client_passes_the_loaded_settings` (recorder, no real client; replaces the real-client test) plus a `search`-level check: kills C10. The AC12 guard also matches `x.MediathekClient(...)`: kills G1b.
+- **M5** (spec B9 as amended) `_store` removes the temp file and swallows `OSError`: `test_failed_rename_is_not_fatal`, and `test_unreadable_cache_entry_is_a_miss` now expects a result, not an error. A mutant narrowing the except is killed.
+- **L1** `test_search_since_with_nothing_dropped_has_no_before_note`: kills C9. **L2** `--size` defaults to None and is passed only when given; `test_search_size_defaults_to_the_query_default`: kills C17. **L3** `test_type_guards` (7 cases): kills S17, S18, S22, S33. **L4** README line added.
+- Not changed, as the owner decided: L5-L8 and C4.
+
+Test counts: 167 pytest tests (was 150; test_api 39, test_cli 24, test_search 39), plus the kit's 375 node tests. All 16 mutants above were run one at a time against the full suite, each KILLED, each restored by byte copy (identical).
+
+Divergences: the new `_NoCookies` policy class in `api.py` (stdlib `http.cookiejar` only, no dependency). The thread tests build their client directly with a `MockTransport` (not via `mock_client`) because they need a custom clock and sleep.
+
+### Round-2 rework
+
+- **L9** `test_uncreatable_cache_folder_is_not_fatal` (the cache root is a regular file, so `mkdir` raises; `search` returns 3 hits, from_cache False, 1 request, no `.tmp` left). Kills N9 (`mkdir` moved before the `try`): run against the suite, KILLED by this test alone, restored by byte copy (identical). No `src/` change.
+- Not changed, as the owner decides: L10, the 1 s sleep, the Barrier nit.
+
+Test counts: 168 pytest tests (was 167; test_api 40).

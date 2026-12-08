@@ -101,6 +101,12 @@ Written against `main` at `0b61140`.
     overwrites.
   - **Writing:** atomic (a temporary file, then a rename), so a crash never
     leaves half a file.
+  - **A failed write is not fatal.** If writing or renaming fails with an
+    `OSError` (for example on Windows, when another thread is reading the
+    same entry), the temporary file is removed. The entry is not written,
+    and the fetched result is still returned. The cache only saves requests,
+    so losing a write never loses an answer. *(Amended in round 1 by the
+    owner's decision of 2026-12-07, option b.)*
   - **Unreadable entries:** an entry that can't be read or parsed is
     treated as a miss and overwritten. It never raises an error.
 - **B10.** **The rate limit.**

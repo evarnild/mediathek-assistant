@@ -9,6 +9,7 @@ description = "Multi-agent LangGraph research assistant for Mediathek content"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "httpx>=0.29.0",
     "langchain-core>=1.9.2",
     "langfuse>=5.3.0",
     "pydantic>=2.14.4",
@@ -35,7 +36,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "tools"]
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]

@@ -1,0 +1,33 @@
+{
+  "request": {
+    "queries": [
+      {
+        "fields": [
+          "title",
+          "topic",
+          "description"
+        ],
+        "query": "xqzvnomatchzzq"
+      }
+    ],
+    "sortBy": "timestamp",
+    "sortOrder": "desc",
+    "future": false,
+    "offset": 0,
+    "size": 3
+  },
+  "response": {
+    "result": {
+      "results": [],
+      "queryInfo": {
+        "filmlisteTimestamp": 1796663460,
+        "searchEngineTime": "2.27",
+        "resultCount": 0,
+        "totalResults": 0,
+        "totalRelation": "eq",
+        "totalEntries": 717211
+      }
+    },
+    "err": null
+  }
+}

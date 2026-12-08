@@ -153,7 +153,7 @@ const TEST_RE = [
 // untrusted subtitle text, the external-API citizen rules (api) and the prompts.
 // config, tracing and cli are plumbing and not core. §1 names these files before
 // most of them exist, so the first intent to create one meets the rule.
-export const CORE_CODE = [/^src\/mediathek\/(state|subtitles|api|nodes|graph|baseline)\.py$/, /^src\/mediathek\/prompts\//];
+export const CORE_CODE = [/^src\/mediathek\/(state|subtitles|search|api|nodes|graph|baseline)\.py$/, /^src\/mediathek\/prompts\//];
 
 const isTest = (p) => TEST_RE.some((re) => re.test(p));
 const isCoreCode = (p) => CORE_CODE.some((re) => re.test(p)) && !isTest(p);

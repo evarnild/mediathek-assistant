@@ -154,12 +154,12 @@ and a new module must be added to it):
 
 | Layer | Modules | Job |
 | --- | --- | --- |
-| core (pure) | `state`, `subtitles` | typed state and subtitle parsing; no I/O, no model or HTTP library, no `config` |
-| adapters (I/O) | `api`, `tracing`, `config` | MediathekViewWeb client, Langfuse callbacks, the one typed `Settings`; I/O libraries `httpx`, `langfuse`, `langchain_core` (callback types for tracing), `pydantic_settings` |
+| core (pure) | `state`, `subtitles`, `search` | typed state, subtitle parsing, and the MediathekViewWeb query, hit and result models, request building, response parsing and cache key; no I/O, no model or HTTP library, no `config` |
+| adapters (I/O) | `api`, `tracing`, `config` | MediathekViewWeb client (HTTP, disk cache, one request per second, retries), Langfuse callbacks, the one typed `Settings`; I/O libraries `httpx`, `langfuse`, `langchain_core` (callback types for tracing), `pydantic_settings` |
 | agents | `nodes`, `graph`, `baseline` | the multi-agent graph and the single-agent baseline |
 | entry | `cli` | the `mediathek` command; wires and presents only |
 
-Today only `config`, `tracing` and `cli` exist; the rest arrive with the
+Today only `config`, `tracing`, `search`, `api` and `cli` exist; the rest arrive with the
 outline's steps.
 
 - **Pure vs I/O.** Logic that can be a pure function lives in the core and is
@@ -175,7 +175,7 @@ outline's steps.
 - **Tests** isolate the environment (`tests/conftest.py`): no developer
   `.env` or key reaches them.
 - **Kit bookkeeping.** `CORE_CODE` (`scripts/intent-check-lib.mjs`) is
-  `state, subtitles, api, nodes, graph, baseline` and `prompts/`. The size
+  `state, subtitles, search, api, nodes, graph, baseline` and `prompts/`. The size
   budget covers `src/**/*.py` and `scripts/**/*.mjs`. Runtime paths that owe
   a live check, and the Reviewed-tier paths, are in `REVIEW-POLICY.md`.
 - `PROGRESS.md` holds the working notes the kit has no place for;

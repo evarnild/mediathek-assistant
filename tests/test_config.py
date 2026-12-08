@@ -19,6 +19,7 @@ def test_defaults() -> None:
     assert s.http_timeout_s == 20.0
     assert s.user_agent == f"mediathek-assistant/{__version__} (research prototype)"
     assert s.cache_dir == Path("data/cache")
+    assert s.api_min_interval_s == 1.0
     assert s.anthropic_api_key is None
     assert s.langfuse_public_key is None
     assert s.langfuse_secret_key is None
@@ -50,6 +51,7 @@ def test_credentials_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
         ("MEDIATHEK_MAX_VERIFIER_LOOPS", "3"),
         ("MEDIATHEK_HTTP_TIMEOUT_S", "0"),
         ("MEDIATHEK_RUN_TOKEN_BUDGET", "-1"),
+        ("MEDIATHEK_API_MIN_INTERVAL_S", "0.5"),
     ],
 )
 def test_invalid(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
