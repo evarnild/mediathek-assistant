@@ -13,6 +13,7 @@ import threading
 import time
 import urllib.request
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from http.cookiejar import Cookie, CookieJar, CookiePolicy
 from pathlib import Path
@@ -44,6 +45,27 @@ class RequestFailed(MediathekError):
         self.cause = cause
         noun = "attempt" if attempts == 1 else "attempts"
         super().__init__(f"request failed after {attempts} {noun}: {cause}")
+
+
+@dataclass(frozen=True)
+class _Reply:
+    """A final answer: its status, its (possibly cut) body and the attempt that got it."""
+
+    status: int
+    body: bytes
+    attempt: int
+
+
+def _read(response: httpx.Response, limit: int | None) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    for chunk in response.iter_bytes():
+        chunks.append(chunk)
+        total += len(chunk)
+        if limit is not None and total > limit:
+            break
+    body = b"".join(chunks)
+    return body if limit is None else body[: limit + 1]
 
 
 class _NoCookies(CookiePolicy):
@@ -183,8 +205,20 @@ class MediathekClient:
             self._last_start = self._clock()
 
     def _fetch(self, body: dict[str, Any]) -> Any:
-        """POST the body, with up to MAX_ATTEMPTS attempts; return the decoded JSON."""
-        payload = json.dumps(body)
+        """POST the body; return the decoded JSON."""
+        reply = self._request("POST", ENDPOINT, content=json.dumps(body))
+        if reply.status >= 400 or reply.status < 200:
+            raise RequestFailed(reply.attempt, f"HTTP {reply.status}")
+        try:
+            return json.loads(reply.body)
+        except ValueError as error:
+            raise MalformedResponse("response body is not JSON") from error
+
+    def _request(self, method: str, url: str, *, limit: int | None = None, **kwargs: Any) -> _Reply:
+        """Send one request with up to MAX_ATTEMPTS attempts (timeouts, connection errors, 429
+        and 5xx are retried with backoff) and return the first other answer, whatever its
+        status. The body is read as a stream, at most `limit + 1` bytes of it when `limit` is
+        set, so a response larger than the limit is detectable and never fully downloaded."""
         cause = ""
         for attempt in range(1, MAX_ATTEMPTS + 1):
             if attempt > 1:
@@ -193,17 +227,11 @@ class MediathekClient:
                 self._sleep(2 ** (attempt - 1))
             self._wait_turn()
             try:
-                response = self._http.post(ENDPOINT, content=payload)
+                with self._http.stream(method, url, **kwargs) as response:
+                    if _retryable(response.status_code):
+                        cause = f"HTTP {response.status_code}"
+                        continue
+                    return _Reply(response.status_code, _read(response, limit), attempt)
             except httpx.TransportError as error:
                 cause = f"{type(error).__name__}: {error}"
-                continue
-            if _retryable(response.status_code):
-                cause = f"HTTP {response.status_code}"
-                continue
-            if response.status_code >= 400 or response.status_code < 200:
-                raise RequestFailed(attempt, f"HTTP {response.status_code}")
-            try:
-                return response.json()
-            except ValueError as error:
-                raise MalformedResponse("response body is not JSON") from error
         raise RequestFailed(MAX_ATTEMPTS, cause)
