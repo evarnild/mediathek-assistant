@@ -16,7 +16,6 @@ first 20 `<p>` cues, into `tests/fixtures/subtitles/` (see that folder's README)
 """
 
 import argparse
-import hashlib
 import json
 import re
 import sys
@@ -77,8 +76,7 @@ def record_subtitles(url: str) -> int:
     settings = load_settings()
     with MediathekClient(settings) as client:
         client.subtitles(url, refresh=True)  # raises unless the file is safe TTML
-    name = hashlib.sha256(url.encode("utf-8")).hexdigest()
-    cached = settings.cache_dir / "subtitles" / f"{name}.xml"
+        cached = client.subtitle_cache_file(url)
     if not cached.is_file():
         print("nothing was cached; not recording", file=sys.stderr)
         return 1

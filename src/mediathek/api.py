@@ -200,9 +200,8 @@ class MediathekClient:
         is not cached.
         """
         _check_url(url)
-        name = hashlib.sha256(url.encode("utf-8")).hexdigest()
-        xml_path = self._subtitles_dir / f"{name}.xml"
-        missing_path = self._subtitles_dir / f"{name}.missing"
+        xml_path = self.subtitle_cache_file(url)
+        missing_path = xml_path.with_suffix(".missing")
         if not refresh:
             if missing_path.exists():
                 raise SubtitlesUnavailable(url)
@@ -226,6 +225,11 @@ class MediathekClient:
         with contextlib.suppress(OSError):
             missing_path.unlink(missing_ok=True)
         return Subtitles(url=url, cues=result.cues, dropped=result.dropped, from_cache=False)
+
+    def subtitle_cache_file(self, url: str) -> Path:
+        """Where the subtitles of `url` are cached (its `.missing` marker sits beside it)."""
+        name = hashlib.sha256(url.encode("utf-8")).hexdigest()
+        return self._subtitles_dir / f"{name}.xml"
 
     # -- the cache --------------------------------------------------------------------
 
