@@ -1,14 +1,15 @@
 import copy
 import json
-from typing import Any
+from typing import Any, Self
 
 import httpx
 import pytest
 
-from harness import MockClientFactory, fixture_response
+from harness import SUBTITLES, MockClientFactory, fixture_response
 from mediathek.api import MediathekClient
 from mediathek.cli import NOT_IMPLEMENTED, main
 from mediathek.config import Settings
+from mediathek.subtitles import Cue, SubtitleError, Subtitles, SubtitlesUnavailable
 
 SENTINEL = "sk-sentinel-0123456789"
 
@@ -278,3 +279,188 @@ def test_search_without_terms_is_usage_error(capsys: pytest.CaptureFixture[str])
     with pytest.raises(SystemExit) as info:
         main(["search"])
     assert info.value.code == 2
+
+
+# -- mediathek subtitles ------------------------------------------------------------
+
+SUBTITLE_URL = "https://utstreaming.example/mtt/F1055451_hoh_deu.xml"
+SAMPLE = (SUBTITLES / "zdf_ebu_tt_d.xml").read_bytes()
+
+
+@pytest.fixture
+def served_ttml(mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch) -> Any:
+    def serve(body: bytes, status: int = 200) -> list[httpx.Request]:
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(status, content=body)
+
+        monkeypatch.setattr(
+            "mediathek.cli._make_client", lambda settings: mock_client(handler).client
+        )
+        return requests
+
+    return serve
+
+
+def ttml(*paragraphs: str) -> bytes:
+    body = "".join(paragraphs)
+    return f'<tt xmlns="http://www.w3.org/ns/ttml"><body><div>{body}</div></body></tt>'.encode()
+
+
+class FakeClient:
+    """Stands in for a client whose answer XML could not carry (ESC is not valid XML 1.0)."""
+
+    def __init__(self, result: Subtitles | Exception) -> None:
+        self.result = result
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def subtitles(self, url: str, *, refresh: bool = False) -> Subtitles:
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+def fake(monkeypatch: pytest.MonkeyPatch, result: Subtitles | Exception) -> None:
+    client = FakeClient(result)
+    monkeypatch.setattr("mediathek.cli._make_client", lambda settings: client)
+
+
+def test_subtitles_prints_lines_and_summary(
+    served_ttml: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    requests = served_ttml(SAMPLE)
+    assert main(["subtitles", SUBTITLE_URL]) == 0
+    out = capsys.readouterr()
+    lines = out.out.splitlines()
+    assert lines[0] == "[00:00:00] * Abenteuerliche Musik *"
+    assert lines[1] == "[00:00:05] Wu-hu-huu!"
+    assert lines[-1] == "20 cues (fetched)"
+    assert len(lines) == 21
+    assert out.err == ""
+    assert len(requests) == 1
+
+
+def test_subtitles_second_run_is_cached_and_refresh_refetches(
+    served_ttml: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    requests = served_ttml(SAMPLE)
+    main(["subtitles", SUBTITLE_URL])
+    capsys.readouterr()
+    assert main(["subtitles", SUBTITLE_URL]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "20 cues (cached)"
+    assert len(requests) == 1
+    assert main(["subtitles", SUBTITLE_URL, "--refresh"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "20 cues (fetched)"
+    assert len(requests) == 2
+
+
+def test_subtitles_start_time_rounds_down_and_counts_hours(
+    served_ttml: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    served_ttml(
+        ttml(
+            '<p begin="59.9s" end="61s">a</p>',
+            '<p begin="01:02:03.9" end="02:00:00">b</p>',
+            '<p begin="100h" end="101h">c</p>',
+        )
+    )
+    assert main(["subtitles", SUBTITLE_URL]) == 0
+    assert capsys.readouterr().out.splitlines()[:3] == [
+        "[00:00:59] a",
+        "[01:02:03] b",
+        "[100:00:00] c",
+    ]
+
+
+def test_subtitles_summary_reports_dropped(
+    served_ttml: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    served_ttml(ttml('<p begin="5s" end="1s">bad</p>', '<p begin="1s" end="2s">ok</p>'))
+    assert main(["subtitles", SUBTITLE_URL]) == 0
+    assert capsys.readouterr().out.splitlines() == ["[00:00:01] ok", "1 cues (fetched), 1 dropped"]
+
+
+def test_subtitles_zero_cues_is_success(
+    served_ttml: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    served_ttml(ttml())
+    assert main(["subtitles", SUBTITLE_URL]) == 0
+    assert capsys.readouterr().out == "0 cues (fetched)\n"
+
+
+def test_subtitles_text_is_cleaned(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cue = Cue(start_s=0.0, end_s=1.0, text="Hi\x1b[2J there\x9b31m\x07!")
+    fake(monkeypatch, Subtitles(url=SUBTITLE_URL, cues=(cue,), dropped=0, from_cache=True))
+    assert main(["subtitles", SUBTITLE_URL]) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines()[0] == "[00:00:00] Hi[2J there31m!"
+    assert not {"\x1b", "\x9b", "\x07"} & set(out)
+
+
+def test_subtitles_c1_controls_in_xml_are_cleaned(
+    served_ttml: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    served_ttml(ttml('<p begin="0s" end="1s">a&#x9b;31mb</p>'))
+    assert main(["subtitles", SUBTITLE_URL]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "[00:00:00] a31mb"
+
+
+def test_subtitles_unavailable_exits_1(
+    served_ttml: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    served_ttml(b"", 404)
+    assert main(["subtitles", SUBTITLE_URL]) == 1
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert out.err == f"no subtitles: {SUBTITLE_URL}\n"
+
+
+def test_subtitles_unavailable_url_is_cleaned(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake(monkeypatch, SubtitlesUnavailable("x"))
+    assert main(["subtitles", "https://example.org/a\x1b[2J.xml"]) == 1
+    assert capsys.readouterr().err == "no subtitles: https://example.org/a[2J.xml\n"
+
+
+def test_subtitles_error_text_is_cleaned(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake(monkeypatch, SubtitleError("bad \x1b[2J url"))
+    assert main(["subtitles", SUBTITLE_URL]) == 1
+    assert capsys.readouterr().err == "subtitles failed: bad [2J url\n"
+
+
+def test_subtitles_other_errors_exit_1(
+    served_ttml: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    served_ttml(b"<html/>")
+    assert main(["subtitles", SUBTITLE_URL]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("subtitles failed: ") and "not TTML" in err
+    assert main(["subtitles", "http://example.org/a.xml"]) == 1
+    assert capsys.readouterr().err.startswith("subtitles failed: not a plain https URL")
+
+
+def test_subtitles_request_failure_exits_1(
+    served_ttml: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    served_ttml(b"", 403)
+    assert main(["subtitles", SUBTITLE_URL]) == 1
+    assert capsys.readouterr().err == "subtitles failed: request failed after 1 attempt: HTTP 403\n"
+
+
+def test_subtitles_needs_a_url(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as info:
+        main(["subtitles"])
+    assert info.value.code == 2
+    assert capsys.readouterr().out == ""

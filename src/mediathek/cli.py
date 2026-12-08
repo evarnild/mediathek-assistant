@@ -10,6 +10,7 @@ from pydantic_core import ErrorDetails
 from mediathek.api import MediathekClient
 from mediathek.config import Settings, load_settings
 from mediathek.search import Hit, MediathekError, SearchQuery, SearchResult
+from mediathek.subtitles import Cue, SubtitlesUnavailable
 from mediathek.tracing import tracing_enabled
 
 NOT_IMPLEMENTED = "not implemented yet: the assistant arrives with the later intents"
@@ -110,6 +111,36 @@ def _search(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     return 0
 
 
+def _cue_line(cue: Cue) -> str:
+    hours, rest = divmod(int(cue.start_s), 3600)  # the start time, rounded down
+    minutes, seconds = divmod(rest, 60)
+    return f"[{hours:02d}:{minutes:02d}:{seconds:02d}] {_clean(cue.text)}"
+
+
+def _subtitles(args: argparse.Namespace) -> int:
+    try:
+        settings = load_settings()
+    except ValidationError as error:
+        _report_invalid_settings(error)
+        return 1
+    try:
+        with _make_client(settings) as client:
+            result = client.subtitles(args.url, refresh=args.refresh)
+    except SubtitlesUnavailable:
+        print(f"no subtitles: {_clean(args.url)}", file=sys.stderr)
+        return 1
+    except MediathekError as error:
+        print(f"subtitles failed: {_clean(str(error))}", file=sys.stderr)
+        return 1
+    for cue in result.cues:
+        print(_cue_line(cue))
+    line = f"{len(result.cues)} cues ({'cached' if result.from_cache else 'fetched'})"
+    if result.dropped:
+        line += f", {result.dropped} dropped"
+    print(line)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mediathek")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -121,6 +152,13 @@ def main(argv: list[str] | None = None) -> int:
     search.add_argument("--since", type=date.fromisoformat, metavar="YYYY-MM-DD")
     search.add_argument("--size", type=int)
     search.add_argument("--refresh", action="store_true", help="ignore the cache and fetch again")
+    subtitles = commands.add_parser(
+        "subtitles", help="show a subtitle file's cues with timestamps (cached, rate limited)"
+    )
+    subtitles.add_argument("url")
+    subtitles.add_argument(
+        "--refresh", action="store_true", help="ignore the cache and fetch again"
+    )
     commands.add_parser("config", help="show the effective settings")
     args = parser.parse_args(argv)
     if args.command == "ask":
@@ -128,6 +166,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "search":
         return _search(args, parser)
+    if args.command == "subtitles":
+        return _subtitles(args)
     return _config()
 
 
