@@ -1,0 +1,409 @@
+<!-- generated-by: mediathek-assistant/build-plan@0.3.0 -->
+# §4 plan — The single-agent baseline: `mediathek ask` answers with one tool-calling agent
+
+Intent: [intent.md](intent.md) · Spec: [spec.md](spec.md)
+
+Approved before any code exists. If the plan turns out wrong mid-execution,
+stop, fix the plan, and re-approve — don't push through.
+
+## Goal
+
+`mediathek ask "<question>"` answers with one tool-calling agent. The agent
+has two tools, `search` and `subtitles`, both on the §2/§3 client, and it
+produces the shared `Answer` (spec B1). Every link and quote in that answer
+is checked against what the tools returned (B2). Each run stays within a
+step limit and the token budget, ending with a partial answer when a limit
+is hit (B8). It reports its numbers (B10), and it is one Langfuse trace when
+the keys are set (B11). All of it is tested with a scripted fake model, with
+no network and no model call.
+
+## Risks
+
+- **Tests that pass whatever the code does.**
+  - **A fake model that never forces a branch.** A scripted fake that always
+    returns the same thing proves nothing about the loop. Every loop test
+    asserts the exact call count, and what each call received (the tool
+    list, and `tool_choice` when forced).
+  - **Zero token counts.** A fake model with no `usage_metadata` gives 0
+    tokens, so the budget test would never trigger. The fake must report
+    usage.
+- **This repo's own footguns** (pass 9 candidates from §3).
+  - **Number parsing.** A guard that catches only `ValueError` while
+    `float()` and `int()` raise `OverflowError`. This applies to `start_s`
+    from the model (a huge number) and to the `since` date.
+  - **Checking one text and using another.** Defusing `</tool_result` must
+    happen on the exact string that goes into the message.
+- **Model output is untrusted too.** The draft's `hit_id`, `start_s`,
+  `summary` and `label` may be of the wrong type, missing, huge, or contain
+  control characters.
+  - A draft that fails to validate counts as "no structured answer": the
+    run ends partial, with no traceback.
+  - Printing goes through `_clean`.
+- **Provider and library specifics.**
+  - **`tool_choice` syntax.** It differs between `ChatAnthropic` versions:
+    a tool name, or `{"type": "tool", "name": "answer"}`.
+  - **Usage keys.** They are read from `AIMessage.usage_metadata`
+    (`input_tokens`, `output_tokens`).
+  - **`temperature`.** If the current model refuses `temperature=0`, that is
+    a spec change (B7). **Stop and report it, don't drop it silently.** The
+    suite can't see this; only the live check can.
+- **One trace, not one per call.** LangChain callbacks start a new trace
+  per top-level invoke. Only a parent runnable that passes its `config` down
+  nests the calls (B11), and AC8 must check `parent_run_id`, not just that
+  events arrived.
+- **The prompt file not shipped.** `prompts/baseline.md` must be read
+  through `importlib.resources` from the package, not a path relative to
+  the working directory. A test loads it that way.
+- **Stale line citations.** They were re-read at `d47625c`. The implementer
+  re-checks the line numbers below before editing.
+- **Cost leaks.** A test that builds a real `ChatAnthropic` and calls it
+  would need a key and the network.
+  - `tests/conftest.py` already isolates the environment, so no key reaches
+    the tests.
+  - Model construction goes through one factory that tests patch, and no
+    test may call the real factory with `invoke`.
+
+## Verified against the codebase
+
+Re-read on `main` at `d47625c`.
+
+- **`pyproject.toml:11-17`:** the dependencies are `httpx`,
+  `langchain-core>=1.9.2`, `langfuse`, `pydantic` and `pydantic-settings`.
+  `langchain-anthropic` is not there.
+  - `:1-4` is the dependency note: langchain-anthropic "arrive[s] with the
+    intent that first imports" it.
+  - `:22-27` is `uv_build`, with `module-name = "mediathek"`.
+- **`src/mediathek/config.py`:**
+  - `:12`: `class Settings`.
+  - `:23`, `:25`: `model_strong`, `model_cheap`.
+  - `:29`: `run_token_budget = 200_000`.
+  - `:30`: `http_timeout_s = 20.0`.
+  - `:38`: `anthropic_api_key: SecretStr | None` (alias `ANTHROPIC_API_KEY`;
+    blank means unset).
+- **`src/mediathek/tracing.py`:** `run_callbacks(settings) ->
+  list[BaseCallbackHandler]`, which is empty without both Langfuse keys.
+- **`src/mediathek/search.py`:**
+  - `:17`: `MediathekError`.
+  - `:33`: `SearchQuery(terms, fields, channel, since, size 1–50 default 25,
+    offset)`.
+  - `:47-63`: `Hit(id, channel, topic, title, description, broadcast_at,
+    duration_s, url_website, url_subtitle)`.
+  - `:65`: `SearchResult.hits`.
+- **`src/mediathek/subtitles.py`:**
+  - `:24`: `SubtitleError(MediathekError)`.
+  - `:28`: `SubtitlesUnavailable`.
+  - `:32`: `Cue(start_s, end_s, text)`.
+  - `:55`: `Subtitles(url, cues, dropped, from_cache)`.
+- **`src/mediathek/api.py`:** `:173` is `MediathekClient.search(query, *,
+  refresh)`, and `:193` is `.subtitles(url, *, refresh)`.
+- **`src/mediathek/cli.py`:**
+  - `:16`: `NOT_IMPLEMENTED`.
+  - `:39`: `_settings()`.
+  - `:56`: `_clean`.
+  - `:66-70`: `_duration(hit)` (`mm:ss`, or `--:--`).
+  - `:93`: `_make_client`.
+  - `:119-122`: `_cue_line` (`[hh:mm:ss]`, rounded down).
+  - `:150-151`: the `ask` subparser with one `question` argument.
+  - `:167-168`: `ask` prints `NOT_IMPLEMENTED` and exits.
+- **`tests/test_architecture.py`:**
+  - `:19-31`: the layer table already lists `state` (core) and `baseline`
+    (agent).
+  - `:43`: core may not import `langchain*`.
+  - Prompts as data files need no table entry, because only `*.py` files
+    are walked (`:137`).
+- **`scripts/intent-check-lib.mjs:156`:** `CORE_CODE` covers `state.py`,
+  `baseline.py` and `prompts/`.
+- **`tests/conftest.py`:**
+  - `:15`: `isolated_environment`, so no developer `.env` or key reaches
+    the tests.
+  - `:24`: the `mock_client` fixture.
+- **Fixtures:**
+  - `tests/fixtures/mediathekviewweb/hits_hitzewelle_zdf.json`: real hits.
+    Its first hit's `url_subtitle` is the ZDF tivi subtitle URL.
+  - `tests/fixtures/subtitles/zdf_ebu_tt_d.xml`: 20 real cues.
+- **`.env.example`:** documents the `MEDIATHEK_*` settings and says
+  `ANTHROPIC_API_KEY` is "Needed only where a model is called (not yet)".
+  That wording changes.
+- **`README.md:19`:** "`uv run mediathek ask "<question>"`  # the CLI (a stub for
+  now)".
+
+## Where this goes
+
+- **Modules touched:**
+  - **`config.py`:** the three `baseline_*` settings (B7).
+  - **`cli.py`:** `ask` (B12). `_duration` and the `_cue_line` timestamp
+    move to the core (below), and `cli.py` imports them.
+  - **`search.py`:** gains `format_duration(seconds) -> str`, moved from
+    `cli._duration`.
+  - **`subtitles.py`:** gains `format_timestamp(seconds) -> str`
+    (`hh:mm:ss`, rounded down), moved from `cli._cue_line`.
+  - **Docs:** `README.md`, `.env.example`, `PROGRESS.md` and
+    `docs/specs/README.md`.
+  - **`pyproject.toml` and `uv.lock`:** `langchain-anthropic`.
+- **New modules:**
+  - **`src/mediathek/state.py`** (core): the answer models and
+    `build_answer`, the citation check.
+  - **`src/mediathek/baseline.py`** (agents): the two tools and the answer
+    tool, the tool-calling loop with its limits, the run's numbers, the
+    tracing parent, and the model factory.
+  - **`src/mediathek/prompts/baseline.md`** (data): the system prompt.
+- **Why there:**
+  - The answer schema and the citation check are pure. They are shared
+    with the session-2 graph, so they go in the core (principles 1, 3 and
+    9).
+  - Model calls and the loop are agents-layer work (principle 2).
+  - The CLI only wires and prints.
+  - **The two formatting helpers move down to the core.** `baseline` (the
+    agents layer) needs the same `mm:ss` and `hh:mm:ss` renderings as
+    `cli`, and can't import `cli`. Moving them keeps one home for each
+    (principles 4 and 5) instead of copying them.
+  - The prompt lives only in `prompts/` (`CLAUDE.md`).
+- **New dependency:** `langchain-anthropic`, the newest release compatible
+  with the installed `langchain-core`.
+  - **Why:** `ChatAnthropic` gives tool calling, `usage_metadata` and
+    LangChain callbacks, which `tracing.py` already feeds to Langfuse. The
+    Anthropic SDK directly would need a second tracing path.
+  - Pinned by `uv.lock` (principle 7).
+  - The comment block in `pyproject.toml:1-4` is updated to say it has now
+    arrived.
+- **Budget lines:** none. `cli.py` is 178 lines and will grow by about 80.
+  `baseline.py` should land under roughly 350 lines.
+
+## Subtasks
+
+Each one is committable with `npm run verify` green.
+
+1. **The dependency.**
+   - Run `uv add langchain-anthropic`. This reaches the package index only,
+     never the Anthropic API.
+   - Update the note at `pyproject.toml:1-4`.
+   - `uv sync --locked` must still work.
+2. **Settings (B7 and AC10).**
+   - Add these to `config.py`:
+     - `baseline_max_steps: int = Field(12, ge=2, le=30)`;
+     - `baseline_subtitle_chars: int = Field(12_000, ge=1_000, le=50_000)`;
+     - `baseline_max_output_tokens: int = Field(4_096, ge=256, le=16_384)`.
+   - Document them in `.env.example`, and reword the `ANTHROPIC_API_KEY`
+     line.
+   - Tests in `tests/test_config.py`.
+3. **Move the two formatters (no behaviour change).**
+   - `search.format_duration` and `subtitles.format_timestamp`.
+   - `cli._duration` and `_cue_line` use them.
+   - The existing CLI tests must pass unchanged, and a direct test is added
+     for each formatter.
+4. **The answer schema and `build_answer` (B1, B2 and AC1).** In `state.py`,
+   tests first, in `tests/test_state.py`.
+   - **Models:** `Item`, `Group`, `Quote` and `Answer` (frozen), plus the
+     draft models: `DraftItem(hit_id, summary)`,
+     `DraftGroup(label, items)`, `DraftQuote(hit_id, start_s, text)` and
+     `Draft(groups, quotes, open_questions)`.
+   - **Draft constraints:**
+     - `start_s` is finite and ≥ 0;
+     - string lengths are capped: a label ≤ 80, a summary ≤ 600, a quote
+       ≤ 400, an open question ≤ 300;
+     - each list is capped at 50.
+   - **The signature:** `build_answer(question, draft, seen: Mapping[str,
+     Hit], read: Mapping[str, tuple[Cue, ...]], *, complete, stop_reason) ->
+     Answer`, with the matching rules of B2.
+   - **A shared constant:** `OPEN_QUESTIONS_MAX = 5`.
+5. **The prompt.**
+   - Write `src/mediathek/prompts/baseline.md`, with:
+     - the task;
+     - the two tools, and when to read subtitles;
+     - "answer via the `answer` tool, citing only hit ids you saw";
+     - the untrusted-data rule for `<tool_result>` content;
+     - "answer in the question's language";
+     - group by format or topic;
+     - state gaps as open questions;
+     - never claim to be a ZDF system.
+   - It is loaded with `importlib.resources.files("mediathek") / "prompts"
+     / "baseline.md"`. A test loads it.
+   - The wheel must include it. Check with `uv build`, or by confirming that
+     `uv_build` ships non-Python files under the module. If it doesn't, stop
+     and report.
+6. **The tools (B3, B4, B5, AC2 and AC3).** In `baseline.py`.
+   - A `RunState` (or the equivalent) holds:
+     - `seen: dict[str, Hit]`;
+     - `read: dict[str, tuple[Cue, ...]]`;
+     - the counters.
+   - `search` and `subtitles` are functions that return the `<tool_result>`
+     text, built as LangChain `StructuredTool`s with pydantic argument
+     models.
+   - **Errors:** every error of B4 becomes `error: <reason>`. That covers
+     `MediathekError`, `ValidationError`, a bad date and `OverflowError`.
+   - **`</tool_result` is defused** on the final text.
+   - Tests use the `mock_client` fixture with the recorded search and TTML
+     fixtures.
+7. **The loop (B6, B8, B9, B10, B11 and AC4–AC8).**
+   - **The model factory:** `make_model(settings, which) -> BaseChatModel`.
+     - It builds `ChatAnthropic(model=…, temperature=0, max_tokens=…,
+       timeout=http_timeout_s * 3, max_retries=2, api_key=…)`.
+     - It raises `BaselineError("ANTHROPIC_API_KEY is not set (see
+       .env.example)")` when the key is unset.
+   - **The run:** `run_baseline(question, settings, client, model) ->
+     BaselineRun(answer, stats)`.
+     - The whole run executes inside a `RunnableLambda` named
+       `mediathek-baseline`, invoked with `{"callbacks":
+       run_callbacks(settings), "run_name": …}`. Model and tool invokes
+       receive that `config`, so they nest.
+     - The step and token checks of B8 come before each call.
+     - The forced call uses `tool_choice` for `answer`.
+     - B6's plain-text reminder.
+     - **The draft:** it is validated as `Draft`. A failure counts as "no
+       structured answer" on the second miss; the first miss gets the
+       reminder.
+     - **Errors:** a provider exception, anything from `anthropic` or
+       `langchain`, except a `MediathekError` from a tool (handled in
+       subtask 6), becomes `BaselineError` with the stats so far.
+   - **Tests:**
+     - A scripted fake chat model in `tests/fakes.py` or `harness.py`: a
+       `BaseChatModel` subclass whose `bind_tools` records the tools and
+       `tool_choice`, and that returns queued `AIMessage`s with
+       `tool_calls` and `usage_metadata`.
+     - A recording `BaseCallbackHandler` for AC8.
+8. **The command (B12, AC7 for the CLI, AC9 and AC10 for the CLI).**
+   - `ask` gains `--model {strong,cheap}` (default `strong`) and `--json`.
+   - `_ask` loads the settings, builds the client (`_make_client`) and the
+     model (`baseline.make_model`, patched in tests), runs, and prints per
+     B12. All text goes through `_clean`.
+   - `NOT_IMPLEMENTED` is removed if nothing else uses it.
+   - Tests in `tests/test_cli.py`.
+9. **Docs (B13).**
+   - `README.md`: the `ask` line.
+   - `.env.example`: done in subtask 2.
+   - `docs/specs/README.md`: the §4 row.
+   - `PROGRESS.md`:
+     - `current step`, `last session`;
+     - `decisions`: the hand-written loop, the citation check, the strong
+       model;
+     - `next: 1.4 evals/questions.yaml`.
+   - The `CLAUDE.md` sentence "Today only `config`, `tracing`, `search`,
+     `api`, `subtitles` and `cli` exist" gains `state` and `baseline`.
+     Nothing else in `CLAUDE.md` changes.
+
+## Tests
+
+Each behavioural line has the test that fails when it is mutated.
+
+- **`state.build_answer`** (`tests/test_state.py`):
+  - **Hit-id check:** removing the seen-hit check fails
+    `test_unknown_hit_is_dropped_and_counted`.
+  - **Fields from the hit:** using the model's fields instead of the hit's
+    fails `test_item_fields_come_from_the_hit` (the draft carries a fake
+    URL and title; neither may appear).
+  - **The 1 s tolerance:** changing `1.0` to `0` or `2` fails the boundary
+    cases at 0.99 s and 1.01 s.
+  - **Normalisation:** dropping case or whitespace normalisation fails
+    `test_quote_matches_ignoring_case_and_whitespace`.
+  - **The two-cue join:** removing it fails `test_quote_across_two_cues`.
+  - **Unread subtitles:** a quote on a hit whose subtitles were not read
+    fails `test_quote_needs_subtitles_read_in_this_run`.
+  - **Groups:** keeping empty groups fails `test_empty_group_is_dropped`.
+  - **The open-questions cap:** fails at 6.
+  - **The matched start:** `start_s` must be replaced by the cue's start.
+  - **Huge numbers:** `start_s=1e309` and `start_s=-1` are rejected by
+    `Draft` validation.
+- **The tools** (`tests/test_baseline.py`):
+  - **The search line format:** its fields, the description cut at exactly
+    300 (299 and 301 around it), and no `http` in the text.
+  - **Wrapping and defusing:** `<tool_result tool="search">`, and the
+    defused `</tool_result`.
+  - **The subtitles cut:** at the character cap, with the `(cut: n more
+    cues)` count exact.
+  - **Each B4 error path:**
+    - an unknown id;
+    - no `url_subtitle`;
+    - a 404 through `MockTransport`, giving `SubtitlesUnavailable`;
+    - `size=0`;
+    - `since="2025-13-01"`;
+    - `since` with an overflow-sized year.
+  - **Recording:** `searches` and `subtitle_reads` are counted, and `seen`
+    and `read` are filled.
+- **The loop** (`tests/test_baseline.py`, with the scripted fake):
+  - **The happy path (AC4):** 3 calls, 2 tool calls, the real URL, the
+    matched quote, and the token sums.
+  - **No structured answer (AC5):** two plain replies, and a reminder then
+    an answer.
+  - **An invalid draft:** a draft with a wrong type counts as a miss.
+  - **The step limit (AC6):**
+    - with `max_steps=3`, exactly 3 calls;
+    - the third has `tool_choice` set to `answer`;
+    - `stop_reason="step limit"`;
+    - an off-by-one in either direction fails.
+  - **The token budget (AC6):** a small budget, with usage passing 80 %.
+    The next call is forced, and its `stop_reason` is `"token budget"`. A
+    test sits exactly at 80 %.
+  - **The forced call fails (AC6):** a forced call that returns no answer
+    gives empty groups.
+  - **Errors (AC7):** a provider error gives `BaselineError` with the stats
+    so far. With no key, `make_model` raises before any call.
+  - **One trace (AC8):** every model and tool event's root is the
+    `mediathek-baseline` run. With no Langfuse keys, the callback list
+    passed is empty.
+  - **The prompt (AC11):** it is read from the package, and the system
+    message equals the file.
+- **The CLI** (`tests/test_cli.py`, with `baseline.make_model` patched to
+  return the fake, and the client on `MockTransport`):
+  - the B12 layout, line by line;
+  - `_clean` on a planted ESC in a title, a summary and a quote;
+  - the honesty line, always;
+  - `--json` parses;
+  - `--model cheap` passes `model_cheap`;
+  - exit 1 and the `ask failed:` text for `BaselineError`, a missing key
+    and invalid settings (`MEDIATHEK_BASELINE_MAX_STEPS=1`).
+- **The formatters:** `format_duration` (None → `--:--`, 0 → `00:00`, 3599,
+  3600 and more) and `format_timestamp` (rounds down at 1.999, hours above
+  24).
+- **Architecture:** the layer test passes as it stands. `state` imports only
+  pydantic and the core, and `baseline` imports `api`, `state`, `search`,
+  `subtitles`, `config`, `tracing`, `langchain_core` and
+  `langchain_anthropic`.
+
+## Validation
+
+- `npm run verify` green: kit tests, ruff, ruff format, mypy (strict) and
+  pytest. No network and no model call.
+- `npm run check:intent` PASS. After review it may FAIL only on the owed
+  live check.
+- **The live check** (spec AC12, owed by rule 1 because `prompts/**` is new
+  and `baseline.py` is core code, and by rule 3 because of the model's real
+  behaviour). Run it in the worktree with `ANTHROPIC_API_KEY` and both
+  Langfuse keys in `.env`:
+  1. Run `uv run mediathek ask "<a simple lookup>"`, `uv run mediathek ask
+     "<a breadth question>"` and `uv run mediathek ask "<a question with
+     little coverage>"`.
+     - Each should print grouped items with real broadcaster links, the
+       stats line and the honesty line.
+     - At least one should have a `[hh:mm:ss] "…"` quote.
+     - No traceback.
+     - The little-coverage one may say `partial: …` or carry open questions.
+  2. In Langfuse, there should be 3 traces named `mediathek-baseline`, each
+     showing model calls and `search`/`subtitles` tool calls nested under
+     it.
+  3. Run `uv run mediathek ask "<any>" --json`. The output should be one
+     valid JSON object.
+  4. Run with `ANTHROPIC_API_KEY` blanked. It should print
+     `ask failed: ANTHROPIC_API_KEY is not set …` with exit 1 and no
+     request.
+
+## Assumptions I made
+
+- **The `Draft` length caps** (label 80, summary 600, quote 400, question
+  300, 50 per list) are plan-level guards against runaway model output.
+  They are not in the spec: they only reject output, and they surface as
+  "no structured answer".
+- **The fake model** lives in the tests (`tests/fakes.py` or
+  `tests/harness.py`), never in `src/`.
+- **The model factory** sits in `baseline.py` (agents), not `cli.py`, so
+  the session-2 graph can reuse it.
+- **The newest `langchain-anthropic`** is the one `uv add` resolves
+  against `langchain-core>=1.9.2`. If it needs a newer `langchain-core`,
+  that upgrade is accepted as part of the same line.
+- **The live check** runs on the reviewed and tidied commit, in the
+  worktree, as for §2 and §3.
+
+## Progress
+
+<!-- The implementer appends here, one entry per phase: date, commits, what
+shipped, test counts, anything that diverged from the plan. Nothing above
+this line is the implementer's to edit. -->
