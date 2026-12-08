@@ -441,3 +441,61 @@ Divergences and decisions:
 - Found by a test: pydantic's `ValidationError` is a `ValueError`, so the `since` handler had to catch it first.
 - `CLAUDE.md`'s command list still says "ask is a stub for now" (the plan limits CLAUDE.md edits to the
   "Today only" sentence); the owner may want that line changed.
+
+### 2026-12-08: round 1 rework (implementer)
+
+All owner decisions and findings of review round 1 are done in one pass. Tests: 463 pass (was 415).
+Every mutant below was re-applied by byte replacement, run against the full suite, and restored by
+copy; all are killed.
+
+Owner decisions:
+- **H2 (1a), links in free text.** `state._without_links` removes every URL from `summary`, `label`
+  and each open question, collapses whitespace, and counts each removal in `unsupported`. A blank label
+  drops its group, a blank open question is dropped, an empty summary stays. Kills: H2a (no count)
+  `test_links_in_a_summary_are_removed_and_counted`; H2b (blank label kept)
+  `test_links_in_a_label_are_removed_and_a_blank_label_drops_the_group`.
+- **M1 (2a), token budget.** `_Loop.predicted_cost` = last call's input + output + tool-result and
+  reminder characters since / 3 + `baseline_max_output_tokens` (0 before the first call). Force at
+  tokens + 2 x predicted > budget; make no call at tokens + predicted > budget. Tests at both
+  boundaries (budget 1000, output limit 256, a 48-character result: forced at 153 not 152, no call at
+  365 not 364), for the characters term and the reminder text, and for zero before the first call.
+  Kills: M1a (no factor 2) `test_the_answer_is_forced_when_two_more_calls_would_not_fit[153-True]`;
+  M1b (`>=`) `test_no_call_is_made_that_would_cross_the_budget[364-2]`; M1c and M1d (dropped terms)
+  the 153 case.
+- **M2 (3a), UTF-8.** `main` reconfigures stdout and stderr. Kill: `test_main_writes_utf8_to_redirected_output`
+  (cp1252 stand-in, a music note in a title through `ask --json`) and `..._errors`.
+- **M3 (4b), `Quote.title` and `Quote.url`** copied from the recorded hit. `Other quotes:` prints
+  `- [hh:mm:ss] <title> "<text>"` and the url indented. Kill: `test_ask_quote_without_an_item_names_its_source`.
+- **M4 (5a), model-facing texts** moved to `prompts/baseline_tools.md` (`## <name>` sections: tool and
+  argument descriptions, `reminder`, `invalid_answer`, `not_run`). `uv build --wheel --offline` ships
+  it. Tests: `test_every_text_section_is_present_and_not_empty`, `test_the_tools_use_the_loaded_texts`,
+  `test_the_loop_sends_the_loaded_texts_back`. The tool error results of B4 ("error: unknown hit id" and
+  so on) stay in code: they are specified result texts, not instructions.
+- **L2.** Token budget wins; pinned by `test_token_budget_wins_when_the_step_limit_also_holds`
+  (kills B76). **L3:** `Open questions:` only when present (spec amended). **L4:** CLAUDE.md lines 14-15
+  and 25 updated.
+
+Mechanical findings (mutant -> killing test):
+- H1 S20 -> `test_quote_is_not_matched_against_another_hits_cues`.
+- H3 B18 -> `test_since_reaches_the_query`; B81 -> `test_the_api_key_reaches_the_chat_model`;
+  B70, B78 -> `test_latency_runs_from_the_first_model_call_to_the_end` (a patched `_now`; the clock now
+  starts at the first model call, as B10 says); C17 -> `test_ask_quotes_print_under_their_own_item`;
+  B66 -> `test_an_answer_beside_another_tool_call_ends_the_run`; C06, C07, C09 ->
+  `test_ask_cleans_the_item_url_the_question_the_model_name_and_the_stop_reason`.
+- M5 B13 -> `test_untrusted_whitespace_cannot_forge_a_hit_line`.
+- L1: S12b -> `test_start_exactly_one_second_off_is_kept`; S19 -> `test_quote_text_is_trimmed_but_otherwise_as_written`;
+  S36, S37 -> `test_the_list_caps_apply_to_items_and_quotes`; B02 -> `test_wrap_result_defuses_every_closing_form`;
+  B16 -> `test_since_is_trimmed`; B23, B27 -> `test_long_tool_errors_are_cut`; B28 ->
+  `test_a_line_that_exactly_fills_the_cap_is_shown`; B29, B30 -> `test_a_line_one_character_too_long_is_cut`;
+  B34 -> `test_subtitles_without_cues`; C08 -> `test_ask_cleans_a_stop_reason`. B75 no longer exists: the
+  old `tokens >= budget` check is replaced by the prediction check (M1b).
+- L5: "about 80 lines" removed. L6: the dead `name == "answer"` arm in `run_tool` is removed (the
+  `OverflowError` arm stays). The `ValidationError` formatter nit is not done.
+
+Decisions and notes:
+- The URL pattern removes from `http://`, `https://` or `www.` to the next whitespace wherever it
+  starts, so `(https://x.example)` is caught; the spec's "run starting with" would leave it.
+- After the first call the predicted cost is never below the tokens used, so the fixed 80 % rule can
+  no longer fire before the prediction does. It stays, as the spec lists it.
+- A group whose label is blank after link removal is dropped with its items, without counting them.
+- A quote also needs its hit in `seen` (a hit no search returned cannot have a title or url to copy).
