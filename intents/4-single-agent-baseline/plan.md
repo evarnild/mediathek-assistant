@@ -279,7 +279,17 @@ Each one is committable with `npm run verify` green.
      - `next: 1.4 evals/questions.yaml`.
    - The `CLAUDE.md` sentence "Today only `config`, `tracing`, `search`,
      `api`, `subtitles` and `cli` exist" gains `state` and `baseline`.
-     Nothing else in `CLAUDE.md` changes.
+     Two more `CLAUDE.md` lines change: the installed-dependency list in
+     "Project overview" gains httpx and langchain-anthropic, and the
+     command list's "ask is a stub for now" is replaced by what `ask` does.
+     Nothing else in `CLAUDE.md` changes. *(Amended in round 1 by the
+     owner's decision of 2026-12-08, point 8.)*
+   - **Model-facing texts** (spec, Non-functional, amended option 5a): the
+     tool and argument descriptions, the reminder and the error texts sent
+     to the model move to one file in `src/mediathek/prompts/` (for example
+     `baseline_tools.md`, one `## <name>` section per text), loaded like the
+     prompt and shipped in the wheel. *(Amended in round 1 by the owner's
+     decision of 2026-12-08, option 5a.)*
 
 ## Tests
 
