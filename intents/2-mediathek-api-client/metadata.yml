@@ -2,7 +2,7 @@
 id: 2
 slug: mediathek-api-client
 type: feature            # feature | fix | refactor | adjustment | experiment
-status: in-review         # draft | accepted | in-progress | in-review | done | abandoned | deferred
+status: done
 title: MediathekViewWeb client with on-disk cache, rate limit and recorded-response tests
 review_tier:             # empty = REVIEW-POLICY.md's path table decides; set only to raise it (attested | reviewed)
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
@@ -11,7 +11,7 @@ intent_accepted: 2026-12-07 by-agent
 spec_accepted: 2026-12-07 by-agent    # owner: "yes" (incl. 2 live fixture-recording requests by the coordinator)
 plan_approved: 2026-12-07 by-agent    # auto: owner "/auto 2" (auto_authorized 2026-12-07)
 live_checked: 2026-12-08 by-agent    # owner: "Live checked 2"
-merged:                  # merge commit hash
+merged: a4476e6    # 2026-12-08, merged by Claude on the owner's explicit request in chat
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-07 by-agent    # owner: "yes /auto 3 and /auto 2"
 auto_round: 3
