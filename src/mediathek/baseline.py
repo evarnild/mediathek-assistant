@@ -1,0 +1,421 @@
+"""The single-agent baseline: one tool-calling model answers a question with `search` and
+`subtitles`, and its draft is checked against what the tools returned (`state.build_answer`).
+
+Interpretation (spec): the outline's "ReAct-style agent" is read as this tool-calling loop:
+the model reasons and acts through native tool calls until it calls `answer`. A free-text
+Thought/Action format is not used.
+
+The loop is hand-written (about 80 lines) so every limit is visible and testable with a
+scripted fake model; LangGraph arrives with the multi-agent graph.
+"""
+
+import re
+import time
+from dataclasses import dataclass, field
+from datetime import date
+from importlib.resources import files
+from typing import Any, Literal
+
+from langchain_anthropic import ChatAnthropic
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages.tool import ToolCall
+from langchain_core.runnables import RunnableConfig, RunnableLambda
+from langchain_core.tools import StructuredTool
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from mediathek.api import MediathekClient
+from mediathek.config import Settings
+from mediathek.search import (
+    Hit,
+    MediathekError,
+    SearchQuery,
+    format_duration,
+)
+from mediathek.state import Answer, Draft, build_answer
+from mediathek.subtitles import Cue, SubtitlesUnavailable, format_timestamp
+from mediathek.tracing import run_callbacks
+
+RUN_NAME = "mediathek-baseline"
+DESCRIPTION_CHARS = 300
+FORCE_AT_PERCENT = 80  # spec B8: force the answer once this share of the token budget is used
+MODEL_RETRIES = 2
+REMINDER = "Call the answer tool to finish."
+_ERROR_MAX = 300
+
+ModelChoice = Literal["strong", "cheap"]
+
+
+class BaselineError(MediathekError):
+    """The run could not go on (provider error, missing key). Carries the numbers so far."""
+
+    def __init__(self, reason: str, stats: "RunStats | None" = None) -> None:
+        self.stats = stats
+        super().__init__(reason)
+
+
+class RunStats(BaseModel):
+    """What one run cost, for the later comparison with the multi-agent graph."""
+
+    model_config = ConfigDict(frozen=True)
+
+    model: str
+    model_calls: int
+    tool_calls: int
+    input_tokens: int
+    output_tokens: int
+    searches: int
+    subtitle_reads: int
+    latency_s: float
+
+
+class BaselineRun(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    answer: Answer
+    stats: RunStats
+
+
+@dataclass
+class RunState:
+    """What the tools returned in this run, and the counters."""
+
+    seen: dict[str, Hit] = field(default_factory=dict)
+    read: dict[str, tuple[Cue, ...]] = field(default_factory=dict)
+    model_calls: int = 0
+    tool_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    searches: int = 0
+    subtitle_reads: int = 0
+
+    @property
+    def tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+
+class SearchArgs(BaseModel):
+    terms: str = Field(description="Search terms, matched in title, topic and description.")
+    channel: str | None = Field(default=None, description="Restrict to one channel, e.g. ZDF.")
+    since: str | None = Field(default=None, description="Earliest broadcast date, YYYY-MM-DD.")
+    size: int = Field(default=10, ge=1, le=25, description="Number of hits, 1 to 25.")
+
+
+class SubtitlesArgs(BaseModel):
+    hit_id: str = Field(description="The id of a programme returned by an earlier search.")
+
+
+# --- tool results: untrusted text framed as data (spec B5) ---------------------------------
+
+_CLOSING_TAG = re.compile(r"</(\s*tool_result)", re.IGNORECASE)
+
+
+def wrap_result(tool: str, body: str) -> str:
+    """Frame third-party text as data. A closing tag inside it is defused (`</ tool_result`).
+
+    The defusing runs on the exact string that goes into the message.
+    """
+    return f'<tool_result tool="{tool}">{_CLOSING_TAG.sub(r"</ \1", body)}</tool_result>'
+
+
+def _line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _hit_line(hit: Hit) -> str:
+    description = _line(hit.description or "")
+    if len(description) > DESCRIPTION_CHARS:
+        description = description[:DESCRIPTION_CHARS] + "…"
+    fields = (
+        f"id: {_line(hit.id)}",
+        hit.broadcast_at.strftime("%Y-%m-%d"),
+        _line(hit.channel),
+        format_duration(hit.duration_s),
+        _line(hit.title),
+        f"topic: {_line(hit.topic)}",
+        f"subtitles: {'yes' if hit.url_subtitle else 'no'}",
+        description,
+    )
+    return " | ".join(fields)
+
+
+def _search(state: RunState, client: MediathekClient, args: SearchArgs) -> str:
+    try:
+        since = None if args.since is None else date.fromisoformat(args.since.strip())
+        query = SearchQuery(terms=args.terms, channel=args.channel, since=since, size=args.size)
+    except (ValueError, OverflowError):
+        return "error: since must be a date like 2025-07-31"
+    except ValidationError as error:
+        return f"error: invalid arguments ({_problems(error)})"
+    state.searches += 1
+    try:
+        result = client.search(query)
+    except MediathekError as error:
+        return f"error: search failed: {error}"[:_ERROR_MAX]
+    state.seen.update({hit.id: hit for hit in result.hits})
+    if not result.hits:
+        return "no hits"
+    return "\n".join(_hit_line(hit) for hit in result.hits)
+
+
+def _subtitles(
+    state: RunState, client: MediathekClient, settings: Settings, args: SubtitlesArgs
+) -> str:
+    hit = state.seen.get(args.hit_id)
+    if hit is None:
+        return "error: unknown hit id (use an id from a search result of this run)"
+    if hit.url_subtitle is None:
+        return "error: this programme has no subtitles"
+    state.subtitle_reads += 1
+    try:
+        result = client.subtitles(hit.url_subtitle)
+    except SubtitlesUnavailable:
+        return "error: no subtitles: expired or missing"
+    except MediathekError as error:
+        return f"error: subtitles failed: {error}"[:_ERROR_MAX]
+    lines: list[str] = []
+    used = 0
+    shown = 0
+    for cue in result.cues:
+        line = f"[{format_timestamp(cue.start_s)}] {_line(cue.text)}"
+        if used + len(line) + 1 > settings.baseline_subtitle_chars:
+            break
+        lines.append(line)
+        used += len(line) + 1
+        shown += 1
+    # Only the cues the model saw can back a quote (spec B2: "what the tools returned").
+    state.read[hit.id] = result.cues[:shown]
+    cut = len(result.cues) - shown
+    if cut:
+        lines.append(f"… (cut: {cut} more cues)")
+    return "\n".join(lines) if lines else "(no cues)"
+
+
+def _problems(error: ValidationError) -> str:
+    return "; ".join(
+        f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}" for item in error.errors()
+    )[:_ERROR_MAX]
+
+
+def make_tools(
+    state: RunState, client: MediathekClient, settings: Settings
+) -> dict[str, StructuredTool]:
+    """The three tools by name. `answer` is never invoked: the loop reads its arguments."""
+
+    def search(**arguments: Any) -> str:
+        return wrap_result("search", _search(state, client, SearchArgs(**arguments)))
+
+    def subtitles(**arguments: Any) -> str:
+        args = SubtitlesArgs(**arguments)
+        return wrap_result("subtitles", _subtitles(state, client, settings, args))
+
+    def answer(**_: Any) -> str:
+        return ""
+
+    return {
+        "search": StructuredTool(
+            name="search",
+            description=(
+                "Search the Mediathek film list. Returns one line per programme: id, date, "
+                "channel, duration, title, topic, whether subtitles exist, description."
+            ),
+            args_schema=SearchArgs,
+            func=search,
+        ),
+        "subtitles": StructuredTool(
+            name="subtitles",
+            description=(
+                "Read the subtitles of a programme returned by an earlier search, as "
+                "[hh:mm:ss] lines."
+            ),
+            args_schema=SubtitlesArgs,
+            func=subtitles,
+        ),
+        "answer": StructuredTool(
+            name="answer",
+            description=(
+                "Finish: give the overview as groups of programmes (hit_id and summary), "
+                "checked quotes and open questions."
+            ),
+            args_schema=Draft,
+            func=answer,
+        ),
+    }
+
+
+# --- the model ----------------------------------------------------------------------------
+
+
+def make_model(settings: Settings, which: ModelChoice) -> BaseChatModel:
+    """The chat model for a run. Spec B7: the strong model plans and synthesises, so it is
+    the baseline's default; `cheap` serves the comparison's variants."""
+    if settings.anthropic_api_key is None:
+        raise BaselineError("ANTHROPIC_API_KEY is not set (see .env.example)")
+    return ChatAnthropic(
+        model=settings.model_strong if which == "strong" else settings.model_cheap,
+        temperature=0,
+        max_tokens=settings.baseline_max_output_tokens,
+        timeout=settings.http_timeout_s * 3,  # model calls are slower than the film-list API
+        max_retries=MODEL_RETRIES,
+        api_key=settings.anthropic_api_key,
+    )
+
+
+def load_prompt() -> str:
+    """The system prompt, read from the installed package (`prompts/baseline.md`)."""
+    return (files("mediathek") / "prompts" / "baseline.md").read_text(encoding="utf-8")
+
+
+# --- the loop ----------------------------------------------------------------------------
+
+
+def _usage(response: AIMessage) -> tuple[int, int]:
+    usage = response.usage_metadata
+    if usage is None:
+        return 0, 0
+    return usage.get("input_tokens", 0), usage.get("output_tokens", 0)
+
+
+class _Loop:
+    def __init__(
+        self,
+        question: str,
+        settings: Settings,
+        client: MediathekClient,
+        model: BaseChatModel,
+        model_name: str,
+    ) -> None:
+        self.question = question
+        self.settings = settings
+        self.model = model
+        self.model_name = model_name
+        self.state = RunState()
+        self.tools = make_tools(self.state, client, settings)
+        self.started = time.monotonic()
+
+    def stats(self) -> RunStats:
+        s = self.state
+        return RunStats(
+            model=self.model_name,
+            model_calls=s.model_calls,
+            tool_calls=s.tool_calls,
+            input_tokens=s.input_tokens,
+            output_tokens=s.output_tokens,
+            searches=s.searches,
+            subtitle_reads=s.subtitle_reads,
+            latency_s=round(time.monotonic() - self.started, 3),
+        )
+
+    def partial(self, reason: str) -> Answer:
+        """No usable answer: no groups, the gap stated in `stop_reason`."""
+        return build_answer(
+            self.question, Draft(), self.state.seen, self.state.read,
+            complete=False, stop_reason=reason,
+        )  # fmt: skip
+
+    def forced_reason(self) -> str | None:
+        """Spec B8: why the next call must be the `answer` call, if it must."""
+        budget = self.settings.run_token_budget
+        # Interpretation (spec): tokens, not money; the step limit covers a loop of small calls.
+        if self.state.tokens * 100 >= budget * FORCE_AT_PERCENT:
+            return "token budget"
+        if self.state.model_calls + 1 >= self.settings.baseline_max_steps:
+            return "step limit"
+        return None
+
+    def call_model(
+        self, messages: list[BaseMessage], forced: bool, config: RunnableConfig
+    ) -> AIMessage:
+        bound = self.model.bind_tools(
+            list(self.tools.values()), tool_choice="answer" if forced else None
+        )
+        try:
+            response = bound.invoke(messages, config)
+        except Exception as error:  # provider, network and langchain errors alike (spec B9)
+            reason = f"model call failed: {type(error).__name__}: {error}"[:_ERROR_MAX]
+            raise BaselineError(reason, self.stats()) from error
+        self.state.model_calls += 1
+        added_in, added_out = _usage(response)
+        self.state.input_tokens += added_in
+        self.state.output_tokens += added_out
+        return response
+
+    def run_tool(self, call: ToolCall, config: RunnableConfig) -> str:
+        self.state.tool_calls += 1
+        name = str(call["name"])
+        tool = self.tools.get(name)
+        if tool is None or name == "answer":
+            return wrap_result(name if tool else "unknown", "error: no such tool")
+        try:
+            return str(tool.invoke(call["args"], config))
+        except ValidationError as error:
+            return wrap_result(name, f"error: invalid arguments ({_problems(error)})")
+
+    def run(self, config: RunnableConfig) -> Answer:
+        messages: list[BaseMessage] = [SystemMessage(load_prompt()), HumanMessage(self.question)]
+        misses = 0
+        while True:
+            if self.state.tokens >= self.settings.run_token_budget:
+                return self.partial("token budget")  # already spent: no further call
+            reason = self.forced_reason()
+            response = self.call_model(messages, reason is not None, config)
+            messages.append(response)
+            calls = response.tool_calls
+            answer_call = next((c for c in calls if c["name"] == "answer"), None)
+            replies: list[BaseMessage] = []
+            if answer_call is not None:
+                try:
+                    draft = Draft.model_validate(answer_call["args"])
+                except ValidationError as error:
+                    text = f"error: invalid answer ({_problems(error)}). {REMINDER}"
+                    replies.append(_reply(answer_call, text))
+                    replies.extend(
+                        _reply(c, "error: not run, call answer alone")
+                        for c in calls
+                        if c is not answer_call
+                    )
+                else:
+                    return build_answer(
+                        self.question, draft, self.state.seen, self.state.read,
+                        complete=reason is None, stop_reason=reason,
+                    )  # fmt: skip
+            if reason is not None:
+                return self.partial(reason)  # the forced call gave nothing usable
+            if answer_call is None and calls:
+                messages.extend(_reply(c, self.run_tool(c, config)) for c in calls)
+                continue
+            misses += 1
+            if misses >= 2:
+                return self.partial("no structured answer")
+            messages.extend(replies)
+            if answer_call is None:
+                messages.append(HumanMessage(REMINDER))
+
+
+def _reply(call: ToolCall, text: str) -> ToolMessage:
+    return ToolMessage(text, tool_call_id=call["id"] or "", name=call["name"])
+
+
+def run_baseline(
+    question: str,
+    settings: Settings,
+    client: MediathekClient,
+    model: BaseChatModel,
+    *,
+    model_name: str | None = None,
+) -> BaselineRun:
+    """Answer one question with one tool-calling agent. Raises `BaselineError` on model errors.
+
+    Everything runs inside one parent run named `mediathek-baseline`, with the question as its
+    input; the model and tool calls receive its config, so a trace shows them nested (B11).
+    """
+    name = model_name or getattr(model, "model", None) or settings.model_strong
+    loop = _Loop(question, settings, client, model, str(name))
+
+    def execute(text: str, config: RunnableConfig) -> Answer:
+        del text
+        return loop.run(config)
+
+    runner = RunnableLambda(execute, name=RUN_NAME)
+    answer = runner.invoke(question, {"callbacks": run_callbacks(settings), "run_name": RUN_NAME})
+    return BaselineRun(answer=answer, stats=loop.stats())
