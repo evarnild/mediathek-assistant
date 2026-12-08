@@ -80,6 +80,11 @@ once §2 merges.
   - **The rules from §2:** the same limiter (one spacing per client, across
     both hosts), headers (User-Agent, no cookies), timeout and retry rules
     (§2 B10, B11).
+  - **A body that cannot be decoded** (`httpx.DecodingError`, a corrupt
+    `Content-Encoding`) is retried like a transport error, within the same
+    `MAX_ATTEMPTS` and limiter, then raises `RequestFailed`. The request
+    loop is shared, so this extends §2 B11 to `search` as well. *(Amended
+    in round 2 by the owner's decision of 2026-12-08, option a.)*
   - **Redirects** are not followed.
   - **Response size:** a body over 2 MB is refused (B4), and the download
     stops reading at the limit.
