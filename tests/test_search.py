@@ -13,6 +13,7 @@ from mediathek.search import (
     ServiceError,
     build_request,
     cache_key,
+    format_duration,
     parse_response,
 )
 
@@ -231,3 +232,19 @@ def test_cache_key_changes_with_sent_fields() -> None:
 def test_cache_key_ignores_since() -> None:
     with_since = SearchQuery(terms="hitzewelle", channel="zdf", since=date(2025, 1, 1))
     assert cache_key(build_request(with_since)) == cache_key(build_request(QUERY))
+
+
+@pytest.mark.parametrize(
+    ("seconds", "text"),
+    [
+        (None, "--:--"),
+        (0, "00:00"),
+        (59, "00:59"),
+        (3599, "59:59"),
+        (3600, "60:00"),
+        (6125, "102:05"),
+        (-5, "00:00"),
+    ],
+)
+def test_format_duration(seconds: int | None, text: str) -> None:
+    assert format_duration(seconds) == text

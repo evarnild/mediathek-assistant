@@ -9,8 +9,14 @@ from pydantic_core import ErrorDetails
 
 from mediathek.api import MediathekClient
 from mediathek.config import Settings, load_settings
-from mediathek.search import Hit, MediathekError, SearchQuery, SearchResult
-from mediathek.subtitles import Cue, SubtitlesUnavailable
+from mediathek.search import (
+    Hit,
+    MediathekError,
+    SearchQuery,
+    SearchResult,
+    format_duration,
+)
+from mediathek.subtitles import Cue, SubtitlesUnavailable, format_timestamp
 from mediathek.tracing import tracing_enabled
 
 NOT_IMPLEMENTED = "not implemented yet: the assistant arrives with the later intents"
@@ -63,18 +69,11 @@ def _clean(text: str) -> str:
     return "".join(c for c in spaced if not (ord(c) < 32 or 127 <= ord(c) <= 159))
 
 
-def _duration(hit: Hit) -> str:
-    if hit.duration_s is None:
-        return "--:--"
-    minutes, seconds = divmod(max(hit.duration_s, 0), 60)
-    return f"{minutes:02d}:{seconds:02d}"
-
-
 def _hit_line(hit: Hit) -> str:
     fields = (
         hit.broadcast_at.strftime("%Y-%m-%d"),
         _clean(hit.channel),
-        _duration(hit),
+        format_duration(hit.duration_s),
         _clean(hit.title),
         _clean(hit.url_website),
     )
@@ -117,9 +116,7 @@ def _search(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
 
 
 def _cue_line(cue: Cue) -> str:
-    hours, rest = divmod(int(cue.start_s), 3600)  # the start time, rounded down
-    minutes, seconds = divmod(rest, 60)
-    return f"[{hours:02d}:{minutes:02d}:{seconds:02d}] {_clean(cue.text)}"
+    return f"[{format_timestamp(cue.start_s)}] {_clean(cue.text)}"
 
 
 def _subtitles(args: argparse.Namespace) -> int:

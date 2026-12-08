@@ -69,6 +69,13 @@ _CLOCK = re.compile(r"^(\d+):(\d{2}):(\d{2})(?:\.(\d+)|:(\d+))?$")
 _OFFSET = re.compile(r"^(\d+(?:\.\d+)?|\.\d+)(ms|h|m|s|f|t)$")
 
 
+def format_timestamp(seconds: float) -> str:
+    """`hh:mm:ss` for a cue's start time, rounded down (hours may pass 24)."""
+    hours, rest = divmod(int(seconds), 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+
 def _decode(data: bytes) -> str:
     """UTF-8 with or without a BOM, UTF-16 with a BOM, or as the XML declaration says."""
     try:
