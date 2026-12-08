@@ -14,7 +14,7 @@ live_checked:            # only when review.md says live-check: owed — the day
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-08 by-agent    # owner: "yes /auto 4"
-auto_round:              # /auto only: the review round a stopped run is in, 1 to 3
+auto_round: 1
 auto_stopped:
 follows_up:              # fix only: id of the intent whose change caused this defect, if known
 links:
