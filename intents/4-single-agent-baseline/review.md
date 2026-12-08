@@ -3,6 +3,358 @@
 
 verdict: rework
 tier: reviewed
+reviewed-commit: 10213c0f5be5ead3c4d95b2fcf4c0d1103b4c407
+round: 2
+sampled: no
+run: auto
+live-check: owed
+
+**Why this tier.** The path input sets it, and the other two inputs agree:
+- **Paths:** these are all Reviewed by path:
+  - `src/mediathek/prompts/baseline.md`;
+  - the new `src/mediathek/prompts/baseline_tools.md`;
+  - `src/mediathek/config.py`;
+  - `.env.example`.
+- **Metadata:** `review_tier: reviewed`.
+- **This round:** it has HIGH findings.
+
+**Why this verdict.**
+- **Needs rework (mechanical):**
+  - H1 and H2: test gaps, among them the spec's 80 % rule. Its test was
+    deleted in the rework.
+  - L2: the `unknown` frame name is untested.
+- **Needs decision (the owner), so the auto run stops:**
+  - M1: a blank label now drops verified items without counting them;
+  - L1: the B3/B4 tool texts stay in code.
+
+**Sampling.** `npm run sdlc:scan -- --sample-due auto --exclude 4` printed
+`nth attested auto change = 1, every 3, sampled: no`.
+
+**Status.** `metadata.yml` has `status: in-review`, which is correct.
+
+**Main has moved.** `main` is at 5743c7e (the owner's "Rename outline.md to
+OUTLINE.md"), one commit past the base 38efce1.
+- `git merge-tree --write-tree main HEAD` merges cleanly.
+- A rebase before the merge would start a new review round.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. The rework is the eight owner decisions plus the round-1 mechanical findings. The extra behaviour (a blank label drops its group) is under pass 3. |
+| 2 | Type check | pass. It fails only on the owed live check, which is the owner's to clear. |
+| 3 | Behaviour against the spec | findings (2): M1, L1 |
+| 4 | Tests prove the behaviour | findings (2): H1, H2, plus L2. 79 mutants: 69 killed, 10 survived, 3 of them equivalent. |
+| 5 | Conventions | findings (1): L1 |
+| 6 | Numbers in prose | findings (1): L3 |
+| 7 | Documentation | pass. `CLAUDE.md` changes exactly the lines decision 8 allows. `README.md` and `.env.example` are accurate. |
+| 8 | Guardrails and hygiene | pass. Only sentinel keys, no new dependency, and the wheel ships both prompt files. |
+| 9 | Repository-specific footguns | pass. The round-1 cp1252 footgun is fixed for every command (`cli.py:236-240`). |
+| 10 | Architecture | pass. `_without_links` is pure and in the core; `load_texts` sits beside `load_prompt`. |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 4, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/4-single-agent-baseline/review.md → ## Live check, then set live_checked: <date> in intents/4-single-agent-baseline/metadata.yml.
+  note:  22 file(s), 2754 line(s) changed outside intents/.
+exit: 1
+```
+
+The only error is the owed live check. Per the review skill, that is the
+owner's to clear and not a rework finding.
+
+## Findings
+
+### HIGH
+
+- **HIGH (H1)** `src/mediathek/baseline.py:347-350,374,430`. **Three parts
+  of the amended B8 budget rule are unproven.**
+  - **The 80 % rule (N25, N26).** The rework deleted
+    `test_token_budget_forces_the_answer_at_80_percent`. AC6 and the plan
+    both require that case.
+  - **The 80 % rule is not dead code**, contrary to Progress. The
+    prediction uses only the last call, while `tokens` is cumulative.
+  - **A run where it fires on its own.** The reviewer ran this against the
+    real modules with a fake model:
+    - settings: budget 10,000, output limit 256, 30 steps;
+    - the fake: 16 replies of 450+50 tokens, then an answer;
+    - result: forced only at call 17, at exactly 80 %. There,
+      8,000 + 2 × 776.3 ≤ 10,000, so the prediction rule doesn't fire.
+  - **The pending characters (N30).** Nothing shows that only the
+    characters added since the last call count.
+  - **The invalid-answer replies (N33).** Nothing shows that they are
+    counted.
+  - **Needs rework:**
+    - **(a)** The 80 % scenario as a test, at exactly 80 % plus a 79.99 %
+      companion. This kills N25 and N26.
+    - **(b)** Two tool calls, one with a large result and one with a small
+      one. Assert that the third call's decision uses only the second
+      result. This kills N30.
+    - **(c)** An invalid `answer` beside a `search`, where the
+      `invalid_answer` and `not_run` characters tip the next call into being
+      forced. This kills N33.
+  - **Worth a look (the owner):** at the defaults the 80 % rule is
+    near-redundant. Dropping it would be a spec change. While the spec keeps
+    it, it must be tested.
+
+- **HIGH (H2) Spec behaviours whose tests pass without proving them.** Needs
+  rework: one test per mutant.
+  - **N35** (`baseline.py:362`, B10: latency runs from the first model
+    call).
+    - With the mutant, the clock restarts at every call.
+    - Test: two or three calls, with a patched `_now` returning distinct
+      times; assert `latency_s == last - first`.
+  - **N53** (`cli.py:184`, B12: every printed line is cleaned).
+    - The `Other quotes` url is printed without `_clean`.
+    - Test: plant ESC in `url_website` of a hit whose quote prints under
+      `Other quotes:`, and assert it is stripped.
+
+### MEDIUM
+
+- **MEDIUM (M1)** `src/mediathek/state.py:183-185`. **A blank label
+  silently drops verified items.**
+  - **What the code does:** a group whose label is blank, whether after
+    link removal or as drafted (`"   "`), is dropped with its items, and
+    the items are not counted in `unsupported`. Before the rework, such a
+    group was kept with an empty label.
+  - **What the spec says:** amended B2 says "a blank label or open question
+    is dropped as above". Nothing above defines dropping a label.
+  - **Why it matters:** checked programmes vanish without a trace. That
+    skews the later accuracy comparison.
+  - **Needs decision:**
+    - **(a)** keep the group with an empty label;
+    - **(b)** drop the group and count each item in `unsupported`;
+    - **(c)** keep today's behaviour, and say so in B2.
+
+### LOW
+
+- **LOW (L1)** `src/mediathek/baseline.py:163,171,180,182,187,204-205,382`.
+  **Model-read texts remain in code.**
+  - **The texts:**
+    - `error: unknown hit id (use an id from a search result of this run)`,
+      which contains an instruction;
+    - `error: since must be a date like 2025-07-31`;
+    - `error: this programme has no subtitles`;
+    - `no hits`;
+    - `(no cues)`;
+    - `… (cut: n more cues)`;
+    - `error: no such tool`.
+  - **The conflict:** amended Non-functional says "every text the model
+    reads lives in `prompts/`", then lists texts that do not include these.
+  - **Needs decision:**
+    - **(a)** move them to `baseline_tools.md` too;
+    - **(b)** amend the line to "the tool result texts of B3 and B4 stay in
+      code".
+
+- **LOW (L2)** `src/mediathek/baseline.py:382`. **The `unknown` frame name
+  is untested.**
+  - **The surviving mutant:** N41.
+  - **Needs rework:** call a tool named `x">` and assert the result starts
+    with `<tool_result tool="unknown">`.
+
+- **LOW (L3) Stale estimates in the spec and plan.**
+  - The plan expects `baseline.py` "under roughly 350 lines"; it is 461.
+  - The spec's "Assumptions" says the loop is "about 80 lines".
+  - The size budget passes. **Worth a look (the owner):** both sit above the
+    Progress marker.
+
+- **LOW (L4)** `src/mediathek/state.py:107`. **Bare-domain links pass.**
+  `evil.example/x` passes, as the amended B2 definition allows. Worth a look.
+
+**Equivalent mutants (no test expected):**
+- N36 (comment stripping in `load_texts` removed) and N60 (the same without
+  `re.DOTALL`): the file's only comment precedes the first `## ` and is
+  discarded with it.
+- N45 (the dead `answer` arm restored): an `answer` call never reaches
+  `run_tool`.
+
+**Survivors to re-run after rework** (exact old → new):
+
+| Mutant | File | Old | New |
+| --- | --- | --- | --- |
+| N25 | baseline.py:348 | `self.state.tokens * 100 >= budget * FORCE_AT_PERCENT\n            or ` | `` |
+| N26 | baseline.py:348 | `self.state.tokens * 100 >= budget * FORCE_AT_PERCENT` | `… > budget * FORCE_AT_PERCENT` |
+| N30 | baseline.py:374 | `        self.state.pending_chars = 0\n` | `` |
+| N33 | baseline.py:430 | `self.add(messages, replies)` | `messages.extend(replies)` |
+| N35 | baseline.py:362 | `        if self.started is None:\n            self.started = _now()` | `        if True:\n            self.started = _now()` |
+| N41 | baseline.py:382 | `return wrap_result("unknown", "error: no such tool")` | `return wrap_result(name, "error: no such tool")` |
+| N53 | cli.py:184 | `lines.append(f"  {_clean(quote.url)}")` | `lines.append(f"  {quote.url}")` |
+
+### Round 1 findings: resolution
+
+| Round 1 | Resolution |
+| --- | --- |
+| H1 | Resolved: S20 is killed. |
+| H2 (1a) | Resolved. `_without_links` covers the summary, the label and the open questions, and counts each removal. The label part left M1 open. |
+| H3 | Resolved: all killed. |
+| M1 (2a) | Resolved in code. The force rule is `tokens + 2 × predicted > budget` (`:349`), and no call is made when `tokens + predicted > budget` (`:397`). The boundaries recompute: 152/153 and 364/365. The test gaps are H1. |
+| M2 (3a) | Resolved. `main` reconfigures stdout and stderr before parsing (N55, N57–N59 killed). |
+| M3 (4b) | Resolved. `Quote.title` and `Quote.url` come from the hit, and `Other quotes:` names the source. The url's cleaning is H2/N53. |
+| M4 (5a) | Resolved for the listed texts, and the wheel ships `baseline_tools.md`. The B3/B4 texts are L1. |
+| M5, L1 | Resolved: all killed. |
+| L2 (6) | Resolved: B76 is killed. |
+| L3 (7) | Resolved: N56 is killed. |
+| L4 (8) | Resolved: `CLAUDE.md` lines 15 and 25. |
+| L5 | Resolved in the docstring. The spec's own number is L3. |
+| L6 | The dead `answer` arm is removed. |
+
+B75's target line is gone. The no-call check at `:397` replaces it, and both
+of its boundary mutants are killed:
+- B75n by `test_no_call_is_made_that_would_cross_the_budget[364-2]`;
+- B75m by `[365-1]`.
+
+**New mutants killed** (one per changed behavioural line since feb2cdb):
+- N01–N09, N13 and N14, the link removal: by the
+  `test_links_in_*` tests and `test_item_fields_come_from_the_hit`.
+- N10q–N12, the quote source and the `seen` requirement: by
+  `test_ask_quote_without_an_item_names_its_source` and
+  `test_quote_of_a_hit_no_search_returned_is_dropped`.
+- N20–N24, N27–N29, N31, N32 and N34, the prediction: by
+  `test_the_answer_is_forced_when_two_more_calls_would_not_fit[152/153]`,
+  `test_a_spent_budget_makes_no_further_call` and
+  `test_the_prediction_counts_the_reminder_text`.
+- N37–N40 and N42–N44, the loaded texts: by
+  `test_the_tools_use_the_loaded_texts`,
+  `test_the_loop_sends_the_loaded_texts_back`,
+  `test_an_invalid_draft_counts_as_a_miss` and
+  `test_answer_beside_other_calls_answers_them_all`.
+- N50–N52 and N54, `Other quotes`: by
+  `test_ask_quote_without_an_item_names_its_source`.
+- N55–N59, UTF-8 and the heading: by
+  `test_main_writes_utf8_to_redirected_output` and `…_errors`,
+  `test_subtitles_prints_lines_and_summary`, and
+  `test_ask_marks_a_partial_answer_and_always_prints_the_honesty_line`.
+
+The reviewer's report lists every mutant with its exact change and killing
+test. It was returned to the coordinator in this run and is summarised here.
+
+**The implementer's assumptions, judged against the spec:**
+- **The URL pattern matches anywhere.** Accepted: it serves the stated goal.
+- **A blank-label group is dropped, uncounted.** Not settled: M1.
+- **A quote also needs its hit in `seen`.** Accepted, since 4b needs the
+  hit; N12 is killed.
+- **"The 80 % rule is now dead code."** False: H1.
+- **The latency clock starts at the first model call.** This matches B10,
+  but it is not fully proven: N35.
+- **The B4 texts stay in code.** A defensible reading of the list: L1.
+
+## Not checked
+
+- **Real `ChatAnthropic` behaviour:**
+  - `temperature=0`;
+  - the forced `tool_choice="answer"`;
+  - the real `usage_metadata` keys;
+  - the retries;
+  - the tool_use and tool_result pairing after an invalid answer.
+- **The chars ÷ 3 estimate on real German text** and the per-message
+  overhead. Only a live run shows whether the 200,000 limit holds.
+- **Real Langfuse nesting.** The suite checks `parent_run_id` with a
+  recording handler.
+- **Answer quality:** the unsupported rate, the language, and how often a
+  real model writes links or blank labels.
+- **The UTF-8 fix on a real Windows console and pipe.** It was tested with a
+  cp1252 `TextIOWrapper` stand-in.
+- **Lone surrogates** from JSON `\ud800` escapes. This was not probed.
+- **Unicode format characters and full-width `ｈｔｔｐ`.** This predates the
+  intent.
+- **Prompt wording against injection** (step 3.5), and mutation of prompt
+  prose.
+
+## Live check
+
+- **Why it is owed:**
+  - Rule 1: `cli.py` and `baseline.py` are runtime paths.
+  - Rule 3: real `ChatAnthropic` behaviour, the token estimate against the
+    real budget, Langfuse nesting, and real redirected output on Windows.
+- **Setup,** after the rework, on the reviewed commit:
+  - In `C:/Users/eric/src/mediathek-assistant-wt/4-single-agent-baseline`,
+    put `ANTHROPIC_API_KEY`, `LANGFUSE_PUBLIC_KEY` and
+    `LANGFUSE_SECRET_KEY` in `.env`.
+  - Run `uv run mediathek config`. You should see `anthropic_api_key: set`
+    and `tracing: on`.
+- **Steps:**
+  1. **Three questions (AC12).** Run `uv run mediathek ask "<a simple lookup>"`,
+     then a breadth question, then one with little coverage. These are your
+     own questions, not eval questions.
+     - Each prints the question, `## <label>` groups, and items as
+       `- YYYY-MM-DD  CHANNEL  mm:ss  title — summary`, with a real
+       broadcaster link indented under each.
+     - At least one answer has a `[hh:mm:ss] "…"` quote under an item.
+     - A quote without an item prints under `Other quotes:` with its title
+       and link.
+     - `Open questions:` appears only when there are some.
+     - Each ends with `complete` or `partial: <reason>`, the stats line,
+       optionally `n unsupported claims dropped`, and
+       `Prototype on public film-list data (MediathekViewWeb); not a ZDF system.`
+     - No traceback.
+     - `<in>+<out>` is under 200,000.
+     - No summary, label or open question contains a link.
+  2. **Langfuse.**
+     - You should see 3 traces named `mediathek-baseline`, each with the
+       question as input and the model and `search`/`subtitles` calls nested
+       under it.
+  3. **`--json` redirected to a file.**
+     - Run
+       `uv run mediathek ask "<a question whose sources have umlauts or ♪>" --json > out.json`.
+     - Then run
+       `uv run python -c "import json; d=json.load(open('out.json', encoding='utf-8')); print(sorted(d), d['answer']['complete'])"`.
+     - You should see no `UnicodeEncodeError`, then `['answer', 'stats']`
+       followed by `True` or `False`.
+     - Delete `out.json` afterwards.
+  4. **The blank key.**
+     - In Git Bash, run `ANTHROPIC_API_KEY= uv run mediathek ask "x"; echo "exit $?"`.
+     - In PowerShell, comment out the key in `.env` instead, since an empty
+       variable is removed there and `.env` would win.
+     - You should see `ask failed: ANTHROPIC_API_KEY is not set (see .env.example)`,
+       then `exit 1`, and no new Langfuse trace.
+
+## Verified myself vs. taken on trust
+
+**Coordinator, re-run** (in the worktree at 10213c0):
+- `npm run verify` exited 0: kit tests 375/375, ruff "All checks passed!",
+  "75 files already formatted", mypy "no issues found in 24 source files",
+  pytest 463 passed. This matches the reviewer and the implementer.
+- `npm run check:intent`: FAIL only on the owed live check, with 22 files
+  and 2754 lines. This matches.
+- **Every surviving mutant this review lists** was re-applied by byte
+  replacement, run against the full `uv run pytest -q -x`, and restored by
+  copy.
+  - N25, N26, N30, N33, N35, N41 and N53 SURVIVED, matching.
+  - The equivalents N36 and N45 SURVIVED, matching. N60 was not re-run.
+- **Every round-1 mutant the rework claims to kill** was re-applied:
+  - S12b, S36, S37, B02, B13, B16, B18, B23, B27, B28, B29, B30, B34, B66,
+    B81, C06, C07, C08, C09 and C17 were applied with their round-1 text;
+  - S20, S19, B76, B70 and B78 were applied as S20r, S19r, B76r, B70r and
+    B78r, with the same change on the reworked lines.
+  - Every one is KILLED, by the test the implementer and the reviewer name.
+    For example: S20r by `test_quote_is_not_matched_against_another_hits_cues`,
+    B76r by `test_token_budget_wins_when_the_step_limit_also_holds`, and
+    B70r and B78r by `test_latency_runs_from_the_first_model_call_to_the_end`.
+  - B75n and B75m were not re-run; they are taken from the review.
+- `git status --short` was clean afterwards.
+
+**Reviewer, ran itself:**
+- `npm run verify` and `check:intent`, as above;
+- `sdlc:scan` printed `sampled: no`;
+- 79 mutants, each restored by copy and checked with `git diff --quiet`;
+- the 80 % reachability run against the real modules with a fake model;
+- the boundary arithmetic, recomputed by hand;
+- `uv build --wheel --offline`: the wheel has both prompt files;
+- a key grep of the diff: only sentinels;
+- `git merge-tree --write-tree main HEAD`: a clean merge.
+
+**Taken on trust:**
+- that `tool_choice="answer"` and `temperature=0` work on the live API;
+- that Langfuse renders one trace per root chain.
+
+# Round 1 (history)
+
+verdict: rework
+tier: reviewed
 reviewed-commit: feb2cdbde6ffbc9e3ebe05e2d8afa30233bc71a3
 round: 1
 sampled: no
