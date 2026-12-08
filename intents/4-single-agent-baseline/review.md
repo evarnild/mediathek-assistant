@@ -668,13 +668,13 @@ test. It was returned to the coordinator in this run and is summarised here.
 
 # Round 1 (history)
 
-verdict: rework
-tier: reviewed
-reviewed-commit: feb2cdbde6ffbc9e3ebe05e2d8afa30233bc71a3
-round: 1
-sampled: no
-run: auto
-live-check: owed
+- verdict: rework
+- tier: reviewed
+- reviewed-commit: feb2cdbde6ffbc9e3ebe05e2d8afa30233bc71a3
+- round: 1
+- sampled: no
+- run: auto
+- live-check: owed
 
 **Why this tier.** The path input sets it. `src/mediathek/prompts/baseline.md`,
 `src/mediathek/config.py` and `.env.example` are all Reviewed by path. The
