@@ -981,3 +981,70 @@ test covers at all.
 
 **Nit, not a finding:** `subtitles.py:192`'s `removeprefix("\ufeff")` is
 dead code (S11 is equivalent).
+
+## KonMari check
+
+The step ran after round 3 (`escalate`), from base 442dbd0. Its record,
+`konmari.md` (071accc), says `outcome: kept`. There are three tidy-up commits:
+
+- 93bc4d2: the `_request` docstring names the decoding retry (L1-r3).
+- 955fae1: one `_settings` helper in `cli.py` replaces three copies of the
+  settings-loading block.
+- fe06a74: `MediathekClient.subtitle_cache_file(url)` gives the subtitle
+  cache path one home, used by `api.py` and `tools/record_fixtures.py`.
+
+`reviewed-commit` does not move.
+
+**Coordinator, re-run** (in the worktree at 071accc):
+
+- `npm run verify` exited 0: kit tests 375/375, ruff check passed, 64 files
+  already formatted (one more: `konmari.md`), and mypy found no issues in 19
+  source files.
+  - The pytest count is 294, the same as the review's.
+  - There are no lint warnings, so the warning count didn't rise.
+- `npm run check:intent` FAILs only on the owed live check: 25 files, 1586
+  lines.
+- `scripts/size-baseline.json` is `{}`. No file is budgeted, so no ceiling
+  was involved.
+- Killed mutants on the moved lines were re-applied by byte replacement,
+  each run against the full suite and restored by copy. All are still killed:
+  - P29, sha256 → md5 in `subtitle_cache_file`: KILLED by
+    test_subtitles_fetch_then_cache.
+  - P18, `_subtitles_dir` → `_cache_dir` in `subtitle_cache_file`: KILLED by
+    test_subtitles_fetch_then_cache.
+  - Marker suffix `.missing` → `.xml`: KILLED by
+    test_subtitles_fetch_then_cache.
+  - C12, `except ValidationError` → `except KeyError` in the moved
+    `_settings`: KILLED by test_config_invalid,
+    test_search_invalid_settings_exits_1 and
+    test_subtitles_invalid_settings_exits_1.
+- `git status --short` was clean afterwards.
+
+**The reviewer's read of the KonMari commits only (`442dbd0..HEAD`): keep.**
+
+1. **Within reach: yes.** Each commit touches only lines this intent added,
+   plus the `_config`/`_search` copies that `_settings` folds in.
+2. **Behaviour unchanged: yes.**
+   - Exit codes and stderr are as before.
+   - `xml_path.with_suffix(".missing")` equals the old `<sha>.missing` for
+     every URL, because a hex digest has no dot. This was probed with URLs
+     containing dots, a query string and non-ASCII text.
+   - The recorder's output path is unchanged.
+3. **No test assertion or case changed, and no dependency, lint suppression
+   or cap was added.**
+4. **The Judged principles are respected.** The public
+   `subtitle_cache_file` is the adapter owning its cache layout, which gives
+   the naming rule one home (principle 4). The dependency direction is
+   unchanged (principle 2). It is one read-only path accessor on a
+   Reviewed-tier path; noted for the owner's diff read.
+5. **`konmari.md` is inaccurate on one point,** in the first bullet of
+   "Looked at and left". Keeping `removeprefix("\ufeff")` is right, but the
+   reason given is wrong:
+   - A doubled BOM leaves one U+FEFF after decoding, which `ET.fromstring`
+     accepts with or without the strip.
+   - The strip matters for a **tripled** BOM, which leaves two U+FEFF after
+     decoding.
+   - The record is left as committed, because a later edit would be an
+     unlisted commit after it. This note is the correction.
+   - No test covers the strip. That is outside a tidy-up's reach, so it is
+     Worth a look, not a finding.
