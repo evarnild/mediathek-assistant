@@ -3,11 +3,326 @@
 
 verdict: rework
 tier: reviewed
-reviewed-commit: 10213c0f5be5ead3c4d95b2fcf4c0d1103b4c407
-round: 2
+reviewed-commit: e35dd60f6ef1b6656d0a93ed49a615da49a22720
+round: 3
 sampled: no
 run: auto
 live-check: owed
+
+**Why this tier.** The path input sets it, and the other two inputs agree:
+- **Paths:** this round changes `src/mediathek/prompts/baseline_tools.md`,
+  which is Reviewed by path. The branch also touches `prompts/baseline.md`,
+  `config.py` and `.env.example`.
+- **Metadata:** `review_tier: reviewed`.
+- **This round:** it has a HIGH finding.
+
+**Why this verdict.**
+- **Needs rework (mechanical):**
+  - H1: the loop's argument-validation error path is unproven; four mutants
+    survive.
+  - L2: a stale comment in the prompt file.
+- **Needs decision (the owner):** L1, the search-line field labels and the
+  `<tool_result>` frame are still fixed model-read text in code.
+- **The round cap.** This is round 3. A fourth round would pass the `/auto`
+  cap, so the auto run stops with `out of rounds`, and the intent
+  continues by hand.
+
+**Sampling.** `npm run sdlc:scan -- --sample-due auto --exclude 4` printed
+`nth attested auto change = 1, every 3, sampled: no`.
+
+**Status.** `metadata.yml` has `status: in-review`, which is correct.
+
+**Main has moved.** `main` is at 5743c7e, the owner's OUTLINE.md rename.
+- `git merge-tree --write-tree main HEAD` exits 0, so the merge is clean.
+- The branch adds no new `outline.md` reference outside `intents/`.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. The code changes since 10213c0 are only decisions 1a and 2a plus the round-2 tests. The implementer's `plan.md` edit is below the Progress marker only. |
+| 2 | Type check | pass. It fails only on the owed live check, which is the owner's to clear. |
+| 3 | Behaviour against the spec | findings (1): L1. Decision 1a is exact. Decision 2a is exact for every text it names. |
+| 4 | Tests prove the behaviour | findings (1): H1. 63 mutants: 56 killed, 7 survived. Of the survivors, 2 are equivalent, 1 is prompt prose, and 4 are real. All 7 round-2 survivors are now killed. |
+| 5 | Conventions | findings (1): L1 |
+| 6 | Numbers in prose | pass. The figures in the test comments and in Progress recompute. |
+| 7 | Documentation | findings (1): L2 |
+| 8 | Guardrails and hygiene | pass. No new dependency, no secret, no cap raised. |
+| 9 | Repository-specific footguns | pass. Every `.format()` template is on a tested path, so a stray `{` in the prompt file fails `verify`. |
+| 10 | Architecture | pass. The texts load through `load_texts`, and `state.py` stays pure. |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 4, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/4-single-agent-baseline/review.md → ## Live check, then set live_checked: <date> in intents/4-single-agent-baseline/metadata.yml.
+  note:  22 file(s), 2992 line(s) changed outside intents/.
+exit: 1
+```
+
+The only error is the owed live check, which is the owner's to clear and
+not a rework finding.
+
+## Findings
+
+### HIGH
+
+- **HIGH (H1)** `src/mediathek/baseline.py:161,386`. **The
+  argument-validation error texts are unproven.** This covers decision 2a
+  and B4's "error: <reason>".
+  - **The path is reached.** R25, which replaces the text with `"zzz"`, is
+    killed by `test_invalid_arguments_are_an_error_result`.
+  - **R19: decision 2a is unproven on the `run_tool` path (`:386`).**
+    Putting the literal text back leaves the suite green. The sentinel test
+    reaches only `_search`'s copy at `:161`.
+  - **R20 and R02: the reason inside the parentheses is never checked.**
+    With `problems=""` at either site, the suite stays green.
+  - **R21: the frame name on this path is unproven.** Hard-coding
+    `"search"` survives, because no test sends invalid arguments to
+    `subtitles`.
+  - **Needs rework (tests only):**
+    - **(a)** A sentinel test: `with_sentinels(monkeypatch,
+      "invalid_arguments")`, with a `search` call through the loop with
+      `{"terms": "x", "size": 0}`. This kills R19.
+    - **(b)** Assert the reason: `size` for `size: 0` (the `:386` path), and
+      `terms` for `{"terms": ""}` (the `:161` path). This kills R20 and R02.
+    - **(c)** Script `subtitles` with `{}` and assert the reply starts with
+      `<tool_result tool="subtitles">error: invalid arguments (`. This kills
+      R21.
+
+### LOW
+
+- **LOW (L1)** `src/mediathek/baseline.py:132,142,144,149,150,194,382`.
+  **Fixed model-read text is still in code.**
+  - **What remains:**
+    - the search line's field labels (`id: `, `topic: `,
+      `subtitles: yes/no`);
+    - the ` | ` separator;
+    - the `…` that marks a cut description;
+    - the `[hh:mm:ss] ` cue layout;
+    - the B5 frame `<tool_result tool="…">…</tool_result>`, and its
+      `"unknown"` name.
+  - **The conflict:** amended Non-functional says "every text the model
+    reads lives in `prompts/`". Every text decision 2a names has moved.
+  - **Needs decision:**
+    - **(a)** Treat these as B3/B5 layout, not prose, and amend the
+      Non-functional line to say so. The reviewer recommends this: the frame
+      is the injection boundary, and AC2's tests pin the layout.
+    - **(b)** Move the labels into `baseline_tools.md` too.
+
+- **LOW (L2)** `src/mediathek/prompts/baseline_tools.md:1-3`. **The header
+  comment is stale.**
+  - It names only `{problems}` and `{reminder}`, filled in by the loop.
+  - The tools also fill `{problems}`, `{detail}` and `{count}`.
+  - **Needs rework:** list all four placeholders and which code fills each.
+
+- **Still open from round 2, worth a look (the owner's, above the Progress
+  marker):**
+  - L3: the plan's "under roughly 350 lines" and the spec's "about 80
+    lines".
+  - L4: bare-domain links pass, as amended B2 allows.
+
+**Survivors** (exact old → new):
+
+| Mutant | File:line | Old | New |
+| --- | --- | --- | --- |
+| R02 | baseline.py:161 | `return TEXTS["invalid_arguments"].format(problems=_problems(error))` | `return TEXTS["invalid_arguments"].format(problems="")` |
+| R19 | baseline.py:386 | `wrap_result(name, TEXTS["invalid_arguments"].format(problems=_problems(error)))` | `wrap_result(name, f"error: invalid arguments ({_problems(error)})")` |
+| R20 | baseline.py:386 | same | `wrap_result(name, TEXTS["invalid_arguments"].format(problems=""))` |
+| R21 | baseline.py:386 | same | `wrap_result("search", TEXTS["invalid_arguments"].format(problems=_problems(error)))` |
+| P10 (prose) | baseline_tools.md:51 | `error: unknown hit id (use an id from a search result of this run)` | `error: unknown hit id` |
+| L02 (equivalent, = N36) | baseline.py:103 | the `re.sub(r"<!--.*?-->", …)` line | removed |
+| G-pend (equivalent) | baseline.py:391 | `self.state.pending_chars += sum(` | `self.state.pending_chars = sum(` |
+
+- **P10** is prompt prose. Its wording is for the owner's diff read.
+- **L02** is equivalent: the file's only comment comes before the first
+  `## ` section.
+- **G-pend** is equivalent: `pending_chars` is reset at every call, and
+  `add` runs once with content between two calls.
+
+**Round-2 survivors, re-applied on the current code.** All are KILLED:
+
+| Mutant | Killed by |
+| --- | --- |
+| N25, N26 | `test_the_80_percent_rule_forces_the_answer_on_its_own` |
+| N30 | `test_only_the_characters_since_the_last_call_count`, `test_just_under_80_percent_does_not_force_the_answer` |
+| N33 | `test_the_prediction_counts_the_invalid_answer_replies` |
+| N35 | `test_latency_is_measured_from_the_first_model_call_only` |
+| N41 | `test_an_unknown_tool_name_is_never_echoed_into_the_frame` |
+| N53 | `test_ask_cleans_the_url_of_an_other_quote` |
+
+**Lines changed since 10213c0.** All are killed:
+- **Each fixed text put back into code:** R01, R03, R04, R07–R11, R14, R16
+  and R18, by the sentinel tests `test_the_fixed_search_texts_are_loaded`,
+  `…_subtitles_texts_…`, `test_the_cut_text_is_loaded`,
+  `test_the_no_cues_text_is_loaded` and
+  `test_the_unknown_tool_text_is_loaded`.
+- **Placeholder filling (R05, R12, R15):** by `test_long_tool_errors_are_cut`
+  and the cut tests.
+- **The error cut (R06/B23, R13/B27) and "(no cues)" (R17/B34):** killed.
+- **Decision 1a, `state.py:184`:**
+  - R22 (`if items and label:`): by
+    `test_a_blank_label_keeps_the_group_with_an_empty_label` and
+    `test_ask_prints_a_group_with_an_empty_label_as_a_bare_heading`;
+  - R23 (`if True:`): by `test_empty_group_is_dropped`;
+  - R24 (the label bypasses link removal): by
+    `test_links_in_a_label_are_removed_and_counted`.
+- **The loaded file (P01–P09, P11):** by the cut, error, sentinel and
+  sections-present tests.
+- **The load path (L01, L03, L04):** killed.
+- **Regressions sampled** on moved and nearby code: G-B28, G-B29, G-cut,
+  G-cutn, G-read, G-S20, G-B02, G-M1a, G-M1b, G-B76, G-step, G-B70, G-C17,
+  G-B13 and G-label are all killed.
+
+The reviewer's report lists every killing test. It was returned to the
+coordinator in this run and is summarised here.
+
+**Judged, not findings:**
+- **The bare `## ` heading for an empty-label group** is exactly what B12's
+  `## <label>` gives with amended B2's `""`. `--json` gives `"label": ""`.
+  Printing anything else would be a spec change, open to the owner but not
+  owed.
+- **The corrected Progress note on the 80 % rule is right.** Its test forces
+  the 17th call at exactly 8,000 tokens, where the prediction rule gives
+  8,000 + 2 × 772 = 9,544 ≤ 10,000.
+
+**Round 2 findings: resolution**
+
+| Round 2 | Resolution |
+| --- | --- |
+| H1 (a)(b)(c) | Resolved: N25, N26, N30 and N33 are killed. |
+| H2 | Resolved: N35 and N53 are killed. |
+| M1 (1a) | Resolved. `state.py:184` is `if items:`, and URL removals in a label still count. |
+| L1 (2a) | Resolved for every listed text. The `:386` copy is unproven (H1), and the leftover labels are this round's L1. |
+| L2 | Resolved: N41 is killed. |
+| L3, L4 | No action; they are the owner's and still open. |
+
+**KonMari note:**
+- `TEXTS["invalid_arguments"].format(problems=_problems(error))` appears
+  twice (`:161`, `:386`).
+- `TEXTS[...].format(detail=error)[:_ERROR_MAX]` appears twice (`:168`,
+  `:189`).
+- Each pair could be one helper. Some tests overlap (the latency tests and
+  the unknown-tool tests), but merging them would change assertions, so it
+  is outside KonMari's reach.
+
+## Not checked
+
+- **Real `ChatAnthropic` behaviour:**
+  - `temperature=0`;
+  - the forced `tool_choice="answer"`;
+  - the real `usage_metadata` keys;
+  - the retries;
+  - the tool_use and tool_result pairing after an invalid answer.
+- **The chars ÷ 3 estimate on real German text.** Only a live run shows
+  whether the 200,000 limit holds.
+- **Real Langfuse nesting.** The suite checks it with a recording handler.
+- **Answer quality:** the unsupported rate, the language, and how often a
+  bare `## ` shows.
+- **The UTF-8 fix on a real Windows pipe.** It was tested with a cp1252
+  stand-in.
+- **The wording of the moved texts (P10),** and the prompt against
+  injection: the owner's diff read and step 3.5.
+- **Not probed:** lone surrogates, Unicode format characters and
+  full-width `ｈｔｔｐ`.
+- **Not re-run this round:** B75n/m and the N0x link-removal set. Their
+  lines are unchanged since 10213c0.
+
+## Live check
+
+- **Why it is owed:**
+  - Rule 1: `baseline.py` and `cli.py` are runtime paths.
+  - Rule 3: real `ChatAnthropic` behaviour, the token estimate against the
+    real budget, Langfuse nesting, and real redirected output on Windows.
+- **Setup,** on the final reviewed commit, after the rework:
+  - In `C:/Users/eric/src/mediathek-assistant-wt/4-single-agent-baseline`,
+    put `ANTHROPIC_API_KEY`, `LANGFUSE_PUBLIC_KEY` and
+    `LANGFUSE_SECRET_KEY` in `.env`.
+  - Run `uv run mediathek config`. You should see `anthropic_api_key: set`
+    and `tracing: on`.
+- **Steps:**
+  1. **Three questions (AC12).** Run `uv run mediathek ask "<a simple lookup>"`,
+     then a breadth question, then one with little coverage. These are your
+     own questions, not eval questions.
+     - Each prints the question, then `## <label>` groups. A bare `## `
+       means the model gave an empty label.
+     - Items read `- YYYY-MM-DD  CHANNEL  mm:ss  title — summary`, with a
+       real broadcaster link indented under each.
+     - At least one answer has a `[hh:mm:ss] "…"` quote under an item.
+     - A quote without an item prints under `Other quotes:` with its title
+       and link.
+     - `Open questions:` appears only when there are some.
+     - Each ends with `complete` or `partial: <reason>`, the stats line,
+       optionally `n unsupported claims dropped`, and
+       `Prototype on public film-list data (MediathekViewWeb); not a ZDF system.`
+     - No traceback.
+     - `<in>+<out>` is under 200,000.
+     - No summary, label or open question contains a link.
+  2. **Langfuse.**
+     - You should see 3 traces named `mediathek-baseline`, each with the
+       question as input and the model and `search`/`subtitles` calls nested
+       under it.
+  3. **`--json` redirected to a file.**
+     - Run
+       `uv run mediathek ask "<a question whose sources have umlauts>" --json > out.json`.
+     - Then run
+       `uv run python -c "import json; d=json.load(open('out.json', encoding='utf-8')); print(sorted(d), d['answer']['complete'])"`.
+     - You should see no `UnicodeEncodeError`, then `['answer', 'stats']`
+       followed by `True` or `False`.
+     - Delete `out.json` afterwards.
+  4. **The blank key.**
+     - In Git Bash, run `ANTHROPIC_API_KEY= uv run mediathek ask "x"; echo "exit $?"`.
+     - In PowerShell, comment out the key in `.env` instead.
+     - You should see `ask failed: ANTHROPIC_API_KEY is not set (see .env.example)`,
+       then `exit 1`, and no new Langfuse trace.
+
+## Verified myself vs. taken on trust
+
+**Coordinator, re-run** (in the worktree at e35dd60):
+- `npm run verify` exited 0: kit tests 375/375, ruff "All checks passed!",
+  "75 files already formatted", mypy "no issues found in 24 source files",
+  pytest 479 passed. This matches the reviewer and the implementer.
+- `npm run check:intent`: FAIL only on the owed live check, with 22 files
+  and 2992 lines. This matches.
+- **Every surviving mutant this review lists** was re-applied by byte
+  replacement, run against the full `uv run pytest -q -x`, and restored by
+  copy. R02, R19, R20, R21, P10, L02 and G-pend all SURVIVED, matching.
+- **Every round-2 mutant the rework claims to kill** was re-applied: N25,
+  N26, N30, N33, N35, N41 (on the reworked `TEXTS["no_such_tool"]` line) and
+  N53. All are KILLED, by the tests named above.
+  - Under `-x`, N30's first failure is
+    `test_just_under_80_percent_does_not_force_the_answer`, which the
+    implementer and the reviewer both list for it.
+- `git status --short` was clean afterwards.
+
+**Reviewer, ran itself:**
+- `npm run verify`, `check:intent`, `sdlc:scan` (`sampled: no`) and
+  `size:baseline` (`{}`);
+- `git merge-tree --write-tree main HEAD` exited 0;
+- 63 mutants, run against the full suite without `-x`, each restored by copy
+  and checked with `git diff --quiet`;
+- a probe with no network: an invalid `search` gives
+  `error: invalid arguments (terms: String should have at least 1 character)`;
+- the arithmetic recomputed: 772, 9,544 and 1,544;
+- the `plan.md` edit sits below the Progress marker only.
+
+**Taken on trust:**
+- that `tool_choice="answer"` and `temperature=0` work on the live API;
+- that Langfuse renders one trace per root chain;
+- the round-1 and round-2 mutants not re-run (named under Not checked).
+
+# Round 2 (history)
+
+- verdict: rework
+- tier: reviewed
+- reviewed-commit: 10213c0f5be5ead3c4d95b2fcf4c0d1103b4c407
+- round: 2
+- sampled: no
+- run: auto
+- live-check: owed
 
 **Why this tier.** The path input sets it, and the other two inputs agree:
 - **Paths:** these are all Reviewed by path:
