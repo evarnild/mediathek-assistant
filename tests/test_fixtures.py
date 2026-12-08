@@ -2,12 +2,13 @@
 
 import ast
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from harness import FIXTURES
+from harness import FIXTURES, SUBTITLES
 
 TESTS = Path(__file__).parent
 
@@ -92,3 +93,40 @@ def test_every_test_client_has_a_mock_transport() -> None:
                     offenders.append(f"{path.name}:{node.lineno}")
     assert built >= 2  # guard: the scan must see the clients it is checking
     assert offenders == []
+
+
+# -- the subtitle fixtures (spec B10, AC8) ------------------------------------------
+
+HAND_WRITTEN_SUBTITLES = (
+    "frames_25.xml",
+    "frames_default.xml",
+    "offsets.xml",
+    "dur.xml",
+    "nested_br.xml",
+    "end_before_begin.xml",
+    "doctype_entity.xml",
+    "not_xml.txt",
+    "non_ttml_root.xml",
+    "empty_body.xml",
+)
+
+
+def test_at_most_twelve_subtitle_files() -> None:
+    files = [path for path in SUBTITLES.iterdir() if path.is_file()]
+    assert 2 <= len(files) <= 12
+
+
+def test_the_recorded_subtitle_file_has_at_most_twenty_cues() -> None:
+    text = (SUBTITLES / "zdf_ebu_tt_d.xml").read_text(encoding="utf-8")
+    cues = len(re.findall(r"<tt:p[\s>]", text))
+    assert 1 <= cues <= 20
+
+
+def test_every_hand_written_subtitle_file_is_marked_in_the_readme() -> None:
+    readme = (SUBTITLES / "README.md").read_text(encoding="utf-8")
+    assert "zdf_ebu_tt_d.xml" in readme
+    for name in HAND_WRITTEN_SUBTITLES:
+        assert name in readme
+        assert (SUBTITLES / name).is_file()
+    on_disk = {path.name for path in SUBTITLES.iterdir()}
+    assert on_disk == {"README.md", "zdf_ebu_tt_d.xml", *HAND_WRITTEN_SUBTITLES}
