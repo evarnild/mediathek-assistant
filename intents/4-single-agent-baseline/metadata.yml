@@ -14,8 +14,8 @@ live_checked:            # only when review.md says live-check: owed — the day
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-08 by-agent    # owner: "1a 2a 3a 4b 5a 6 7 8 your recommendation /auto 4"
-auto_round: 1
-auto_stopped: decision needed
+auto_round: 2
+auto_stopped:
 follows_up:              # fix only: id of the intent whose change caused this defect, if known
 links:
   - intents/2-mediathek-api-client    the search tool (MediathekClient.search, cache, rate limit)
