@@ -158,17 +158,17 @@ def _search(state: RunState, client: MediathekClient, args: SearchArgs) -> str:
         since = None if args.since is None else date.fromisoformat(args.since.strip())
         query = SearchQuery(terms=args.terms, channel=args.channel, since=since, size=args.size)
     except ValidationError as error:  # before ValueError: pydantic's error is a ValueError
-        return f"error: invalid arguments ({_problems(error)})"
+        return TEXTS["invalid_arguments"].format(problems=_problems(error))
     except (ValueError, OverflowError):
-        return "error: since must be a date like 2025-07-31"
+        return TEXTS["bad_date"]
     state.searches += 1
     try:
         result = client.search(query)
     except MediathekError as error:
-        return f"error: search failed: {error}"[:_ERROR_MAX]
+        return TEXTS["search_failed"].format(detail=error)[:_ERROR_MAX]
     state.seen.update({hit.id: hit for hit in result.hits})
     if not result.hits:
-        return "no hits"
+        return TEXTS["no_hits"]
     return "\n".join(_hit_line(hit) for hit in result.hits)
 
 
@@ -177,16 +177,16 @@ def _subtitles(
 ) -> str:
     hit = state.seen.get(args.hit_id)
     if hit is None:
-        return "error: unknown hit id (use an id from a search result of this run)"
+        return TEXTS["unknown_hit"]
     if hit.url_subtitle is None:
-        return "error: this programme has no subtitles"
+        return TEXTS["no_subtitles"]
     state.subtitle_reads += 1
     try:
         result = client.subtitles(hit.url_subtitle)
     except SubtitlesUnavailable:
-        return "error: no subtitles: expired or missing"
+        return TEXTS["subtitles_unavailable"]
     except MediathekError as error:
-        return f"error: subtitles failed: {error}"[:_ERROR_MAX]
+        return TEXTS["subtitles_failed"].format(detail=error)[:_ERROR_MAX]
     lines: list[str] = []
     used = 0
     shown = 0
@@ -201,8 +201,8 @@ def _subtitles(
     state.read[hit.id] = result.cues[:shown]
     cut = len(result.cues) - shown
     if cut:
-        lines.append(f"… (cut: {cut} more cues)")
-    return "\n".join(lines) if lines else "(no cues)"
+        lines.append(TEXTS["cut"].format(count=cut))
+    return "\n".join(lines) if lines else TEXTS["no_cues"]
 
 
 def _problems(error: ValidationError) -> str:
@@ -379,11 +379,11 @@ class _Loop:
         name = str(call["name"])
         tool = self.tools.get(name)
         if tool is None:  # never echo a model-chosen name into the frame
-            return wrap_result("unknown", "error: no such tool")
+            return wrap_result("unknown", TEXTS["no_such_tool"])
         try:
             return str(tool.invoke(call["args"], config))
         except ValidationError as error:
-            return wrap_result(name, f"error: invalid arguments ({_problems(error)})")
+            return wrap_result(name, TEXTS["invalid_arguments"].format(problems=_problems(error)))
 
     def add(self, messages: list[BaseMessage], new: Sequence[BaseMessage]) -> None:
         """Append messages for the next call, and count their characters for the estimate."""

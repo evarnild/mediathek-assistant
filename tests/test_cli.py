@@ -712,6 +712,36 @@ def test_ask_quote_without_an_item_names_its_source(
     ]
 
 
+def test_ask_cleans_the_url_of_an_other_quote(
+    asking: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hits = ask_hits()
+    hits["result"]["results"][0]["url_website"] = f"https://www.zdf.de/a{ESC}b"
+    draft = {"quotes": [{"hit_id": ASK_FIRST_ID, "start_s": 5, "text": SUBTITLE_TEXT}]}
+    asking(
+        scripted(
+            reply(("search", {"terms": "x"})),
+            reply(("subtitles", {"hit_id": ASK_FIRST_ID})),
+            reply(("answer", draft)),
+        ),
+        hits=hits,
+    )
+    assert main(["ask", "q"]) == 0
+    out = capsys.readouterr().out
+    assert ESC not in out
+    assert out.splitlines()[3] == "  https://www.zdf.de/ab"
+
+
+def test_ask_prints_a_group_with_an_empty_label_as_a_bare_heading(
+    asking: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asking(scripted(reply(("search", {"terms": "x"})), reply(("answer", one_item("   ", "s")))))
+    assert main(["ask", "q"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == "## "
+    assert lines[2].startswith("- 2026-12-06  ZDF-tivi  10:53  ")
+
+
 def test_ask_quotes_print_under_their_own_item(
     asking: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:

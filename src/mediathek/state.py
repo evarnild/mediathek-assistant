@@ -181,7 +181,7 @@ def build_answer(
                 )
             )
         label = free_text(draft_group.label)
-        if items and label:
+        if items:
             groups.append(Group(label=label, items=tuple(items)))
     quotes: list[Quote] = []
     for draft_quote in draft.quotes:

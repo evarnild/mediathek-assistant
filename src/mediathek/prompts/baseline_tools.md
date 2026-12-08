@@ -34,3 +34,36 @@ error: invalid answer ({problems}). {reminder}
 
 ## not_run
 error: not run, call answer alone
+
+## invalid_arguments
+error: invalid arguments ({problems})
+
+## bad_date
+error: since must be a date like 2025-07-31
+
+## search_failed
+error: search failed: {detail}
+
+## no_hits
+no hits
+
+## unknown_hit
+error: unknown hit id (use an id from a search result of this run)
+
+## no_subtitles
+error: this programme has no subtitles
+
+## subtitles_unavailable
+error: no subtitles: expired or missing
+
+## subtitles_failed
+error: subtitles failed: {detail}
+
+## no_cues
+(no cues)
+
+## cut
+… (cut: {count} more cues)
+
+## no_such_tool
+error: no such tool

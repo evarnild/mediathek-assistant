@@ -275,14 +275,19 @@ def test_a_summary_that_was_only_a_link_stays_as_an_empty_item() -> None:
     assert answer.unsupported == 1
 
 
-def test_links_in_a_label_are_removed_and_a_blank_label_drops_the_group() -> None:
+def test_links_in_a_label_are_removed_and_counted() -> None:
     answer = build(free_text_draft(label="Doku https://x.example"))
     assert answer.groups[0].label == "Doku"
     assert answer.unsupported == 1
-    blank = build(free_text_draft(label="www.x.example"))
-    assert blank.groups == ()
-    assert blank.unsupported == 1
-    assert build(free_text_draft(label="   ")).groups == ()
+
+
+@pytest.mark.parametrize(("label", "removed"), [("www.x.example", 1), ("   ", 0), ("", 0)])
+def test_a_blank_label_keeps_the_group_with_an_empty_label(label: str, removed: int) -> None:
+    answer = build(free_text_draft(label=label))
+    assert len(answer.groups) == 1
+    assert answer.groups[0].label == ""
+    assert [i.hit_id for i in answer.groups[0].items] == ["h1"]
+    assert answer.unsupported == removed
 
 
 def test_links_in_open_questions_are_removed_and_a_blank_one_is_dropped() -> None:

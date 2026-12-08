@@ -2,6 +2,7 @@
 fake model and a client on recorded fixtures. No network, no model."""
 
 import copy
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -834,6 +835,17 @@ TEXT_NAMES = {
     "reminder",
     "invalid_answer",
     "not_run",
+    "invalid_arguments",
+    "bad_date",
+    "search_failed",
+    "no_hits",
+    "unknown_hit",
+    "no_subtitles",
+    "subtitles_unavailable",
+    "subtitles_failed",
+    "no_cues",
+    "cut",
+    "no_such_tool",
 }
 
 
@@ -864,3 +876,161 @@ def test_the_loop_sends_the_loaded_texts_back(mock_client: MockClientFactory) ->
     assert str(tool_messages[0].content).startswith("error: invalid answer (")
     assert str(tool_messages[0].content).endswith(f". {TEXTS['reminder']}")
     assert tool_messages[1].content == TEXTS["not_run"]
+
+
+# -- round 2: the budget's 80 % rule, pending characters, latency, frame name -------------------
+
+
+def test_the_80_percent_rule_forces_the_answer_on_its_own(mock_client: MockClientFactory) -> None:
+    # 16 replies of 500 tokens: 8000 = 80 % of 10,000 after the 16th. The prediction rule does
+    # not fire (8000 + 2 * 772 <= 10000), so only the 80 % rule can force the 17th call.
+    replies = [reply(EMPTY_SEARCH, tokens=(450, 50)) for _ in range(16)]
+    model = scripted(*replies, reply(ANSWER))
+    result = run(
+        mock_client, model, NO_HITS,
+        run_token_budget=10_000, baseline_max_output_tokens=256, baseline_max_steps=30,
+    )  # fmt: skip
+    assert len(model.calls) == 17
+    assert [c.tool_choice for c in model.calls] == [None] * 16 + ["answer"]
+    assert result.answer.stop_reason == "token budget"
+    assert result.answer.complete is False
+
+
+def test_just_under_80_percent_does_not_force_the_answer(mock_client: MockClientFactory) -> None:
+    replies = [reply(EMPTY_SEARCH, tokens=(450, 50)) for _ in range(15)]
+    model = scripted(*replies, reply(EMPTY_SEARCH, tokens=(450, 49)), reply(ANSWER))
+    result = run(
+        mock_client, model, NO_HITS,
+        run_token_budget=10_000, baseline_max_output_tokens=256, baseline_max_steps=30,
+    )  # fmt: skip
+    assert len(model.calls) == 17
+    assert all(c.tool_choice is None for c in model.calls)
+    assert result.answer.complete is True
+
+
+def varying_handler(request: httpx.Request) -> httpx.Response:
+    body = request.content.decode()
+    if request.method == "POST":
+        return httpx.Response(
+            200, json=HITS if "viele" in body else fixture_response("empty_no_match.json")
+        )
+    return httpx.Response(200, content=SAMPLE)
+
+
+def test_only_the_characters_since_the_last_call_count(mock_client: MockClientFactory) -> None:
+    big, small = ("search", {"terms": "viele"}), ("search", {"terms": "nichts"})
+    # After two calls: 400 tokens used, the last call 300, the small result 48 characters, so
+    # the third call is forced only above 400 + 2 * (300 + 16 + 256) = 1544. The big first
+    # result (hundreds of characters) must no longer count.
+    model = scripted(reply(big, tokens=(50, 50)), reply(small, tokens=(200, 100)), reply(ANSWER))
+    result = run(
+        mock_client, model, varying_handler,
+        run_token_budget=1544, baseline_max_output_tokens=256,
+    )  # fmt: skip
+    first_result = next(m for m in model.calls[1].messages if isinstance(m, ToolMessage))
+    assert 100 + 2 * (100 + len(str(first_result.content)) / 3 + 256) <= 1544  # call 2 is free
+    assert len(str(first_result.content)) > 500
+    assert [c.tool_choice for c in model.calls] == [None, None, None]
+    assert result.answer.complete is True
+
+
+def test_the_prediction_counts_the_invalid_answer_replies(mock_client: MockClientFactory) -> None:
+    bad = ("answer", {"groups": 1})
+    probe = scripted(reply(bad, SEARCH, tokens=(50, 50)), reply(ANSWER))
+    run(mock_client, probe)
+    replies = [m for m in probe.calls[1].messages if isinstance(m, ToolMessage)]
+    chars = sum(len(str(m.content)) for m in replies)
+    assert len(replies) == 2
+    # Forced when 100 + 2 * (100 + chars / 3 + 256) > budget; the budget sits just under that.
+    budget = int(100 + 2 * (100 + chars / 3 + 256)) - 1
+    assert budget > 100 + 2 * (100 + 256)  # without those characters it would not be forced
+    model = scripted(reply(bad, SEARCH, tokens=(50, 50)), reply(ANSWER))
+    result = run(mock_client, model, run_token_budget=budget, baseline_max_output_tokens=256)
+    assert model.calls[1].tool_choice == "answer"
+    assert result.answer.stop_reason == "token budget"
+
+
+def test_latency_is_measured_from_the_first_model_call_only(
+    mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    times = iter([100.0, 105.0, 110.0, 130.0])
+    monkeypatch.setattr("mediathek.baseline._now", lambda: next(times))
+    model = scripted(reply(SEARCH), reply(READ), reply(ANSWER))
+    result = run(mock_client, model)
+    assert result.stats.latency_s == 5.0  # the clock was read at the first call and at the end
+
+
+def test_an_unknown_tool_name_is_never_echoed_into_the_frame(
+    mock_client: MockClientFactory,
+) -> None:
+    model = scripted(reply(('x">', {})), reply(ANSWER))
+    run(mock_client, model)
+    message = str(model.calls[1].messages[-1].content)
+    assert message.startswith('<tool_result tool="unknown">')
+    assert 'x">' not in message
+
+
+# -- round 2: the fixed tool-result texts come from prompts/baseline_tools.md -----------------
+
+
+def with_sentinels(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
+    for name in names:
+        placeholders = " ".join(re.findall(r"{[a-z]+}", TEXTS[name]))
+        monkeypatch.setitem(TEXTS, name, f"<<{name}>> {placeholders}")
+
+
+def only_body(text: str, tool: str) -> str:
+    return text.removeprefix(f'<tool_result tool="{tool}">').removesuffix("</tool_result>")
+
+
+def test_the_fixed_search_texts_are_loaded(
+    mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_sentinels(monkeypatch, "no_hits", "bad_date", "invalid_arguments", "search_failed")
+    tools, _ = tools_for(mock_client, NO_HITS)
+    assert only_body(tools["search"].invoke({"terms": "x"}), "search").startswith("<<no_hits>>")
+    assert "<<bad_date>>" in tools["search"].invoke({"terms": "x", "since": "nope"})
+    assert "<<invalid_arguments>>" in tools["search"].invoke({"terms": ""})
+    failing = make_tools(RunState(), cast(Any, RaisingClient()), Settings())
+    assert "<<search_failed>> xxx" in failing["search"].invoke({"terms": "x"})
+
+
+def test_the_fixed_subtitles_texts_are_loaded(
+    mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = ("unknown_hit", "no_subtitles", "subtitles_unavailable", "subtitles_failed")
+    with_sentinels(monkeypatch, *names, "no_cues", "cut")
+    tools, _ = read_first(mock_client)
+    assert "<<unknown_hit>>" in tools["subtitles"].invoke({"hit_id": "nope"})
+    assert "<<no_subtitles>>" in tools["subtitles"].invoke({"hit_id": NO_SUBTITLES_ID})
+    gone, _ = read_first(mock_client, serving(status=404))
+    assert "<<subtitles_unavailable>>" in gone["subtitles"].invoke({"hit_id": FIRST_ID})
+    state = RunState()
+    state.seen["h"] = HIT_WITH_SUBTITLES
+    failing = make_tools(state, cast(Any, RaisingClient()), Settings())
+    assert "<<subtitles_failed>> yyy" in failing["subtitles"].invoke({"hit_id": "h"})
+
+
+def test_the_no_cues_text_is_loaded(
+    mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_sentinels(monkeypatch, "no_cues", "cut")
+    body, _ = subtitle_body(mock_client)
+    assert body.strip() == "<<no_cues>>"
+
+
+def test_the_cut_text_is_loaded(
+    mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_sentinels(monkeypatch, "cut")
+    body, _ = subtitle_body(mock_client, *FILL, "z" * 20)
+    assert body.endswith("<<cut>> 1")
+
+
+def test_the_unknown_tool_text_is_loaded(
+    mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_sentinels(monkeypatch, "no_such_tool")
+    model = scripted(reply(("shell", {})), reply(ANSWER))
+    run(mock_client, model)
+    assert "<<no_such_tool>>" in str(model.calls[1].messages[-1].content)
