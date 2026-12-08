@@ -36,11 +36,18 @@ def _report_invalid_settings(error: ValidationError) -> None:
         print(f"invalid setting {_describe(item)}", file=sys.stderr)
 
 
-def _config() -> int:
+def _settings() -> Settings | None:
+    """The loaded settings, or None after reporting why they are invalid."""
     try:
-        settings = load_settings()
+        return load_settings()
     except ValidationError as error:
         _report_invalid_settings(error)
+        return None
+
+
+def _config() -> int:
+    settings = _settings()
+    if settings is None:
         return 1
     _show_settings(settings)
     return 0
@@ -89,10 +96,8 @@ def _make_client(settings: Settings) -> MediathekClient:
 
 
 def _search(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
-    try:
-        settings = load_settings()
-    except ValidationError as error:
-        _report_invalid_settings(error)
+    settings = _settings()
+    if settings is None:
         return 1
     options = {} if args.size is None else {"size": args.size}  # the default lives in SearchQuery
     try:
@@ -118,10 +123,8 @@ def _cue_line(cue: Cue) -> str:
 
 
 def _subtitles(args: argparse.Namespace) -> int:
-    try:
-        settings = load_settings()
-    except ValidationError as error:
-        _report_invalid_settings(error)
+    settings = _settings()
+    if settings is None:
         return 1
     try:
         with _make_client(settings) as client:
