@@ -159,7 +159,7 @@ and a new module must be added to it):
 | agents | `nodes`, `graph`, `baseline` | the multi-agent graph and the single-agent baseline |
 | entry | `cli` | the `mediathek` command; wires and presents only |
 
-Today only `config`, `tracing`, `search`, `api`, `subtitles` and `cli` exist; the rest arrive with the
+Today only `config`, `tracing`, `search`, `api`, `subtitles`, `state`, `baseline` and `cli` exist; the rest arrive with the
 outline's steps.
 
 - **Pure vs I/O.** Logic that can be a pure function lives in the core and is
