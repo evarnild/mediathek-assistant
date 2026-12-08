@@ -459,6 +459,20 @@ def test_subtitles_request_failure_exits_1(
     assert capsys.readouterr().err == "subtitles failed: request failed after 1 attempt: HTTP 403\n"
 
 
+def test_subtitles_invalid_settings_exits_1(
+    served_ttml: Any,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests = served_ttml(SAMPLE)
+    monkeypatch.setenv("MEDIATHEK_API_MIN_INTERVAL_S", "0.5")
+    assert main(["subtitles", SUBTITLE_URL]) == 1
+    err = capsys.readouterr().err
+    assert "api_min_interval_s" in err
+    assert "Traceback" not in err
+    assert len(requests) == 0
+
+
 def test_subtitles_needs_a_url(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as info:
         main(["subtitles"])

@@ -71,7 +71,8 @@ def test_cue_is_frozen() -> None:
         ("100t", 'ttp:tickRate="10"', 10.0),
         ("100t", "", 100.0),
         ("  2s ", "", 2.0),
-        ("1s", 'ttp:frameRate="0"', 1.0),
+        ("30f", 'ttp:frameRate="0"', 1.0),
+        ("30f", 'frameRate="25"', 1.0),
         ("30f", 'ttp:frameRate="abc"', 1.0),
     ],
 )
@@ -158,7 +159,15 @@ def test_end_equal_to_begin_is_kept() -> None:
         '<p begin="0s" end="later">unparsable end</p>',
         '<p begin="0s" dur="later">unparsable dur</p>',
         '<p begin="0s">no end and no dur</p>',
-        '<p begin="1:2:3" end="5s">bad clock</p>',
+        '<p begin="1:2:3" end="10h">bad clock</p>',
+        '<p begin="00:00:01.5x" end="10h">trailing junk after a clock time</p>',
+        '<p begin="1.5sx" end="10h">trailing junk after an offset</p>',
+        f'<p begin="{"9" * 5000}:00:00" end="10h">hours with thousands of digits</p>',
+        f'<p begin="00:00:01:{"9" * 5000}" end="10h">frames with thousands of digits</p>',
+        f'<p begin="{"9" * 400}s" end="10h">an offset past the float range</p>',
+        f'<p begin="0s" end="{"9" * 400}s">an end past the float range</p>',
+        f'<p begin="1e308h" end="{"9" * 5}h">scientific notation is not a time</p>',
+        f'<p begin="{"9" * 308}s" dur="{"9" * 308}s">begin plus dur past the float range</p>',
     ],
 )
 def test_unusable_timing_is_dropped_and_counted(paragraph: str) -> None:
@@ -231,6 +240,29 @@ TT = '<tt xmlns="http://www.w3.org/ns/ttml"><body/></tt>'
 def test_declarations_are_refused_before_parsing(data: bytes, no_parse: None) -> None:
     with pytest.raises(SubtitleError, match=DECLARATION):
         parse_ttml(data)
+
+
+@pytest.mark.parametrize("codec", ["utf-16-le", "utf-16-be"])
+def test_declarations_in_utf16_without_a_bom_are_refused(codec: str, no_parse: None) -> None:
+    with pytest.raises(SubtitleError, match=DECLARATION):
+        parse_ttml(f"<!DOCTYPE tt>{TT}".encode(codec))
+    with pytest.raises(SubtitleError, match=DECLARATION):
+        parse_ttml((SUBTITLES / "doctype_entity.xml").read_text("utf-8").encode(codec))
+
+
+def test_nul_in_the_decoded_text_is_refused(no_parse: None) -> None:
+    with pytest.raises(SubtitleError, match="not XML"):
+        parse_ttml(" <!DOCTYPE tt>".encode("utf-16-le") + TT.encode())
+
+
+def test_bomless_utf16_cues_parse() -> None:
+    xml = '<tt><body><p begin="0s" end="1s">Grüße</p></body></tt>'
+    assert parse_ttml(xml.encode("utf-16-le")).cues[0].text == "Grüße"
+
+
+def test_text_after_a_paragraph_is_not_part_of_it() -> None:
+    cue = one('<div><p begin="0s" end="1s">a</p>stray</div>')
+    assert cue.text == "a"
 
 
 def test_the_word_doctype_in_a_cue_is_not_a_declaration() -> None:

@@ -107,7 +107,7 @@ def _check_url(url: str) -> None:
             and parts.username is None
             and parts.password is None
         )
-        parts.port  # noqa: B018 -- raises ValueError for a malformed port
+        _ = parts.port  # raises ValueError for a malformed port
     except ValueError:
         usable = False
     if not usable:
@@ -318,6 +318,6 @@ class MediathekClient:
                         cause = f"HTTP {response.status_code}"
                         continue
                     return _Reply(response.status_code, _read(response, limit), attempt)
-            except httpx.TransportError as error:
+            except (httpx.TransportError, httpx.DecodingError) as error:
                 cause = f"{type(error).__name__}: {error}"
         raise RequestFailed(MAX_ATTEMPTS, cause)

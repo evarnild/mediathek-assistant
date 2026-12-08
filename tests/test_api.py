@@ -550,6 +550,7 @@ def test_corrupt_cached_file_is_refetched(mock_client: MockClientFactory) -> Non
         "example.org/a.xml",
         "https:///a.xml",
         "https://user:secret@example.org/a.xml",
+        "https://user@example.org/a.xml",
         "https://example.org:notaport/a.xml",
         "",
     ],
@@ -716,4 +717,71 @@ def test_failed_marker_write_is_not_fatal(
     monkeypatch.setattr("mediathek.api.os.replace", refuse)
     with pytest.raises(SubtitlesUnavailable):
         h.client.subtitles(SUBTITLE_URL)
+    assert h.subtitle_files() == []
+
+
+def test_stream_stops_once_the_cap_is_passed_at_a_chunk_boundary(
+    mock_client: MockClientFactory,
+) -> None:
+    stream = CountingStream(total=MAX_BYTES * 2, chunk=1024)  # MAX_BYTES is a multiple of 1024
+    h = mock_client(lambda request: httpx.Response(200, stream=stream))
+    with pytest.raises(SubtitleError, match="too large"):
+        h.client.subtitles(SUBTITLE_URL)
+    assert MAX_BYTES < stream.yielded <= MAX_BYTES + 1024
+
+
+def test_a_cache_hit_keeps_the_dropped_count(mock_client: MockClientFactory) -> None:
+    body = (SUBTITLES / "end_before_begin.xml").read_bytes()
+    h = mock_client(lambda request: httpx.Response(200, content=body))
+    first = h.client.subtitles(SUBTITLE_URL)
+    second = h.client.subtitles(SUBTITLE_URL)
+    assert (first.from_cache, first.dropped) == (False, 1)
+    assert (second.from_cache, second.dropped, len(second.cues)) == (True, 1, 1)
+
+
+def test_a_marker_that_cannot_be_removed_does_not_fail_a_refresh(
+    mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers = [httpx.Response(404), httpx.Response(200, content=TTML_BYTES)]
+    h = mock_client(lambda request: answers.pop(0))
+    with pytest.raises(SubtitlesUnavailable):
+        h.client.subtitles(SUBTITLE_URL)
+
+    def refuse(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError("[WinError 5] Access is denied")
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    result = h.client.subtitles(SUBTITLE_URL, refresh=True)
+    assert (h.calls, result.from_cache, len(result.cues)) == (2, False, 20)
+
+
+def test_attempts_count_after_a_retry_for_subtitles(mock_client: MockClientFactory) -> None:
+    answers = [httpx.Response(503), httpx.Response(403)]
+    h = mock_client(lambda request: answers.pop(0))
+    with pytest.raises(RequestFailed) as info:
+        h.client.subtitles(SUBTITLE_URL)
+    assert (h.calls, info.value.attempts, info.value.cause) == (2, 2, "HTTP 403")
+
+
+def test_attempts_count_after_a_retry_for_search(mock_client: MockClientFactory) -> None:
+    answers = [httpx.Response(503), httpx.Response(404)]
+    h = mock_client(lambda request: answers.pop(0))
+    with pytest.raises(RequestFailed) as info:
+        h.client.search(QUERY)
+    assert (h.calls, info.value.attempts, info.value.cause) == (2, 2, "HTTP 404")
+
+
+def test_a_body_that_cannot_be_decoded_is_a_failed_request(
+    mock_client: MockClientFactory,
+) -> None:
+    def broken(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, stream=httpx.ByteStream(b"not gzip at all"), headers={"Content-Encoding": "gzip"}
+        )
+
+    h = mock_client(broken)
+    with pytest.raises(RequestFailed) as info:
+        h.client.subtitles(SUBTITLE_URL)
+    assert info.value.attempts == 3
+    assert "DecodingError" in info.value.cause
     assert h.subtitle_files() == []

@@ -346,3 +346,17 @@ Divergences from the plan:
 - A cue with `begin` but neither `end` nor `dur` is dropped and counted (the spec lists no case for it).
 - The AC7 ESC case is tested through a fake client: ESC is not valid XML 1.0, so a TTML body cannot carry it. A C1 control (`&#x9b;`) is tested through real XML.
 - The recorder's `trim_ttml` is untested by design (tests never import the recorder); it was not run.
+
+### 2026-12-08: review round 1 rework
+
+All "Needs rework" findings are fixed; the L4 and L5 options are done too. L6, L7 and R-A32 were left alone, as told.
+
+- H1: fixed. `_decode` decodes BOM-less UTF-16 (`<` NUL or NUL `<` start) as UTF-16 before the DOCTYPE/ENTITY check, and any decoded text with a NUL is refused as "not XML". Killed by `test_declarations_in_utf16_without_a_bom_are_refused` (le and be, with `no_parse`), `test_nul_in_the_decoded_text_is_refused`; `test_bomless_utf16_cues_parse` keeps valid BOM-less UTF-16 working.
+- H2: fixed. `_time` returns None on any `ValueError` or non-finite result, and `_cue` does the same for `begin + dur`. Killed by the 5000-digit hours and frames cases, the 400-digit offset, end and `begin + dur` cases in `test_unusable_timing_is_dropped_and_counted`.
+- H3: fixed. `test_stream_stops_once_the_cap_is_passed_at_a_chunk_boundary` kills P21 (`total >= limit`); I ran that mutant by hand and it fails.
+- M1: fixed (`end="10h"`, kills S37). M2: `00:00:01.5x` (S39), `1.5sx` (S38) and `test_text_after_a_paragraph_is_not_part_of_it` (S26).
+- L1: S16 (`30f` with `frameRate="0"`) and S15b (`frameRate` without the `ttp:` prefix is ignored, `_rate` no longer falls back) in `test_time_forms`; P14 (`https://user@example.org/a.xml`) in the refused URLs; P23c `test_a_cache_hit_keeps_the_dropped_count`; P28 `test_a_marker_that_cannot_be_removed_does_not_fail_a_refresh`; C12 `test_subtitles_invalid_settings_exits_1`; R-reply-attempt `test_attempts_count_after_a_retry_for_subtitles` and R-fetch-attempt `test_attempts_count_after_a_retry_for_search` (503 then 403 or 404, `attempts == 2`).
+- L2: corrected. The earlier entry's "9 hand-written files" should read 10 hand-written files, plus the excerpt and `README.md`, making 12. The §2 mutant list is in `intents/2-mediathek-api-client/review.md`, not absent; I did not re-run it.
+- L3: fixed (`CLAUDE.md` now lists `subtitles`). L4: fixed (`_ = parts.port`, no noqa).
+- L5: fixed. `_request` retries `httpx.DecodingError` like a transport error, so it ends as `RequestFailed`; `test_a_body_that_cannot_be_decoded_is_a_failed_request`.
+- Test count: 267 before this round, 289 after.

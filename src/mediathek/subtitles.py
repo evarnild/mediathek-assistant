@@ -5,6 +5,7 @@ text is untrusted data (outline): this module only returns it, never interprets 
 """
 
 import codecs
+import math
 import re
 import xml.etree.ElementTree as ET
 from xml.etree.ElementTree import Element
@@ -75,6 +76,12 @@ def _decode(data: bytes) -> str:
             return data.decode("utf-8-sig")
         if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
             return data.decode("utf-16")
+        # UTF-16 without a BOM: its NUL bytes would hide `<!DOCTYPE` from the check below,
+        # so decode it as UTF-16 first.
+        if data.startswith(b"<\x00"):
+            return data.decode("utf-16-le")
+        if data.startswith(b"\x00<"):
+            return data.decode("utf-16-be")
         match = _XML_ENCODING.match(data)
         if match is not None:
             try:
@@ -95,7 +102,7 @@ def _in_ttml(tag: str) -> bool:
 
 
 def _rate(root: Element, name: str, default: float) -> float:
-    raw = root.get(f"{{{PARAMETER_NAMESPACE}}}{name}") or root.get(name)
+    raw = root.get(f"{{{PARAMETER_NAMESPACE}}}{name}")
     try:
         value = float(raw) if raw is not None else default
     except ValueError:
@@ -104,12 +111,21 @@ def _rate(root: Element, name: str, default: float) -> float:
 
 
 def _time(text: str, frame_rate: float, tick_rate: float) -> float | None:
-    """Seconds for a TTML time expression, or None when it is not one.
+    """Seconds for a TTML time expression, or None when it is not a usable one.
+
+    Hostile numbers (thousands of digits, values past the float range) are not usable.
 
     Interpretation (spec): times are kept as written. ARD's habit of starting at 10:00:00 is
     not corrected here; that needs a per-broadcaster rule nobody has verified.
     """
-    text = text.strip()
+    try:
+        seconds = _seconds(text.strip(), frame_rate, tick_rate)
+    except ValueError:  # int() refuses more than 4300 digits
+        return None
+    return seconds if seconds is not None and math.isfinite(seconds) else None
+
+
+def _seconds(text: str, frame_rate: float, tick_rate: float) -> float | None:
     clock = _CLOCK.match(text)
     if clock is not None:
         hours, minutes, seconds, fraction, frames = clock.groups()
@@ -164,6 +180,8 @@ def _cue(paragraph: Element, frame_rate: float, tick_rate: float) -> Cue | None:
     elif dur_text is not None:
         duration = _time(dur_text, frame_rate, tick_rate)
         end = None if duration is None else begin + duration
+        if end is not None and not math.isfinite(end):
+            end = None
     else:
         end = None
     if end is None or end < begin:  # end == begin is a legitimate instant cue
@@ -182,6 +200,8 @@ def parse_ttml(data: bytes) -> ParseResult:
     if len(data) > MAX_BYTES:
         raise SubtitleError("too large")
     text = _decode(data)
+    if "\x00" in text:  # illegal in XML 1.0, and a way to hide markup from the check
+        raise SubtitleError("not XML")
     # Interpretation (spec): refuse any DOCTYPE or ENTITY instead of adding defusedxml.
     # Subtitle files never need one, and this rules out entity expansion and external
     # entities. The check runs on the decoded text, in any case, and before the parser sees
