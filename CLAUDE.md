@@ -12,7 +12,7 @@ for heraklios) and the Python product under `src/mediathek/`. The confirmed
 stack is Python 3.12 with uv, LangGraph, langchain-anthropic, Pydantic,
 httpx, pytest, langgraph-checkpoint-sqlite and Langfuse. `pyproject.toml`
 installs only what the code already imports (today pydantic,
-pydantic-settings, langfuse, langchain-core; dev: ruff, mypy, pytest). The
+pydantic-settings, langfuse, langchain-core, httpx, langchain-anthropic; dev: ruff, mypy, pytest). The
 rest arrives with the intent that first imports it.
 
 **Every session starts by reading `outline.md` and `PROGRESS.md`.**
@@ -22,7 +22,7 @@ rest arrives with the intent that first imports it.
 ```
 npm run setup:worktree  # uv sync --locked: the Python environment (spawn runs it in a new worktree)
 npm run verify        # THE check before a change is done: kit tests, ruff check, ruff format --check, mypy, pytest
-uv run mediathek ask "<question>"   # the CLI (ask is a stub for now); uv run mediathek config shows the settings
+uv run mediathek ask "<question>"   # the CLI: ask answers with the single-agent baseline (needs ANTHROPIC_API_KEY); uv run mediathek config shows the settings
 npm run check:intent  # does this branch's change match its intent? (intents/README.md)
 npm run size:baseline  # measure the size budget; --write rewrites scripts/size-baseline.json (a shrinking change runs it)
 npm run sdlc:scan     # the evidence behind docs/sdlc-grid.md

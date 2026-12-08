@@ -144,8 +144,9 @@ def _subtitles(args: argparse.Namespace) -> int:
     return 0
 
 
-def _quote_line(quote: Quote) -> str:
-    return f'[{format_timestamp(quote.start_s)}] "{_clean(quote.text)}"'
+def _quote_line(quote: Quote, *, with_title: bool = False) -> str:
+    title = f"{_clean(quote.title)} " if with_title else ""
+    return f'[{format_timestamp(quote.start_s)}] {title}"{_clean(quote.text)}"'
 
 
 def _item_lines(item: Item, quotes: list[Quote]) -> list[str]:
@@ -178,7 +179,9 @@ def _answer_lines(run: baseline.BaselineRun) -> list[str]:
     loose = [q for q in answer.quotes if q.hit_id not in listed]
     if loose:
         lines.append("Other quotes:")
-        lines.extend(f"- {_quote_line(q)}" for q in loose)
+        for quote in loose:
+            lines.append(f"- {_quote_line(quote, with_title=True)}")
+            lines.append(f"  {_clean(quote.url)}")
     if answer.open_questions:
         lines.append("Open questions:")
         lines.extend(f"- {_clean(q)}" for q in answer.open_questions)
@@ -230,6 +233,11 @@ def _ask(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Redirected output is cp1252 on Windows; titles, subtitles and model prose are not.
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="mediathek")
     commands = parser.add_subparsers(dest="command", required=True)
     ask = commands.add_parser(
