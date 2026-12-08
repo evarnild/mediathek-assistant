@@ -3,6 +3,294 @@
 
 verdict: rework
 tier: reviewed
+reviewed-commit: 879ca298c31a02a70ecc0aed1e934277c668c4d5
+round: 2
+sampled: no
+run: auto
+live-check: owed
+
+**Why this tier.** The path table sets Reviewed: the diff touches
+`src/mediathek/api.py`, which sends text to an external system without a
+human in between. `metadata.yml` leaves `review_tier:` empty. Round 1's
+`# noqa: B018` is gone (`api.py:110` now reads `_ = parts.port`). This
+round's HIGH finding would also make it Reviewed on its own.
+
+**Why this verdict.**
+- The rework closes H1, H3, M1, M2, L1, L2, L3 and L4, and every round-1
+  mutant it claimed to kill is now killed.
+- H2 is only partly fixed. An hours or frames field with roughly 310 to 4300
+  digits still crashes `parse_ttml` with `OverflowError`. That is HIGH and
+  needs rework, and the fix is mechanical.
+- L5 was fixed by adding a retry that the spec does not have. It also
+  changes §2's `search` path, so it **needs the owner's decision**. The auto
+  run stops here.
+
+**Sampling.** `npm run sdlc:scan -- --sample-due auto --exclude 3`
+printed `nth attested auto change = 1, every 3, sampled: no`.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | findings (1): M1-r2. The L5 retry of `httpx.DecodingError` goes beyond the spec: §3 B6 adopts §2 B11. The rest of 50e41f4 is the rework round 1 asked for. |
+| 2 | Type check | pass. The FAIL's only error is the owed live check, which is the owner's to clear. |
+| 3 | Behaviour against the spec | findings (1): H1-r2, the partly fixed H2. H1 is fixed: re-probed, and the parser is never called. |
+| 4 | Tests prove the behaviour | findings (1): H1-r2, since no test covers 310 to 4300 digits. All 13 claimed round-1 kills are confirmed. Of 12 mutants on the new lines, 11 are killed and PORT survives, masked (L1-r2). |
+| 5 | Conventions | pass. The new tests use `MockTransport` and `mock_client`, with no live calls. |
+| 6 | Numbers in prose | pass. 289 tests is right, and so are L2's corrected counts: 10 hand-written fixtures, 12 files. |
+| 7 | Documentation | pass. `CLAUDE.md:162` lists `subtitles` (L3). |
+| 8 | Guardrails and hygiene | pass. The `noqa` was removed, and no new disable comment, dependency or secret was added. |
+| 9 | Repository-specific footguns | pass. The list is empty. Candidates to add: (1) "a check on decoded text is bypassed when the parser re-detects the encoding"; (2) "guarding a numeric conversion against `ValueError` only, when `int → float` raises `OverflowError`". |
+| 10 | Architecture | pass. `subtitles.py` still imports only the stdlib, pydantic and `mediathek.search`. `_seconds` is a pure core helper. |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 3, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/3-subtitles/review.md → ## Live check, then set live_checked: <date> in intents/3-subtitles/metadata.yml.
+  note:  25 file(s), 1548 line(s) changed outside intents/.
+exit: 1
+```
+
+This FAIL's only error is the owed live check. That is expected and the
+owner's to clear, so it is not a rework finding.
+
+## Findings
+
+### This round
+
+- **HIGH (H1-r2)** `src/mediathek/subtitles.py:121-124`, `:132-139`. **H2
+  is only partly fixed: a long hours or frames field still crashes.**
+  - **Why:** `_time` catches only `ValueError`. Python's `int()` raises
+    `ValueError` above 4300 digits. Below that limit, `int(hours) * 3600`
+    yields a huge int. `total + float(...)`, `int(frames) / frame_rate` or
+    `float(total)` then raises
+    `OverflowError: int too large to convert to float`.
+  - **Reproduced:**
+    - `begin="<400 digits>:00:00"` raises `OverflowError`.
+    - So do 4000-digit hours, `00:00:00:<400 digits>` frames and
+      `end="<400 digits>:00:00"`.
+    - Through `MediathekClient.subtitles` it escapes as a
+      non-`MediathekError`, so the CLI shows a traceback.
+  - **Which rules it breaks:** the intent's "never a crash" and spec B3's
+    "an unparsable time … is dropped and counted".
+  - **Needs rework:**
+    - In `_time`, catch `(ValueError, OverflowError)`.
+    - Add `f'<p begin="{"9" * 400}:00:00" end="10h">…</p>'` and
+      `f'<p begin="00:00:01:{"9" * 400}" end="10h">…</p>'` to
+      `test_unusable_timing_is_dropped_and_counted`.
+    - These cases must kill the mutant
+      `except (ValueError, OverflowError)` → `except ValueError`.
+
+- **MEDIUM (M1-r2)** `src/mediathek/api.py:321`. **L5 was fixed with a new
+  kind of retry, which neither the spec nor the plan has.**
+  - **What it does:** `except (httpx.TransportError, httpx.DecodingError)`
+    sends a body that fails `Content-Encoding` decoding through the retry
+    loop. That costs 3 requests, with 2 s and 4 s of backoff, then raises
+    `RequestFailed(3, "DecodingError: …")`.
+  - **What the spec says:** §3 B6 adopts §2 B11, which retries "timeouts,
+    connection errors, 429 and 5xx" and nothing else.
+  - **Why it reaches §2:** `_request` is shared, so §2's `search` path
+    changes too. `search` sends the default `Accept-Encoding`, so gzip is
+    normal there. A corrupt answer from MediathekViewWeb now costs 3
+    requests instead of a traceback.
+  - **What round 1 asked for:** only that the error be mapped to
+    `RequestFailed` or `SubtitleError`.
+  - **On the merits:** the retry is defensible, since a corrupted stream can
+    be transient, and it stays bounded by `MAX_ATTEMPTS` and the limiter.
+    But it adds requests to external services beyond the spec's retry rule.
+  - **Needs decision:**
+    - **(a)** Keep the retry and amend the spec: a line in B6, or a note
+      against §2 B11.
+    - **(b)** Map `DecodingError` to `RequestFailed(attempt, cause)` with no
+      retry. This is the smaller change and stays within today's spec. Its
+      test asserts `attempts == 1` and one request, for both `subtitles` and
+      `search`.
+
+- **LOW (L1-r2)** `src/mediathek/api.py:110`. **The port check is still
+  unproven: the mutant PORT survives.**
+  - **The mutant:** `_ = parts.port` → `_ = parts.hostname`.
+  - **Why it survives:** `except httpx.InvalidURL` at `:217` refuses the
+    same URL with `SubtitleError` and makes no request. The mutant does take
+    one limiter slot.
+  - Worth a look: keep one defence with its own test, or accept the pair as
+    defence in depth.
+
+- **LOW (L2-r2)** `src/mediathek/subtitles.py:81-84`, `:203`. **BOM-less
+  UTF-16 with leading whitespace is refused as "not XML".**
+  - **Why:** the sniff looks only at the first two bytes.
+  - **Why it doesn't matter yet:** the file is refused and never parsed.
+    The spec names no BOM-less UTF-16.
+  - Worth a look only if a real file shows it.
+
+### Round 1 findings: resolution
+
+| Finding | Resolution | Verified by |
+| --- | --- | --- |
+| H1, BOM-less UTF-16 DOCTYPE bypass | fixed | Probe: utf-16-le and -be, with and without a declaration or leading whitespace, and utf-32. All refused, with 0 calls to the `ET.fromstring` spy. Separately, `ET.fromstring` on a `str` ignores the declared encoding. |
+| H2, hostile timing crashes | partly fixed, see H1-r2 | 4301-digit hours, a 400-digit offset, `begin + dur` overflow and 400-digit ticks are dropped. 400–4300-digit hours or frames still crash with `OverflowError`. |
+| H3, stream cap boundary | fixed | P21 killed |
+| M1, vacuous bad-clock case | fixed | S37 killed |
+| M2, parser strictness | fixed | S39, S38 and S26 killed |
+| L1, survivors | fixed | S16, P14, P23c, P28, C12, R-reply-attempt and R-fetch-attempt killed. S15b's line was deleted; re-adding `or root.get(name)` is killed. |
+| L2, stale numbers | fixed, in a new Progress entry | counts re-checked |
+| L3, CLAUDE.md module list | fixed | `CLAUDE.md:162` |
+| L4, noqa | fixed; the masking remains (L1-r2) | PORT survives |
+| L5, gzip `DecodingError` traceback | fixed with a retry, which needs a decision (M1-r2) | DEC-off killed |
+| L6, begin with no end or dur | left open, as told | — |
+| L7, root local name only | left open, as told | — |
+| R-A32 | left open (§2 L8, the owner's decision) | still survives |
+
+### Mutants
+
+**Method.** A harness applied each mutant by byte replacement, with CRLF
+preserved, and asserted that the pattern was unique and the file changed.
+Then it ran the full `uv run pytest -q -x -p no:cacheprovider` and restored
+the file from a byte copy. `git status --short` was empty at the end.
+
+**Round-1 mutants re-run** (the rework claimed to kill these):
+
+| Mutant | Target | Change | Result |
+| --- | --- | --- | --- |
+| P21 | api.py:74 | `total > limit` → `>=` | KILLED by test_stream_stops_once_the_cap_is_passed_at_a_chunk_boundary |
+| S37 | subtitles.py:68 | `(\d+):(\d{2}):(\d{2})` → `(\d+):(\d+):(\d+)` | KILLED by test_unusable_timing_is_dropped_and_counted (bad clock) |
+| S39 | subtitles.py:68 | `$` removed from `_CLOCK` | KILLED by test_unusable_timing… (`00:00:01.5x`) |
+| S38 | subtitles.py:69 | `$` removed from `_OFFSET` | KILLED by test_unusable_timing… (`1.5sx`) |
+| S26 | subtitles.py:160 | `item is not paragraph and` removed | KILLED by test_text_after_a_paragraph_is_not_part_of_it |
+| S16 | subtitles.py:110 | `value if value > 0 else default` → `value` | KILLED by test_time_forms[30f-ttp:frameRate="0"-1.0] |
+| S15b (inverse) | subtitles.py:105 | `or root.get(name)` re-added | KILLED by test_time_forms[30f-frameRate="25"-1.0] |
+| P14 | api.py:107 | `and parts.username is None` removed | KILLED by test_subtitles_refuse_other_urls_without_a_request[https://user@example.org/a.xml] |
+| P23c | api.py:123 | `dropped=result.dropped` → `dropped=0` | KILLED by test_a_cache_hit_keeps_the_dropped_count |
+| P28 | api.py:226 | `with contextlib.suppress(OSError):` → `if True:` | KILLED by test_a_marker_that_cannot_be_removed_does_not_fail_a_refresh |
+| C12 | cli.py:123 | `except ValidationError` → `except KeyError` (in `_subtitles`) | KILLED by test_subtitles_invalid_settings_exits_1 |
+| R-reply-attempt | api.py:320 | `_Reply(..., attempt)` → `_Reply(..., 1)` | KILLED by test_attempts_count_after_a_retry_for_subtitles |
+| R-fetch-attempt | api.py:297 | `RequestFailed(reply.attempt, …)` → `RequestFailed(1, …)` (`_fetch`) | KILLED by test_attempts_count_after_a_retry_for_search |
+| R-sub-attempt | api.py:223 | the same, in `subtitles` | KILLED by test_attempts_count_after_a_retry_for_subtitles |
+
+**New behavioural lines in 50e41f4:**
+
+| Mutant | Target | Change | Result |
+| --- | --- | --- | --- |
+| U-le-off | subtitles.py:81 | `if data.startswith(b"<\x00"):` → `if False:` | KILLED by test_declarations_in_utf16_without_a_bom_are_refused[utf-16-le] |
+| U-be-off | subtitles.py:83 | `if data.startswith(b"\x00<"):` → `if False:` | KILLED by …[utf-16-be] |
+| U-le-codec | subtitles.py:82 | `utf-16-le` → `utf-16-be` | KILLED by …[utf-16-le] |
+| U-be-codec | subtitles.py:84 | `utf-16-be` → `utf-16-le` | KILLED by …[utf-16-be] |
+| N-nul-off | subtitles.py:203 | `if "\x00" in text:` → `if False:` | KILLED by test_nul_in_the_decoded_text_is_refused |
+| N-nul-msg | subtitles.py:204 | `"not XML"` → `"nul"` | KILLED by test_nul_in_the_decoded_text_is_refused |
+| T-except | subtitles.py:123 | `except ValueError` → `except KeyError` | KILLED by test_unusable_timing…[5000-digit hours] |
+| T-isfinite | subtitles.py:125 | the `math.isfinite` guard removed | KILLED by test_unusable_timing…[400-digit offset] |
+| T-strip | subtitles.py:122 | `text.strip()` → `text` | KILLED by test_time_forms[  2s ] |
+| K-cue-finite | subtitles.py:183 | `if end is not None and not math.isfinite(end):` → `if False:` | KILLED by test_unusable_timing…[begin + dur] |
+| DEC-off | api.py:321 | `(httpx.TransportError, httpx.DecodingError)` → `httpx.TransportError` | KILLED by test_a_body_that_cannot_be_decoded_is_a_failed_request |
+| PORT | api.py:110 | `_ = parts.port` → `_ = parts.hostname` | SURVIVED (masked: L1-r2) |
+
+**Survivors:**
+- PORT, `api.py:110`: masked, Worth a look (L1-r2).
+- R-A32, `api.py:296` (`or reply.status < 200` removed): left open by the
+  owner's §2 decision.
+
+**Expected killed after the next rework:**
+- **H2-overflow** (`subtitles.py:123`,
+  `except (ValueError, OverflowError)` → `except ValueError`). Probe:
+  `begin="<400 digits>:00:00"` is dropped and counted.
+- **If the owner picks (b) for M1-r2:** a mutant that puts `DecodingError`
+  back into the retry tuple fails an `attempts == 1` test.
+
+**Do the tests prove the behaviour?** Yes, for everything the rework
+touched, with one gap: no test reaches the `OverflowError` range of
+H1-r2.
+
+## Not checked
+
+- **Real servers.** Neither ZDF nor any other subtitle server was
+  contacted, so real redirects, cookies, `Content-Encoding` despite
+  `identity`, decoding failures and chunk sizes are unchecked. Everything is
+  on `MockTransport` (live-check rule 3).
+- **The search path's `DecodingError` retry.** Only the subtitles path has a
+  test; the search path is inferred from the shared `_request`.
+- **Other broadcasters' TTML.** ARD, BR, SWR, a `10:00:00` offset, and
+  timing on `<div>` or `<span>` are untested. Only the ZDF sample is real.
+- **Declared multi-byte encodings** were not fuzzed beyond the probes.
+- **§2's `_request` mutants (R-A8 and the rest)** were not re-run this
+  round. Only the except tuple changed, and DEC-off covers it.
+- **`tools/record_fixtures.py`** was not re-run.
+- **The expat version in the owner's runtime** matters less now that the
+  refusal comes first, but it is still unverified.
+- **No end-to-end suite exists,** so none was run.
+
+## Live check
+
+- **Why it is owed:**
+  - Rule 1: the diff touches `src/mediathek/api.py` and
+    `src/mediathek/cli.py`.
+  - Rule 3: the third-party subtitle host and the MediathekViewWeb API.
+- **When:** after the H1-r2 rework and the M1-r2 decision, on the final
+  reworked commit.
+- **Steps**, in the worktree
+  `C:/Users/eric/src/mediathek-assistant-wt/3-subtitles`:
+  1. Run `uv run mediathek subtitles https://utstreaming.zdf.de/mtt/tivi/26/11/261130_folge17_versumpft_zog/3/F1055451_hoh_deu_Zogg_Versumpft.xml`.
+     - You should see 228 lines, the first
+       `[00:00:00] * Abenteuerliche Musik *`, ending `228 cues (fetched)`.
+  2. Run the same command again.
+     - You should see `228 cues (cached)` at once.
+  3. Look in `data/cache/subtitles/`.
+     - You should see one `<sha256>.xml`, and no `.tmp` or `.missing`.
+  4. Run `uv run mediathek search "Hitzewelle" --channel zdf`, take a
+     `url_subtitle` from a hit, and run
+     `uv run mediathek subtitles <that url>`.
+     - You should see readable timestamped lines. For an expired programme
+       you should see `no subtitles: <url>` and exit code 1.
+  5. Run `uv run mediathek subtitles http://example.org/a.xml`.
+     - You should see `subtitles failed: not a plain https URL: …`, with
+       exit code 1 and no request made.
+
+  There should be no traceback at any step.
+
+## Verified myself vs. taken on trust
+
+**Coordinator, re-run** (in the worktree at 879ca29):
+- `npm run verify` exited 0: kit tests 375/375, ruff check passed, 63 files
+  already formatted, mypy found no issues in 19 source files, and pytest
+  passed 289. This matches the reviewer and the implementer.
+- `npm run check:intent` FAILs only on the owed live check, with 25 files
+  and 1548 lines changed. This matches.
+- **The claimed round-1 kills** were re-applied by byte replacement. Each
+  ran the full suite and was restored by copy. All are KILLED, by the same
+  tests the review names: P21, S37, S39, S38, S26, S16, P14, P23c, P28, C12,
+  R-reply-attempt, R-fetch-attempt, S15b (inverse) and DEC-off.
+- **The survivors:** PORT and R-A32 SURVIVED. This matches.
+- **The H2 probe:**
+  - 400-digit hours and 400-digit frames: `OverflowError`. This matches
+    H1-r2.
+  - 4301-digit hours: dropped, 1. This matches.
+  - 400-digit offset: dropped, 1. This matches.
+- `git status --short` was clean afterwards.
+
+**Reviewer, ran itself:**
+- verify and check:intent, as above;
+- the H1 probe, with an `ET.fromstring` spy: 0 calls;
+- the H2 probe, including through `MediathekClient.subtitles` on
+  `MockTransport`, with no cache file written;
+- 27 mutant runs, with `git status --short` empty afterwards;
+- `sdlc:scan --sample-due auto --exclude 3`, which printed `sampled: no`.
+
+**Taken on trust:**
+- the coordinator's account of how the sample was recorded;
+- that §2's `_request` mutants killed in round 1 still die, since only the
+  except tuple changed.
+
+**Nit:** `subtitles.py`'s `removeprefix("\ufeff")` is still dead code
+(round 1's S11).
+
+# Round 1 (history)
+
+# §3 review — Subtitles as timestamped text: safe TTML parsing and a cached fetch
+
+verdict: rework
+tier: reviewed
 reviewed-commit: 89d24a72b25cea2b26b311cd025eb3d9a39220f6
 round: 1
 sampled: no
