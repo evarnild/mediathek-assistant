@@ -15,7 +15,7 @@ merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-08 by-agent    # owner: "a /auto 3"
 auto_round: 3
-auto_stopped:
+auto_stopped: escalate, owner reads the diff
 follows_up:              # fix only: id of the intent whose change caused this defect, if known
 links:
   - intents/2-mediathek-api-client    Hit.url_subtitle and the client whose rules the fetch reuses
