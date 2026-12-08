@@ -7,17 +7,20 @@ videos are never downloaded.
 """
 
 import contextlib
+import hashlib
 import json
 import os
 import threading
 import time
 import urllib.request
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from http.cookiejar import Cookie, CookieJar, CookiePolicy
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -30,6 +33,13 @@ from mediathek.search import (
     build_request,
     cache_key,
     parse_response,
+)
+from mediathek.subtitles import (
+    MAX_BYTES,
+    SubtitleError,
+    Subtitles,
+    SubtitlesUnavailable,
+    parse_ttml,
 )
 
 ENDPOINT = "https://mediathekviewweb.de/api/query"
@@ -44,6 +54,27 @@ class RequestFailed(MediathekError):
         self.cause = cause
         noun = "attempt" if attempts == 1 else "attempts"
         super().__init__(f"request failed after {attempts} {noun}: {cause}")
+
+
+@dataclass(frozen=True)
+class _Reply:
+    """A final answer: its status, its (possibly cut) body and the attempt that got it."""
+
+    status: int
+    body: bytes
+    attempt: int
+
+
+def _read(response: httpx.Response, limit: int | None) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    for chunk in response.iter_bytes():
+        chunks.append(chunk)
+        total += len(chunk)
+        if limit is not None and total > limit:
+            break
+    body = b"".join(chunks)
+    return body if limit is None else body[: limit + 1]
 
 
 class _NoCookies(CookiePolicy):
@@ -64,6 +95,32 @@ class _NoCookies(CookiePolicy):
 
     def path_return_ok(self, path: str, request: urllib.request.Request) -> bool:
         return False
+
+
+def _check_url(url: str) -> None:
+    """Only a plain `https` URL with a host and no credentials is fetched."""
+    try:
+        parts = urlsplit(url)
+        usable = (
+            parts.scheme.lower() == "https"
+            and bool(parts.hostname)
+            and parts.username is None
+            and parts.password is None
+        )
+        _ = parts.port  # raises ValueError for a malformed port
+    except ValueError:
+        usable = False
+    if not usable:
+        raise SubtitleError(f"not a plain https URL: {url}")
+
+
+def _read_subtitles(path: Path, url: str) -> Subtitles | None:
+    """The cached subtitles, or None: an unreadable or no longer parsable entry is a miss."""
+    try:
+        result = parse_ttml(path.read_bytes())
+    except (OSError, SubtitleError):
+        return None
+    return Subtitles(url=url, cues=result.cues, dropped=result.dropped, from_cache=True)
 
 
 def _retryable(status: int) -> bool:
@@ -87,6 +144,7 @@ class MediathekClient:
     ) -> None:
         self._interval = settings.api_min_interval_s
         self._cache_dir = settings.cache_dir / "mediathekviewweb"
+        self._subtitles_dir = settings.cache_dir / "subtitles"
         self._clock = clock
         self._sleep = sleep
         self._lock = threading.Lock()
@@ -132,6 +190,47 @@ class MediathekClient:
         """
         return self._fetch(build_request(query))
 
+    def subtitles(self, url: str, *, refresh: bool = False) -> Subtitles:
+        """The subtitles at an `https` URL as timestamped cues, from the cache unless `refresh`.
+
+        Interpretation (spec): "at most one request per second" is read per client, whichever
+        host, so this goes through the same limiter as `search` (stricter than per host).
+        Redirects are not followed, and the body is read only up to the size cap. HTTP 404
+        and 410 leave a `.missing` marker and raise `SubtitlesUnavailable`; any other failure
+        is not cached.
+        """
+        _check_url(url)
+        xml_path = self.subtitle_cache_file(url)
+        missing_path = xml_path.with_suffix(".missing")
+        if not refresh:
+            if missing_path.exists():
+                raise SubtitlesUnavailable(url)
+            cached = _read_subtitles(xml_path, url)
+            if cached is not None:
+                return cached
+        try:
+            # Identity encoding: a compressed body could expand far past the cap in one chunk.
+            reply = self._request(
+                "GET", url, limit=MAX_BYTES, headers={"Accept-Encoding": "identity"}
+            )
+        except httpx.InvalidURL as error:
+            raise SubtitleError(f"not a usable URL: {url}") from error
+        if reply.status in (404, 410):
+            self._write_atomic(missing_path, datetime.now(UTC).isoformat())
+            raise SubtitlesUnavailable(url)
+        if not 200 <= reply.status < 300:
+            raise RequestFailed(reply.attempt, f"HTTP {reply.status}")
+        result = parse_ttml(reply.body)  # refuses an oversized or hostile body: nothing cached
+        self._write_atomic(xml_path, reply.body)  # only a body that parsed is cached
+        with contextlib.suppress(OSError):
+            missing_path.unlink(missing_ok=True)
+        return Subtitles(url=url, cues=result.cues, dropped=result.dropped, from_cache=False)
+
+    def subtitle_cache_file(self, url: str) -> Path:
+        """Where the subtitles of `url` are cached (its `.missing` marker sits beside it)."""
+        name = hashlib.sha256(url.encode("utf-8")).hexdigest()
+        return self._subtitles_dir / f"{name}.xml"
+
     # -- the cache --------------------------------------------------------------------
 
     def _read_cache(
@@ -157,11 +256,24 @@ class MediathekClient:
             "fetched_at": datetime.now(UTC).isoformat(),
             "response": raw,
         }
-        target = self._cache_dir / f"{key}.json"
+        self._write_atomic(
+            self._cache_dir / f"{key}.json", json.dumps(entry, ensure_ascii=False, indent=2)
+        )
+
+    @staticmethod
+    def _write_atomic(target: Path, data: str | bytes) -> None:
+        """Write `data` to `target`: a temporary file in the same folder, then a rename.
+
+        Best effort (spec B9): on failure the temporary file is removed and nothing is
+        written; the caller still has its answer.
+        """
         temporary = Path(f"{target}.{os.getpid()}.{threading.get_ident()}.tmp")
         try:
-            self._cache_dir.mkdir(parents=True, exist_ok=True)
-            temporary.write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(data, str):
+                temporary.write_text(data, encoding="utf-8")
+            else:
+                temporary.write_bytes(data)
             os.replace(temporary, target)
         except OSError:
             with contextlib.suppress(OSError):
@@ -183,8 +295,21 @@ class MediathekClient:
             self._last_start = self._clock()
 
     def _fetch(self, body: dict[str, Any]) -> Any:
-        """POST the body, with up to MAX_ATTEMPTS attempts; return the decoded JSON."""
-        payload = json.dumps(body)
+        """POST the body; return the decoded JSON."""
+        reply = self._request("POST", ENDPOINT, content=json.dumps(body))
+        if reply.status >= 400 or reply.status < 200:
+            raise RequestFailed(reply.attempt, f"HTTP {reply.status}")
+        try:
+            return json.loads(reply.body)
+        except ValueError as error:
+            raise MalformedResponse("response body is not JSON") from error
+
+    def _request(self, method: str, url: str, *, limit: int | None = None, **kwargs: Any) -> _Reply:
+        """Send one request with up to MAX_ATTEMPTS attempts (timeouts, connection errors, a
+        body that cannot be decoded, 429 and 5xx are retried with backoff; spec B6) and return
+        the first other answer, whatever its status. The body is read as a stream, at most
+        `limit + 1` bytes of it when `limit` is set, so a response larger than the limit is
+        detectable and never fully downloaded."""
         cause = ""
         for attempt in range(1, MAX_ATTEMPTS + 1):
             if attempt > 1:
@@ -193,17 +318,11 @@ class MediathekClient:
                 self._sleep(2 ** (attempt - 1))
             self._wait_turn()
             try:
-                response = self._http.post(ENDPOINT, content=payload)
-            except httpx.TransportError as error:
+                with self._http.stream(method, url, **kwargs) as response:
+                    if _retryable(response.status_code):
+                        cause = f"HTTP {response.status_code}"
+                        continue
+                    return _Reply(response.status_code, _read(response, limit), attempt)
+            except (httpx.TransportError, httpx.DecodingError) as error:
                 cause = f"{type(error).__name__}: {error}"
-                continue
-            if _retryable(response.status_code):
-                cause = f"HTTP {response.status_code}"
-                continue
-            if response.status_code >= 400 or response.status_code < 200:
-                raise RequestFailed(attempt, f"HTTP {response.status_code}")
-            try:
-                return response.json()
-            except ValueError as error:
-                raise MalformedResponse("response body is not JSON") from error
         raise RequestFailed(MAX_ATTEMPTS, cause)

@@ -332,3 +332,38 @@ Every behavioural line, with the test that fails if it is mutated:
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-08: subtasks 0-6
+
+Commits: 084c5d3 (parser), fa0b9f6 (`_request` refactor), 2d39962 (fetch and cache), b1182ce (CLI), 8a524a6 (fixture caps, recorder), e4d844f (docs), plus the bookkeeping commit that sets `in-review`.
+
+Shipped: `subtitles.py` (models, `parse_ttml` returning `ParseResult`), `MediathekClient.subtitles`, `mediathek subtitles`, the recorder's `--subtitles`, 12 files in `tests/fixtures/subtitles/` (the coordinator's 20-cue ZDF excerpt plus 9 hand-written files and the README), docs. Tests: 168 before, 267 after (+99, in test_subtitles, test_api, test_cli and test_fixtures). Subtask 0: `api.py`, `search.py` and `tests/harness.py` exist on the branch base.
+
+Divergences from the plan:
+- `_request` always streams and returns a small `_Reply(status, body, attempt)` instead of an `httpx.Response`, and returns any non-retryable status to its caller. `_fetch` keeps its own `>= 400 or < 200` check, so `search` behaves as before. §2's tests passed unchanged. The plan's §2 mutant re-run (A2, A4, ...) was not done: the mutant list is not in this branch.
+- `subtitles()` sends `Accept-Encoding: identity` so a compressed body cannot expand past the cap in one chunk, and `_check_url` also refuses a missing host, credentials in the URL and a malformed port (plan: scheme only).
+- `_store` keeps `write_text` for JSON (§2's partial-write test patches it); `_write_atomic` takes `str | bytes`.
+- A cue with `begin` but neither `end` nor `dur` is dropped and counted (the spec lists no case for it).
+- The AC7 ESC case is tested through a fake client: ESC is not valid XML 1.0, so a TTML body cannot carry it. A C1 control (`&#x9b;`) is tested through real XML.
+- The recorder's `trim_ttml` is untested by design (tests never import the recorder); it was not run.
+
+### 2026-12-08: review round 1 rework
+
+All "Needs rework" findings are fixed; the L4 and L5 options are done too. L6, L7 and R-A32 were left alone, as told.
+
+- H1: fixed. `_decode` decodes BOM-less UTF-16 (`<` NUL or NUL `<` start) as UTF-16 before the DOCTYPE/ENTITY check, and any decoded text with a NUL is refused as "not XML". Killed by `test_declarations_in_utf16_without_a_bom_are_refused` (le and be, with `no_parse`), `test_nul_in_the_decoded_text_is_refused`; `test_bomless_utf16_cues_parse` keeps valid BOM-less UTF-16 working.
+- H2: fixed. `_time` returns None on any `ValueError` or non-finite result, and `_cue` does the same for `begin + dur`. Killed by the 5000-digit hours and frames cases, the 400-digit offset, end and `begin + dur` cases in `test_unusable_timing_is_dropped_and_counted`.
+- H3: fixed. `test_stream_stops_once_the_cap_is_passed_at_a_chunk_boundary` kills P21 (`total >= limit`); I ran that mutant by hand and it fails.
+- M1: fixed (`end="10h"`, kills S37). M2: `00:00:01.5x` (S39), `1.5sx` (S38) and `test_text_after_a_paragraph_is_not_part_of_it` (S26).
+- L1: S16 (`30f` with `frameRate="0"`) and S15b (`frameRate` without the `ttp:` prefix is ignored, `_rate` no longer falls back) in `test_time_forms`; P14 (`https://user@example.org/a.xml`) in the refused URLs; P23c `test_a_cache_hit_keeps_the_dropped_count`; P28 `test_a_marker_that_cannot_be_removed_does_not_fail_a_refresh`; C12 `test_subtitles_invalid_settings_exits_1`; R-reply-attempt `test_attempts_count_after_a_retry_for_subtitles` and R-fetch-attempt `test_attempts_count_after_a_retry_for_search` (503 then 403 or 404, `attempts == 2`).
+- L2: corrected. The earlier entry's "9 hand-written files" should read 10 hand-written files, plus the excerpt and `README.md`, making 12. The §2 mutant list is in `intents/2-mediathek-api-client/review.md`, not absent; I did not re-run it.
+- L3: fixed (`CLAUDE.md` now lists `subtitles`). L4: fixed (`_ = parts.port`, no noqa).
+- L5: fixed. `_request` retries `httpx.DecodingError` like a transport error, so it ends as `RequestFailed`; `test_a_body_that_cannot_be_decoded_is_a_failed_request`.
+- Test count: 267 before this round, 289 after.
+
+### 2026-12-08: review round 2 rework
+
+- H1-r2: fixed. `_time` now catches `(ValueError, OverflowError)`, so 400-digit hours or frames (past the float range, under int()'s 4300-digit limit) are dropped and counted. `begin + dur` was already safe: float addition gives inf, which the finite check turns into a drop. Four new cases in `test_unusable_timing_is_dropped_and_counted` (400-digit hours begin, 400-digit frames, 400-digit hours end, 400-digit hours dur); they failed before the fix, and the mutant `except ValueError` fails all four.
+- M1-r2: kept the retry, per the owner (spec B6 amended in 0db5e53). Added `test_a_search_body_that_cannot_be_decoded_is_retried_then_fails` (3 requests, `attempts == 3`, no cache file). The subtitles test now also asserts 3 requests.
+- PORT, L2-r2, R-A32: left alone.
+- Tests: 294 (289 before).

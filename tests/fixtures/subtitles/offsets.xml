@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:tickRate="10">
+  <body><div>
+    <p begin="1500ms" end="2s">Millisekunden</p>
+    <p begin="100t" end="150t">Ticks</p>
+  </div></body>
+</tt>

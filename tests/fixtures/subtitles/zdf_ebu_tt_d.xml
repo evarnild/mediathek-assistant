@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!--Profile: EBU-TT-D-Basic-DE-->
+<tt:tt xmlns:tt="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" xmlns:tts="http://www.w3.org/ns/ttml#styling" xmlns:ebuttm="urn:ebu:tt:metadata" ttp:timeBase="media" ttp:cellResolution="50 30" xml:lang="de-DE">
+  <tt:head>
+    <tt:metadata>
+      <ebuttm:documentMetadata>
+        <ebuttm:documentEbuttVersion>v1.0</ebuttm:documentEbuttVersion>
+      </ebuttm:documentMetadata>
+    </tt:metadata>
+    <tt:styling>
+      <tt:style xml:id="defaultStyle" tts:fontFamily="Verdana,Arial,Tiresias" tts:fontSize="160%" tts:lineHeight="125%" />
+      <tt:style xml:id="textBlack" tts:color="#000000" tts:backgroundColor="#000000c2" />
+      <tt:style xml:id="textRed" tts:color="#FF0000" tts:backgroundColor="#000000c2" />
+      <tt:style xml:id="textGreen" tts:color="#00FF00" tts:backgroundColor="#000000c2" />
+      <tt:style xml:id="textYellow" tts:color="#FFFF00" tts:backgroundColor="#000000c2" />
+      <tt:style xml:id="textBlue" tts:color="#0000FF" tts:backgroundColor="#000000c2" />
+      <tt:style xml:id="textMagenta" tts:color="#FF00FF" tts:backgroundColor="#000000c2" />
+      <tt:style xml:id="textCyan" tts:color="#00FFFF" tts:backgroundColor="#000000c2" />
+      <tt:style xml:id="textWhite" tts:color="#FFFFFF" tts:backgroundColor="#000000c2" />
+      <tt:style xml:id="textCenter" tts:textAlign="center" />
+      <tt:style xml:id="textLeft" tts:textAlign="left" />
+      <tt:style xml:id="textRight" tts:textAlign="right" />
+    </tt:styling>
+    <tt:layout>
+      <tt:region xml:id="top" tts:origin="10% 10%" tts:extent="80% 80%" tts:displayAlign="before" />
+      <tt:region xml:id="bottom" tts:origin="10% 10%" tts:extent="80% 80%" tts:displayAlign="after" />
+    </tt:layout>
+  </tt:head>
+  <tt:body>
+    <tt:div style="defaultStyle">
+      <tt:p xml:id="sub0" style="textCenter" region="bottom" begin="00:00:00.080" end="00:00:01.880">
+        <tt:span style="textWhite">* Abenteuerliche Musik *</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub1" style="textCenter" region="bottom" begin="00:00:05.360" end="00:00:06.760">
+        <tt:span style="textWhite">Wu-hu-huu!</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub2" style="textCenter" region="bottom" begin="00:00:11.240" end="00:00:12.680">
+        <tt:span style="textWhite">(Perle) Huch!</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub3" style="textCenter" region="bottom" begin="00:00:13.400" end="00:00:14.880">
+        <tt:span style="textWhite">(Zogg) Wu-hu!</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub4" style="textCenter" region="bottom" begin="00:00:14.920" end="00:00:16.680">
+        <tt:span style="textWhite">(Zogg) Ha-ha-ha!</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub5" style="textCenter" region="bottom" begin="00:00:24.800" end="00:00:26.200">
+        <tt:span style="textWhite">(Perle) Zogg!</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub6" style="textCenter" region="bottom" begin="00:00:27.480" end="00:00:29.960">
+        <tt:span style="textWhite">(Schlagedrein) In die Lüfte!</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub7" style="textCenter" region="top" begin="00:00:30.000" end="00:00:31.560">
+        <tt:span style="textWhite">* Grillenzirpen *</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub8" style="textCenter" region="bottom" begin="00:00:33.560" end="00:00:35.080">
+        <tt:span style="textWhite">* Zögerliche Klänge *</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub9" style="textCenter" region="bottom" begin="00:00:35.120" end="00:00:36.280">
+        <tt:span style="textWhite">* Seufzen *</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub10" style="textCenter" region="top" begin="00:00:36.320" end="00:00:37.960">
+        <tt:span style="textWhite">* Seufzen *</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub11" style="textCenter" region="top" begin="00:00:38.000" end="00:00:39.040">
+        <tt:span style="textWhite">Puh!</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub12" style="textCenter" region="top" begin="00:00:40.000" end="00:00:41.120">
+        <tt:span style="textWhite">* Seufzen *</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub13" style="textCenter" region="bottom" begin="00:00:43.040" end="00:00:47.040">
+        <tt:span style="textWhite">Die letzte Portion Sonnencreme</tt:span>
+        <tt:br />
+        <tt:span style="textWhite">ist fertig zum Ausliefern.</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub14" style="textCenter" region="bottom" begin="00:00:47.080" end="00:00:50.360">
+        <tt:span style="textWhite">In dieser Hitze</tt:span>
+        <tt:br />
+        <tt:span style="textWhite">will ich nicht rausgehen.</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub15" style="textCenter" region="bottom" begin="00:00:50.400" end="00:00:52.840">
+        <tt:span style="textWhite">Da kriegt man echt Halluzinationen.</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub16" style="textCenter" region="bottom" begin="00:00:52.880" end="00:00:55.880">
+        <tt:span style="textWhite">Ich sehe Schneeflocken.</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub17" style="textCenter" region="bottom" begin="00:00:57.000" end="00:00:58.560">
+        <tt:span style="textWhite">(Zogg) Hilft es schon?</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub18" style="textCenter" region="bottom" begin="00:00:58.600" end="00:01:00.040">
+        <tt:span style="textWhite">* Zogg kichert. *</tt:span>
+      </tt:p>
+      <tt:p xml:id="sub19" style="textCenter" region="bottom" begin="00:01:00.080" end="00:01:02.960">
+        <tt:span style="textWhite">* Ekelgeräusche *</tt:span>
+      </tt:p>
+    </tt:div>
+  </tt:body>
+</tt:tt>
