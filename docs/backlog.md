@@ -12,7 +12,7 @@ it.
 
 **When:** only after the assistant's session 1, so the API client and cache
 already exist. That means §2 (the client) is merged. Session 1 is
-`outline.md` steps 1.1–1.3.
+`OUTLINE.md` steps 1.1–1.3.
 
 **Likely shape:** an experiment, or a feature if it plugs into the search
 worker. It probably touches the reviewed paths: a teacher prompt in
@@ -51,5 +51,5 @@ prototype, not ZDF data or a ZDF system.
   MediathekViewWeb, which publishes no terms (`PROGRESS.md`, open
   question from §2).
 - **Where the labelled dataset lives.** Under gitignored `data/`, since
-  `outline.md` says not to publish the dataset.
+  `OUTLINE.md` says not to publish the dataset.
 - **The token budget for the teacher run.**

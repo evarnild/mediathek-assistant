@@ -1,6 +1,6 @@
 # Progress
 
-<!-- Working notes only (outline.md "PROGRESS.md format"). An intent's status and
+<!-- Working notes only (OUTLINE.md "PROGRESS.md format"). An intent's status and
 gates are not kept here: they live in metadata.yml and show in `npm run queue`. -->
 
 mode: SDLC (default)

@@ -15,7 +15,7 @@ installs only what the code already imports (today pydantic,
 pydantic-settings, langfuse, langchain-core; dev: ruff, mypy, pytest). The
 rest arrives with the intent that first imports it.
 
-**Every session starts by reading `outline.md` and `PROGRESS.md`.**
+**Every session starts by reading `OUTLINE.md` and `PROGRESS.md`.**
 
 ## Commands
 

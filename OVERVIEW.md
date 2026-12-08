@@ -22,7 +22,7 @@ status.
   them. The skeleton is in place: typed config, a Langfuse tracing hook
   that is off without keys, a stub `mediathek` CLI, and an import-layer
   test. `npm run verify` checks the kit and the Python code. Working notes
-  are in `PROGRESS.md`. The handover brief is `outline.md`.
+  are in `PROGRESS.md`. The handover brief is `OUTLINE.md`.
 - §2: `mediathek search` and a MediathekViewWeb client (`api.py`). It
   caches every response on disk, sends at most one request per second and
   retries what is worth retrying. Its pure parsing lives in `search.py`, and
