@@ -499,3 +499,41 @@ Decisions and notes:
   no longer fire before the prediction does. It stays, as the spec lists it.
 - A group whose label is blank after link removal is dropped with its items, without counting them.
 - A quote also needs its hit in `seen` (a hit no search returned cannot have a title or url to copy).
+
+### 2026-12-08: round 2 rework (implementer)
+
+Owner decisions 1a and 2a plus the mechanical findings of review round 2. Tests: 479 pass (463 before).
+Each mutant below was re-applied by exact text replacement, run against the full suite, and restored
+by copy; all are killed. `git status` is clean.
+
+- **M1 (1a).** A group with a blank label (as drafted, `"   "`, or after link removal) is kept with an
+  empty label; only a group with no items is dropped. URL removals in a label still count. Renamed to
+  `test_links_in_a_label_are_removed_and_counted`, plus
+  `test_a_blank_label_keeps_the_group_with_an_empty_label` (labels `www.x.example`, `"   "`, `""`).
+  The CLI prints such a group as a bare `## ` heading (spec: `## <label>`, nothing says otherwise);
+  `test_ask_prints_a_group_with_an_empty_label_as_a_bare_heading`. Mutant M1 (`if items and label`)
+  is killed by that test.
+- **L1 (2a).** Every fixed tool-result text moved to `prompts/baseline_tools.md`: `no_hits`,
+  `no_cues`, `cut` (`{count}`), `bad_date`, `unknown_hit`, `no_subtitles`, `subtitles_unavailable`,
+  `no_such_tool`, `invalid_arguments` (`{problems}`), `search_failed` and `subtitles_failed`
+  (`{detail}`). Code fills only the placeholders. `test_every_text_section_is_present_and_not_empty`
+  lists all 22 names; the sentinel tests `test_the_fixed_search_texts_are_loaded`,
+  `test_the_fixed_subtitles_texts_are_loaded`, `test_the_no_cues_text_is_loaded`,
+  `test_the_cut_text_is_loaded` and `test_the_unknown_tool_text_is_loaded` replace each text and
+  check the output. Mutants T1-T10 (each fixed text put back into code): all killed by those tests
+  and the existing behaviour tests.
+- **H1 (a).** `test_the_80_percent_rule_forces_the_answer_on_its_own` (16 replies of 450+50, budget
+  10,000, output limit 256, 30 steps: the 17th call forced at exactly 80 %) and
+  `test_just_under_80_percent_does_not_force_the_answer` (7,999). Kills N25 and N26.
+- **H1 (b).** `test_only_the_characters_since_the_last_call_count` (a large then a small result; the
+  third call is free only if the large one no longer counts). Kills N30 (also killed by the 7,999
+  test).
+- **H1 (c).** `test_the_prediction_counts_the_invalid_answer_replies` (budget just under the forcing
+  threshold that includes the `invalid_answer` and `not_run` characters). Kills N33.
+- **H2.** N35 -> `test_latency_is_measured_from_the_first_model_call_only` (four scripted clock values,
+  three calls, latency is the first read to the end read). N53 ->
+  `test_ask_cleans_the_url_of_an_other_quote`.
+- **L2.** N41 -> `test_an_unknown_tool_name_is_never_echoed_into_the_frame` (tool `x">`).
+- **L3, L4:** no action (owner's, above the marker).
+- Note: the round 1 Progress remark that the 80 % rule is dead code was wrong (the prediction uses
+  only the last call, while `tokens` is cumulative), as the reviewer found.
