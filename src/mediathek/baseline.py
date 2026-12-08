@@ -107,7 +107,7 @@ class SubtitlesArgs(BaseModel):
 
 # --- tool results: untrusted text framed as data (spec B5) ---------------------------------
 
-_CLOSING_TAG = re.compile(r"</(\s*tool_result)", re.IGNORECASE)
+_CLOSING_TAG = re.compile(r"</\s*(tool_result)", re.IGNORECASE)
 
 
 def wrap_result(tool: str, body: str) -> str:
@@ -143,10 +143,10 @@ def _search(state: RunState, client: MediathekClient, args: SearchArgs) -> str:
     try:
         since = None if args.since is None else date.fromisoformat(args.since.strip())
         query = SearchQuery(terms=args.terms, channel=args.channel, since=since, size=args.size)
+    except ValidationError as error:  # before ValueError: pydantic's error is a ValueError
+        return f"error: invalid arguments ({_problems(error)})"
     except (ValueError, OverflowError):
         return "error: since must be a date like 2025-07-31"
-    except ValidationError as error:
-        return f"error: invalid arguments ({_problems(error)})"
     state.searches += 1
     try:
         result = client.search(query)

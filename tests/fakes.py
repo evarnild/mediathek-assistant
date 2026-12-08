@@ -1,0 +1,144 @@
+"""A scripted chat model and a recording callback handler: the baseline's test doubles.
+
+Nothing here touches the network or a model. The fake reports usage metadata, so the token
+budget is testable, and it records what every call received (the tools and `tool_choice`).
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from langchain_core.callbacks import BaseCallbackHandler, CallbackManagerForLLMRun
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import Runnable
+from pydantic import Field
+
+
+@dataclass
+class ModelCall:
+    messages: list[BaseMessage]
+    tools: list[str]
+    tool_choice: str | None
+
+
+def reply(
+    *calls: tuple[str, dict[str, Any]], text: str = "", tokens: tuple[int, int] = (100, 20)
+) -> AIMessage:
+    """An AIMessage with tool calls `(name, args)` and usage `(input, output)`."""
+    return AIMessage(
+        content=text,
+        tool_calls=[
+            {"name": name, "args": args, "id": f"call-{index}-{name}", "type": "tool_call"}
+            for index, (name, args) in enumerate(calls)
+        ],
+        usage_metadata={
+            "input_tokens": tokens[0],
+            "output_tokens": tokens[1],
+            "total_tokens": sum(tokens),
+        },
+    )
+
+
+class FakeChatModel(BaseChatModel):
+    """Plays the queued replies in order; a queued exception is raised instead."""
+
+    script: list[Any]
+    calls: list[ModelCall] = Field(default_factory=list)
+    model: str = "fake-model"
+
+    @property
+    def _llm_type(self) -> str:
+        return "fake"
+
+    def bind_tools(
+        self, tools: Sequence[Any], *, tool_choice: str | None = None, **kwargs: Any
+    ) -> Runnable[Any, AIMessage]:
+        names = [str(getattr(tool, "name", tool)) for tool in tools]
+        return self.bind(recorded_tools=names, recorded_choice=tool_choice)
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        self.calls.append(
+            ModelCall(
+                messages=list(messages),
+                tools=kwargs.get("recorded_tools", []),
+                tool_choice=kwargs.get("recorded_choice"),
+            )
+        )
+        if not self.script:
+            raise AssertionError("the model was called more often than scripted")
+        item = self.script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return ChatResult(generations=[ChatGeneration(message=item)])
+
+
+def scripted(*script: AIMessage | Exception) -> FakeChatModel:
+    return FakeChatModel(script=list(script), calls=[])
+
+
+@dataclass
+class Event:
+    kind: str  # "chain", "chat_model" or "tool"
+    name: str
+    run_id: UUID
+    parent_run_id: UUID | None
+
+
+class Recorder(BaseCallbackHandler):
+    """Records every run start with its parent, to check that one root holds them all."""
+
+    def __init__(self) -> None:
+        self.events: list[Event] = []
+        self.chain_inputs: list[Any] = []
+
+    def on_chain_start(
+        self,
+        serialized: dict[str, Any] | None,
+        inputs: Any,
+        *,
+        run_id: UUID,
+        parent_run_id: UUID | None = None,
+        name: str | None = None,
+        **kwargs: Any,
+    ) -> None:
+        self.events.append(Event("chain", name or "", run_id, parent_run_id))
+        self.chain_inputs.append(inputs)
+
+    def on_chat_model_start(
+        self,
+        serialized: dict[str, Any] | None,
+        messages: list[list[BaseMessage]],
+        *,
+        run_id: UUID,
+        parent_run_id: UUID | None = None,
+        **kwargs: Any,
+    ) -> None:
+        self.events.append(Event("chat_model", "", run_id, parent_run_id))
+
+    def on_tool_start(
+        self,
+        serialized: dict[str, Any] | None,
+        input_str: str,
+        *,
+        run_id: UUID,
+        parent_run_id: UUID | None = None,
+        name: str | None = None,
+        **kwargs: Any,
+    ) -> None:
+        label = name or (serialized or {}).get("name", "")
+        self.events.append(Event("tool", label, run_id, parent_run_id))
+
+    def root_of(self, event: Event) -> Event:
+        by_id = {e.run_id: e for e in self.events}
+        while event.parent_run_id is not None:
+            event = by_id[event.parent_run_id]
+        return event
