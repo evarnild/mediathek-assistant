@@ -4,7 +4,7 @@
 gates are not kept here: they live in metadata.yml and show in `npm run queue`. -->
 
 mode: SDLC (default)
-current step: 1.1 (§2 api client) merged 2026-12-08 (a4476e6); 1.2 (§3 subtitles) built, in review
+current step: 1.2 done: §2 api client merged 2026-12-08 (a4476e6), §3 subtitles merged 2026-12-08 (cbd970a)
 last session: 2026-12-08 — §3 `subtitles.py` (TTML to timestamped cues, refusing any DOCTYPE or ENTITY and over 2 MB), `MediathekClient.subtitles` (https only, no redirects, streamed to the cap, cached under `data/cache/subtitles/`, `.missing` markers for 404 and 410), `mediathek subtitles`, one real EBU-TT-D excerpt. Before that, 2026-12-07 — §2 MediathekViewWeb client: `search.py` (query, hits, parsing, cache key), `api.py` (disk cache, one request per second, retries), `mediathek search`, recorded fixtures
 results so far: none yet
 decisions:
