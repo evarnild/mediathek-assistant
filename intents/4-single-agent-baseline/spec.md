@@ -78,6 +78,12 @@ blocks this intent.
     blank label or open question is dropped as above). So the only links in
     an `Answer` are the `url` fields copied from recorded hits.
     *(Amended in round 1 by the owner's decision of 2026-12-08, option 1a.)*
+  - **A blank label never drops a group.** A group whose label is blank,
+    as drafted or after link removal, is kept with an empty label; only a
+    group left with no items is dropped. A blank open question is dropped.
+    *(Amended in round 2 by the owner's decision of 2026-12-08, option 1a;
+    this settles "a blank label … is dropped as above" in the bullet
+    before.)*
 
 ### The tools: in `src/mediathek/baseline.py` (agents layer)
 
@@ -377,7 +383,13 @@ blocks this intent.
     descriptions, the argument descriptions, the reminder and the
     "invalid answer" and "call answer alone" texts. `baseline.py` keeps only
     tool names and schema types and loads the texts. *(Amended in round 1
-    by the owner's decision of 2026-12-08, option 5a.)*
+    by the owner's decision of 2026-12-08, option 5a.)* This includes the
+    fixed texts of the tool results (B3, B4): "no hits", "(no cues)", the
+    cut line, and every fixed `error: …` text, such as "unknown hit id …",
+    "since must be a date …", "this programme has no subtitles" and "no such
+    tool". Only the interpolated parts (counts, the error detail from the
+    client) are filled in by code. *(Amended in round 2 by the owner's
+    decision of 2026-12-08, option 2a.)*
   - `config.py` holds the new limits.
 - **New dependency.** `langchain-anthropic` (`ChatAnthropic`): tool
   calling, usage metadata and LangChain callbacks, which tracing already
