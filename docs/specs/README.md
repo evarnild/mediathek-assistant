@@ -8,7 +8,7 @@ of the § that builds the outline step, or says "not started".
 | --- | --- | --- |
 | 0 | Skeleton | [§1](../../intents/1-stack-and-skeleton/spec.md) |
 | 1.1 | `api.py` | [§2](../../intents/2-mediathek-api-client/spec.md) |
-| 1.2 | `subtitles.py` | not started |
+| 1.2 | `subtitles.py` | [§3](../../intents/3-subtitles/spec.md) |
 | 1.3 | `baseline.py` and `cli.py` | not started |
 | 1.4 | `evals/questions.yaml` | not started |
 | 2.1 | `state.py` and planner | not started |
