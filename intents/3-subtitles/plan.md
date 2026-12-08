@@ -332,3 +332,17 @@ Every behavioural line, with the test that fails if it is mutated:
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-08: subtasks 0-6
+
+Commits: 084c5d3 (parser), fa0b9f6 (`_request` refactor), 2d39962 (fetch and cache), b1182ce (CLI), 8a524a6 (fixture caps, recorder), e4d844f (docs), plus the bookkeeping commit that sets `in-review`.
+
+Shipped: `subtitles.py` (models, `parse_ttml` returning `ParseResult`), `MediathekClient.subtitles`, `mediathek subtitles`, the recorder's `--subtitles`, 12 files in `tests/fixtures/subtitles/` (the coordinator's 20-cue ZDF excerpt plus 9 hand-written files and the README), docs. Tests: 168 before, 267 after (+99, in test_subtitles, test_api, test_cli and test_fixtures). Subtask 0: `api.py`, `search.py` and `tests/harness.py` exist on the branch base.
+
+Divergences from the plan:
+- `_request` always streams and returns a small `_Reply(status, body, attempt)` instead of an `httpx.Response`, and returns any non-retryable status to its caller. `_fetch` keeps its own `>= 400 or < 200` check, so `search` behaves as before. §2's tests passed unchanged. The plan's §2 mutant re-run (A2, A4, ...) was not done: the mutant list is not in this branch.
+- `subtitles()` sends `Accept-Encoding: identity` so a compressed body cannot expand past the cap in one chunk, and `_check_url` also refuses a missing host, credentials in the URL and a malformed port (plan: scheme only).
+- `_store` keeps `write_text` for JSON (§2's partial-write test patches it); `_write_atomic` takes `str | bytes`.
+- A cue with `begin` but neither `end` nor `dur` is dropped and counted (the spec lists no case for it).
+- The AC7 ESC case is tested through a fake client: ESC is not valid XML 1.0, so a TTML body cannot carry it. A C1 control (`&#x9b;`) is tested through real XML.
+- The recorder's `trim_ttml` is untested by design (tests never import the recorder); it was not run.
