@@ -7,6 +7,7 @@ videos are never downloaded.
 """
 
 import contextlib
+import hashlib
 import json
 import os
 import threading
@@ -19,6 +20,7 @@ from http.cookiejar import Cookie, CookieJar, CookiePolicy
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -31,6 +33,13 @@ from mediathek.search import (
     build_request,
     cache_key,
     parse_response,
+)
+from mediathek.subtitles import (
+    MAX_BYTES,
+    SubtitleError,
+    Subtitles,
+    SubtitlesUnavailable,
+    parse_ttml,
 )
 
 ENDPOINT = "https://mediathekviewweb.de/api/query"
@@ -88,6 +97,32 @@ class _NoCookies(CookiePolicy):
         return False
 
 
+def _check_url(url: str) -> None:
+    """Only a plain `https` URL with a host and no credentials is fetched."""
+    try:
+        parts = urlsplit(url)
+        usable = (
+            parts.scheme.lower() == "https"
+            and bool(parts.hostname)
+            and parts.username is None
+            and parts.password is None
+        )
+        parts.port  # noqa: B018 -- raises ValueError for a malformed port
+    except ValueError:
+        usable = False
+    if not usable:
+        raise SubtitleError(f"not a plain https URL: {url}")
+
+
+def _read_subtitles(path: Path, url: str) -> Subtitles | None:
+    """The cached subtitles, or None: an unreadable or no longer parsable entry is a miss."""
+    try:
+        result = parse_ttml(path.read_bytes())
+    except (OSError, SubtitleError):
+        return None
+    return Subtitles(url=url, cues=result.cues, dropped=result.dropped, from_cache=True)
+
+
 def _retryable(status: int) -> bool:
     return status == 429 or status >= 500
 
@@ -109,6 +144,7 @@ class MediathekClient:
     ) -> None:
         self._interval = settings.api_min_interval_s
         self._cache_dir = settings.cache_dir / "mediathekviewweb"
+        self._subtitles_dir = settings.cache_dir / "subtitles"
         self._clock = clock
         self._sleep = sleep
         self._lock = threading.Lock()
@@ -154,6 +190,43 @@ class MediathekClient:
         """
         return self._fetch(build_request(query))
 
+    def subtitles(self, url: str, *, refresh: bool = False) -> Subtitles:
+        """The subtitles at an `https` URL as timestamped cues, from the cache unless `refresh`.
+
+        Interpretation (spec): "at most one request per second" is read per client, whichever
+        host, so this goes through the same limiter as `search` (stricter than per host).
+        Redirects are not followed, and the body is read only up to the size cap. HTTP 404
+        and 410 leave a `.missing` marker and raise `SubtitlesUnavailable`; any other failure
+        is not cached.
+        """
+        _check_url(url)
+        name = hashlib.sha256(url.encode("utf-8")).hexdigest()
+        xml_path = self._subtitles_dir / f"{name}.xml"
+        missing_path = self._subtitles_dir / f"{name}.missing"
+        if not refresh:
+            if missing_path.exists():
+                raise SubtitlesUnavailable(url)
+            cached = _read_subtitles(xml_path, url)
+            if cached is not None:
+                return cached
+        try:
+            # Identity encoding: a compressed body could expand far past the cap in one chunk.
+            reply = self._request(
+                "GET", url, limit=MAX_BYTES, headers={"Accept-Encoding": "identity"}
+            )
+        except httpx.InvalidURL as error:
+            raise SubtitleError(f"not a usable URL: {url}") from error
+        if reply.status in (404, 410):
+            self._write_atomic(missing_path, datetime.now(UTC).isoformat())
+            raise SubtitlesUnavailable(url)
+        if not 200 <= reply.status < 300:
+            raise RequestFailed(reply.attempt, f"HTTP {reply.status}")
+        result = parse_ttml(reply.body)  # refuses an oversized or hostile body: nothing cached
+        self._write_atomic(xml_path, reply.body)  # only a body that parsed is cached
+        with contextlib.suppress(OSError):
+            missing_path.unlink(missing_ok=True)
+        return Subtitles(url=url, cues=result.cues, dropped=result.dropped, from_cache=False)
+
     # -- the cache --------------------------------------------------------------------
 
     def _read_cache(
@@ -179,11 +252,24 @@ class MediathekClient:
             "fetched_at": datetime.now(UTC).isoformat(),
             "response": raw,
         }
-        target = self._cache_dir / f"{key}.json"
+        self._write_atomic(
+            self._cache_dir / f"{key}.json", json.dumps(entry, ensure_ascii=False, indent=2)
+        )
+
+    @staticmethod
+    def _write_atomic(target: Path, data: str | bytes) -> None:
+        """Write `data` to `target`: a temporary file in the same folder, then a rename.
+
+        Best effort (spec B9): on failure the temporary file is removed and nothing is
+        written; the caller still has its answer.
+        """
         temporary = Path(f"{target}.{os.getpid()}.{threading.get_ident()}.tmp")
         try:
-            self._cache_dir.mkdir(parents=True, exist_ok=True)
-            temporary.write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(data, str):
+                temporary.write_text(data, encoding="utf-8")
+            else:
+                temporary.write_bytes(data)
             os.replace(temporary, target)
         except OSError:
             with contextlib.suppress(OSError):

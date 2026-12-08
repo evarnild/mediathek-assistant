@@ -1,7 +1,9 @@
+import hashlib
 import itertools
 import json
 import threading
 import time
+from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -9,7 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
-from harness import FakeClock, MockClientFactory, fixture_response
+from harness import SUBTITLES, FakeClock, MockClientFactory, fixture_response
 from mediathek.api import ENDPOINT, MediathekClient, RequestFailed
 from mediathek.config import Settings
 from mediathek.search import (
@@ -19,6 +21,7 @@ from mediathek.search import (
     ServiceError,
     build_request,
 )
+from mediathek.subtitles import MAX_BYTES, SubtitleError, SubtitlesUnavailable
 
 HITS = fixture_response("hits_hitzewelle_zdf.json")
 QUERY = SearchQuery(terms="hitzewelle", channel="zdf", size=3)
@@ -463,3 +466,254 @@ def test_context_manager_closes(tmp_path: Path) -> None:
         assert client.search(QUERY).from_cache is False
     with pytest.raises(RuntimeError):
         client.search(OTHER)
+
+
+# -- subtitles (spec B6-B8, AC5, AC6) -------------------------------------------------
+
+SUBTITLE_URL = "https://utstreaming.example/mtt/F1055451_hoh_deu.xml"
+TTML = SUBTITLES / "zdf_ebu_tt_d.xml"
+TTML_BYTES = TTML.read_bytes()
+
+
+def ttml_ok(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, content=TTML_BYTES, headers={"Content-Type": "application/xml"})
+
+
+def digest(url: str) -> str:
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()
+
+
+def test_subtitles_fetch_then_cache(mock_client: MockClientFactory) -> None:
+    h = mock_client(ttml_ok)
+    first = h.client.subtitles(SUBTITLE_URL)
+    assert (h.calls, first.from_cache, len(first.cues), first.dropped) == (1, False, 20, 0)
+    assert first.url == SUBTITLE_URL
+    assert first.cues[0].text == "* Abenteuerliche Musik *"
+    request = h.requests[0]
+    assert (request.method, str(request.url)) == ("GET", SUBTITLE_URL)
+    assert request.headers["user-agent"] == Settings().user_agent
+    assert request.headers["accept-encoding"] == "identity"  # no decompression bomb
+    assert "cookie" not in request.headers
+    path = h.subtitle_dir / f"{digest(SUBTITLE_URL)}.xml"
+    assert h.subtitle_files() == [path]  # no .tmp, no marker
+    assert path.read_bytes() == TTML_BYTES
+    assert h.cache_files() == []  # the search cache folder is a different one
+    second = h.client.subtitles(SUBTITLE_URL)
+    assert (h.calls, second.from_cache) == (1, True)
+    assert second.cues == first.cues
+
+
+def test_subtitles_no_cookie_even_after_set_cookie(tmp_path: Path) -> None:
+    seen: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("cookie"))
+        return httpx.Response(200, content=TTML_BYTES, headers={"Set-Cookie": "lb=node7; Path=/"})
+
+    with MediathekClient(
+        Settings(cache_dir=tmp_path),
+        transport=httpx.MockTransport(handler),
+        clock=FakeClock().now,
+        sleep=lambda seconds: None,
+    ) as client:
+        client.subtitles(SUBTITLE_URL)
+        client.subtitles(SUBTITLE_URL + "?2")
+    assert seen == [None, None]
+
+
+def test_subtitles_refresh_refetches(mock_client: MockClientFactory) -> None:
+    h = mock_client(ttml_ok)
+    h.client.subtitles(SUBTITLE_URL)
+    again = h.client.subtitles(SUBTITLE_URL, refresh=True)
+    assert (h.calls, again.from_cache) == (2, False)
+    assert len(h.subtitle_files()) == 1
+
+
+def test_corrupt_cached_file_is_refetched(mock_client: MockClientFactory) -> None:
+    h = mock_client(ttml_ok)
+    h.client.subtitles(SUBTITLE_URL)
+    path = h.subtitle_files("*.xml")[0]
+    path.write_bytes(b"this is not xml")
+    result = h.client.subtitles(SUBTITLE_URL)
+    assert (h.calls, result.from_cache, len(result.cues)) == (2, False, 20)
+    assert path.read_bytes() == TTML_BYTES  # overwritten
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.org/a.xml",
+        "file:///etc/passwd",
+        "ftp://example.org/a.xml",
+        "HTTP://example.org/a.xml",
+        "//example.org/a.xml",
+        "example.org/a.xml",
+        "https:///a.xml",
+        "https://user:secret@example.org/a.xml",
+        "https://example.org:notaport/a.xml",
+        "",
+    ],
+)
+def test_subtitles_refuse_other_urls_without_a_request(
+    mock_client: MockClientFactory, url: str
+) -> None:
+    h = mock_client(ttml_ok)
+    with pytest.raises(SubtitleError):
+        h.client.subtitles(url)
+    assert (h.calls, h.subtitle_files()) == (0, [])
+
+
+def test_https_scheme_is_case_insensitive(mock_client: MockClientFactory) -> None:
+    h = mock_client(ttml_ok)
+    assert len(h.client.subtitles("HTTPS://example.org/a.xml").cues) == 20
+
+
+class CountingStream(httpx.SyncByteStream):
+    """A body of `total` bytes in `chunk`-byte pieces that counts what was pulled."""
+
+    def __init__(self, total: int, chunk: int) -> None:
+        self.total, self.chunk, self.yielded = total, chunk, 0
+
+    def __iter__(self) -> Iterator[bytes]:
+        remaining = self.total
+        while remaining > 0:
+            size = min(self.chunk, remaining)
+            remaining -= size
+            self.yielded += size
+            yield b"a" * size
+
+
+def test_oversized_body_is_refused_and_not_fully_read(mock_client: MockClientFactory) -> None:
+    stream = CountingStream(total=MAX_BYTES * 5, chunk=1000)
+    h = mock_client(lambda request: httpx.Response(200, stream=stream))
+    with pytest.raises(SubtitleError, match="too large"):
+        h.client.subtitles(SUBTITLE_URL)
+    assert MAX_BYTES < stream.yielded <= MAX_BYTES + 1000  # stopped within one chunk of the cap
+    assert (h.calls, h.subtitle_files()) == (1, [])
+
+
+def test_body_exactly_at_the_cap_is_accepted(mock_client: MockClientFactory) -> None:
+    head = b'<tt><body><p begin="0s" end="1s">x</p></body></tt><!--'
+    body = head + b"a" * (MAX_BYTES - len(head) - 3) + b"-->"
+    assert len(body) == MAX_BYTES
+    h = mock_client(lambda request: httpx.Response(200, content=body))
+    assert len(h.client.subtitles(SUBTITLE_URL).cues) == 1
+
+
+def test_a_redirect_is_not_followed(mock_client: MockClientFactory) -> None:
+    h = mock_client(
+        lambda request: httpx.Response(302, headers={"Location": "https://other.example/a.xml"})
+    )
+    with pytest.raises(RequestFailed) as info:
+        h.client.subtitles(SUBTITLE_URL)
+    assert (h.calls, info.value.attempts, info.value.cause) == (1, 1, "HTTP 302")
+    assert h.subtitle_files() == []
+
+
+def test_other_client_errors_are_not_retried_or_cached(mock_client: MockClientFactory) -> None:
+    h = mock_client(lambda request: httpx.Response(403))
+    with pytest.raises(RequestFailed) as info:
+        h.client.subtitles(SUBTITLE_URL)
+    assert (h.calls, info.value.cause) == (1, "HTTP 403")
+    assert h.subtitle_files() == []
+
+
+def test_a_search_then_a_subtitle_fetch_are_spaced(mock_client: MockClientFactory) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(200, json=HITS)
+        return httpx.Response(200, content=TTML_BYTES)
+
+    h = mock_client(handler)
+    h.client.search(QUERY)
+    h.client.subtitles(SUBTITLE_URL)
+    h.client.subtitles(SUBTITLE_URL + "?other")
+    assert h.starts == pytest.approx([0.0, 1.0, 2.0])
+
+
+@pytest.mark.parametrize("status", [404, 410])
+def test_missing_subtitles_are_remembered(mock_client: MockClientFactory, status: int) -> None:
+    h = mock_client(lambda request: httpx.Response(status))
+    for _ in range(2):
+        with pytest.raises(SubtitlesUnavailable):
+            h.client.subtitles(SUBTITLE_URL)
+    assert h.calls == 1
+    assert h.subtitle_files() == [h.subtitle_dir / f"{digest(SUBTITLE_URL)}.missing"]
+
+
+def test_refresh_asks_again_after_a_marker_and_a_success_removes_it(
+    mock_client: MockClientFactory,
+) -> None:
+    answers = [httpx.Response(404), httpx.Response(200, content=TTML_BYTES)]
+    h = mock_client(lambda request: answers.pop(0))
+    with pytest.raises(SubtitlesUnavailable):
+        h.client.subtitles(SUBTITLE_URL)
+    assert len(h.subtitle_files("*.missing")) == 1
+    result = h.client.subtitles(SUBTITLE_URL, refresh=True)
+    assert (h.calls, result.from_cache) == (2, False)
+    assert h.subtitle_files("*.missing") == []
+    assert len(h.subtitle_files("*.xml")) == 1
+    assert h.client.subtitles(SUBTITLE_URL).from_cache is True
+
+
+def test_a_marker_beats_an_older_xml(mock_client: MockClientFactory) -> None:
+    answers = [httpx.Response(200, content=TTML_BYTES), httpx.Response(410)]
+    h = mock_client(lambda request: answers.pop(0))
+    h.client.subtitles(SUBTITLE_URL)
+    with pytest.raises(SubtitlesUnavailable):
+        h.client.subtitles(SUBTITLE_URL, refresh=True)
+    with pytest.raises(SubtitlesUnavailable):
+        h.client.subtitles(SUBTITLE_URL)
+    assert h.calls == 2
+
+
+def test_server_errors_leave_no_marker_and_no_xml(mock_client: MockClientFactory) -> None:
+    h = mock_client(lambda request: httpx.Response(503))
+    with pytest.raises(RequestFailed) as info:
+        h.client.subtitles(SUBTITLE_URL)
+    assert (h.calls, info.value.attempts) == (3, 3)
+    assert h.subtitle_files() == []
+
+
+def test_a_body_that_is_not_ttml_is_not_cached(mock_client: MockClientFactory) -> None:
+    h = mock_client(lambda request: httpx.Response(200, content=b"<html><body/></html>"))
+    with pytest.raises(SubtitleError, match="not TTML") as info:
+        h.client.subtitles(SUBTITLE_URL)
+    assert not isinstance(info.value, SubtitlesUnavailable)
+    assert h.subtitle_files() == []
+
+
+def test_a_hostile_body_is_refused_and_not_cached(mock_client: MockClientFactory) -> None:
+    hostile = (SUBTITLES / "doctype_entity.xml").read_bytes()
+    h = mock_client(lambda request: httpx.Response(200, content=hostile))
+    with pytest.raises(SubtitleError, match="not allowed"):
+        h.client.subtitles(SUBTITLE_URL)
+    assert h.subtitle_files() == []
+
+
+def test_failed_subtitle_writes_are_not_fatal(
+    mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = mock_client(ttml_ok)
+
+    def refuse(source: Any, target: Any) -> None:
+        raise PermissionError("[WinError 5] Access is denied")
+
+    monkeypatch.setattr("mediathek.api.os.replace", refuse)
+    result = h.client.subtitles(SUBTITLE_URL)
+    assert (h.calls, result.from_cache, len(result.cues)) == (1, False, 20)
+    assert h.subtitle_files() == []  # no entry and no .tmp left behind
+
+
+def test_failed_marker_write_is_not_fatal(
+    mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = mock_client(lambda request: httpx.Response(404))
+
+    def refuse(source: Any, target: Any) -> None:
+        raise PermissionError("[WinError 5] Access is denied")
+
+    monkeypatch.setattr("mediathek.api.os.replace", refuse)
+    with pytest.raises(SubtitlesUnavailable):
+        h.client.subtitles(SUBTITLE_URL)
+    assert h.subtitle_files() == []

@@ -13,6 +13,7 @@ import httpx
 from mediathek.api import MediathekClient
 
 FIXTURES = Path(__file__).parent / "fixtures" / "mediathekviewweb"
+SUBTITLES = Path(__file__).parent / "fixtures" / "subtitles"
 
 
 def fixture_document(name: str) -> dict[str, Any]:
@@ -65,6 +66,14 @@ class Harness:
 
     def cache_files(self) -> list[Path]:
         return sorted(self.cache_dir.glob("*.json")) if self.cache_dir.exists() else []
+
+    @property
+    def subtitle_dir(self) -> Path:
+        return self.cache_dir.parent / "subtitles"
+
+    def subtitle_files(self, pattern: str = "*") -> list[Path]:
+        folder = self.subtitle_dir
+        return sorted(folder.glob(pattern)) if folder.exists() else []
 
 
 Handler = Callable[[httpx.Request], httpx.Response]
