@@ -143,7 +143,50 @@ def test_quote_needs_subtitles_read_in_this_run() -> None:
     answer = build(quote(), read={})
     assert answer.quotes == ()
     assert answer.unsupported == 1
-    assert build(quote(hit_id="h2"), read={"h2": CUES}).quotes[0].hit_id == "h2"
+
+
+def test_quote_is_not_matched_against_another_hits_cues() -> None:
+    # The quote names h1, whose subtitles were not read; h2's cues hold the text at that time.
+    other = HIT.model_copy(update={"id": "h2"})
+    answer = build_answer(
+        "q", quote(), {"h1": HIT, "h2": other}, {"h2": CUES}, complete=True, stop_reason=None
+    )
+    assert answer.quotes == ()
+    assert answer.unsupported == 1
+
+
+def test_quote_of_a_hit_no_search_returned_is_dropped() -> None:
+    answer = build(quote(hit_id="h2"), read={"h2": CUES})
+    assert answer.quotes == ()
+    assert answer.unsupported == 1
+
+
+def test_quote_takes_title_and_url_from_the_hit() -> None:
+    d = draft(
+        quotes=[
+            {
+                "hit_id": "h1",
+                "start_s": 30,
+                "text": "Ganz anderer Satz",
+                "title": "FAKE",
+                "url": "https://evil.example/q",
+            }
+        ]
+    )
+    quote_ = build(d).quotes[0]
+    assert (quote_.title, quote_.url) == ("Echte Hitze", "https://www.zdf.de/real")
+    assert "evil" not in quote_.model_dump_json()
+
+
+def test_quote_text_is_trimmed_but_otherwise_as_written() -> None:
+    assert build(quote("  GANZ   anderer" + chr(10) + "satz ")).quotes[0].text == (
+        "GANZ   anderer" + chr(10) + "satz"
+    )
+
+
+@pytest.mark.parametrize("start", [29.0, 31.0])
+def test_start_exactly_one_second_off_is_kept(start: float) -> None:
+    assert len(build(quote(start_s=start)).quotes) == 1
 
 
 def test_open_questions_trimmed_and_capped_at_five() -> None:
@@ -192,3 +235,88 @@ def test_draft_at_the_limits_is_valid() -> None:
         groups=[{"label": "x" * 80, "items": [{"hit_id": "h", "summary": "x" * 600}]}],
         open_questions=["x" * 300] * 50,
     )
+
+
+def free_text_draft(**fields: Any) -> Draft:
+    group = {
+        "label": fields.get("label", "Doku"),
+        "items": [{"hit_id": "h1", "summary": fields.get("summary", "s")}],
+    }
+    return draft(groups=[group], open_questions=fields.get("questions", []))
+
+
+@pytest.mark.parametrize(
+    ("text", "kept", "removed"),
+    [
+        ("siehe https://evil.example/x jetzt", "siehe jetzt", 1),
+        ("a HTTP://EVIL.example b", "a b", 1),
+        ("a http://evil.example/p?q=1&r=2 b", "a b", 1),
+        ("a www.evil.example b", "a b", 1),
+        ("a (https://evil.example) b", "a ( b", 1),
+        ("a https://x.example b https://y.example", "a b", 2),
+        ("kein Link: ARD.de ok", "kein Link: ARD.de ok", 0),
+    ],
+)
+def test_links_in_a_summary_are_removed_and_counted(text: str, kept: str, removed: int) -> None:
+    answer = build(free_text_draft(summary=text))
+    assert answer.groups[0].items[0].summary == kept
+    assert answer.unsupported == removed
+
+
+def test_each_removed_link_is_counted() -> None:
+    answer = build(free_text_draft(summary="a https://x.example b www.y.example c"))
+    assert answer.groups[0].items[0].summary == "a b c"
+    assert answer.unsupported == 2
+
+
+def test_a_summary_that_was_only_a_link_stays_as_an_empty_item() -> None:
+    answer = build(free_text_draft(summary="https://x.example"))
+    assert answer.groups[0].items[0].summary == ""
+    assert answer.unsupported == 1
+
+
+def test_links_in_a_label_are_removed_and_a_blank_label_drops_the_group() -> None:
+    answer = build(free_text_draft(label="Doku https://x.example"))
+    assert answer.groups[0].label == "Doku"
+    assert answer.unsupported == 1
+    blank = build(free_text_draft(label="www.x.example"))
+    assert blank.groups == ()
+    assert blank.unsupported == 1
+    assert build(free_text_draft(label="   ")).groups == ()
+
+
+def test_links_in_open_questions_are_removed_and_a_blank_one_is_dropped() -> None:
+    answer = build(
+        free_text_draft(questions=["Mehr? https://x.example", "http://only.example", "ok"])
+    )
+    assert answer.open_questions == ("Mehr?", "ok")
+    assert answer.unsupported == 2
+
+
+def test_no_link_survives_anywhere_but_the_hits_own() -> None:
+    d = draft(
+        groups=[
+            {
+                "label": "L https://a.example",
+                "items": [{"hit_id": "h1", "summary": "S www.b.example"}],
+            }
+        ],
+        quotes=[{"hit_id": "h1", "start_s": 30, "text": "Ganz anderer Satz"}],
+        open_questions=["Q http://c.example"],
+    )
+    text = build(d).model_dump_json().replace("https://www.zdf.de/real", "")
+    assert "http" not in text
+    assert "www." not in text
+
+
+def test_the_list_caps_apply_to_items_and_quotes() -> None:
+    item = {"hit_id": "h1", "summary": "s"}
+    with pytest.raises(ValidationError):
+        draft(groups=[{"label": "x", "items": [item] * 51}])
+    draft(groups=[{"label": "x", "items": [item] * 50}])
+    one = {"hit_id": "h1", "start_s": 0, "text": "x"}
+    with pytest.raises(ValidationError):
+        draft(quotes=[one] * 51)
+    draft(quotes=[one] * 50)
+    with pytest.raises(ValidationError):
+        draft(groups=[{"label": "x", "items": []}] * 51)

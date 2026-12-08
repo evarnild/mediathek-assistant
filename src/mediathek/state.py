@@ -6,6 +6,7 @@ same output schema as the multi-agent graph"; no graph exists yet, so this modul
 the schema (B1) and session 2 adopts it.
 """
 
+import re
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Annotated
@@ -53,6 +54,10 @@ class Quote(BaseModel):
     hit_id: str
     start_s: float
     text: str
+    # Copied from the recorded hit (`url_website`), never from the model, so a quote shown
+    # outside its item still names its source.
+    title: str
+    url: str
 
 
 class Answer(BaseModel):
@@ -99,6 +104,19 @@ class Draft(_Draft):
     ] = ()
 
 
+_LINK = re.compile(r"(?:https?://|www\.)\S*", re.IGNORECASE)
+
+
+def _without_links(text: str) -> tuple[str, int]:
+    """The text with every URL removed and whitespace collapsed, and how many were removed.
+
+    Interpretation (spec): a URL runs from its `http://`, `https://` or `www.` to the next
+    whitespace, wherever it starts, so `(https://x.example)` does not slip through.
+    """
+    cleaned, removed = _LINK.subn("", text)
+    return " ".join(cleaned.split()), removed
+
+
 def _normal(text: str) -> str:
     return " ".join(text.split()).casefold()
 
@@ -132,9 +150,17 @@ def build_answer(
     duration and link come from that hit, never from the model. A quote needs the hit's
     subtitles read in this run and a cue starting within 1 s whose text (whitespace and case
     ignored), alone or joined with the next cue, contains it. Anything else is dropped and
-    counted in `unsupported`.
+    counted in `unsupported`. Links in the free text (summary, label, open questions) are
+    removed and counted too, so the only links in an `Answer` are the hits' own.
     """
     unsupported = 0
+
+    def free_text(text: str) -> str:
+        nonlocal unsupported
+        cleaned, removed = _without_links(text)
+        unsupported += removed
+        return cleaned
+
     groups: list[Group] = []
     for draft_group in draft.groups:
         items: list[Item] = []
@@ -151,21 +177,29 @@ def build_answer(
                     broadcast_at=hit.broadcast_at,
                     duration_s=hit.duration_s,
                     url=hit.url_website,
-                    summary=entry.summary.strip(),
+                    summary=free_text(entry.summary),
                 )
             )
-        if items:
-            groups.append(Group(label=draft_group.label.strip(), items=tuple(items)))
+        label = free_text(draft_group.label)
+        if items and label:
+            groups.append(Group(label=label, items=tuple(items)))
     quotes: list[Quote] = []
     for draft_quote in draft.quotes:
-        cue = _matching_cue(draft_quote, read.get(draft_quote.hit_id, ()))
-        if cue is None:
+        hit = seen.get(draft_quote.hit_id)
+        cue = None if hit is None else _matching_cue(draft_quote, read.get(hit.id, ()))
+        if hit is None or cue is None:
             unsupported += 1
             continue
         quotes.append(
-            Quote(hit_id=draft_quote.hit_id, start_s=cue.start_s, text=draft_quote.text.strip())
+            Quote(
+                hit_id=hit.id,
+                start_s=cue.start_s,
+                text=draft_quote.text.strip(),
+                title=hit.title,
+                url=hit.url_website,
+            )
         )
-    questions = tuple(q.strip() for q in draft.open_questions if q.strip())
+    questions = tuple(q for q in (free_text(text) for text in draft.open_questions) if q)
     return Answer(
         question=question,
         groups=tuple(groups),

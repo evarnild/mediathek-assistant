@@ -5,12 +5,13 @@ Interpretation (spec): the outline's "ReAct-style agent" is read as this tool-ca
 the model reasons and acts through native tool calls until it calls `answer`. A free-text
 Thought/Action format is not used.
 
-The loop is hand-written (about 80 lines) so every limit is visible and testable with a
+The loop is hand-written, so every limit is visible and testable with a
 scripted fake model; LangGraph arrives with the multi-agent graph.
 """
 
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from importlib.resources import files
@@ -40,7 +41,7 @@ RUN_NAME = "mediathek-baseline"
 DESCRIPTION_CHARS = 300
 FORCE_AT_PERCENT = 80  # spec B8: force the answer once this share of the token budget is used
 MODEL_RETRIES = 2
-REMINDER = "Call the answer tool to finish."
+CHARS_PER_TOKEN = 3  # a deliberately low figure, so the cost estimate runs high
 _ERROR_MAX = 300
 
 ModelChoice = Literal["strong", "cheap"]
@@ -86,6 +87,8 @@ class RunState:
     tool_calls: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+    last_call_tokens: int = 0  # input + output of the latest model call
+    pending_chars: int = 0  # characters of tool results and replies added since that call
     searches: int = 0
     subtitle_reads: int = 0
 
@@ -94,15 +97,26 @@ class RunState:
         return self.input_tokens + self.output_tokens
 
 
+def load_texts() -> dict[str, str]:
+    """The model-facing texts of `prompts/baseline_tools.md`, by `## <name>` section."""
+    raw = (files("mediathek") / "prompts" / "baseline_tools.md").read_text(encoding="utf-8")
+    raw = re.sub(r"<!--.*?-->", "", raw, flags=re.DOTALL)
+    sections = re.split(r"^## (\S+)[ ]*$", raw, flags=re.MULTILINE)
+    return {name: body.strip() for name, body in zip(sections[1::2], sections[2::2], strict=True)}
+
+
+TEXTS = load_texts()
+
+
 class SearchArgs(BaseModel):
-    terms: str = Field(description="Search terms, matched in title, topic and description.")
-    channel: str | None = Field(default=None, description="Restrict to one channel, e.g. ZDF.")
-    since: str | None = Field(default=None, description="Earliest broadcast date, YYYY-MM-DD.")
-    size: int = Field(default=10, ge=1, le=25, description="Number of hits, 1 to 25.")
+    terms: str = Field(description=TEXTS["search.terms"])
+    channel: str | None = Field(default=None, description=TEXTS["search.channel"])
+    since: str | None = Field(default=None, description=TEXTS["search.since"])
+    size: int = Field(default=10, ge=1, le=25, description=TEXTS["search.size"])
 
 
 class SubtitlesArgs(BaseModel):
-    hit_id: str = Field(description="The id of a programme returned by an earlier search.")
+    hit_id: str = Field(description=TEXTS["subtitles.hit_id"])
 
 
 # --- tool results: untrusted text framed as data (spec B5) ---------------------------------
@@ -215,28 +229,19 @@ def make_tools(
     return {
         "search": StructuredTool(
             name="search",
-            description=(
-                "Search the Mediathek film list. Returns one line per programme: id, date, "
-                "channel, duration, title, topic, whether subtitles exist, description."
-            ),
+            description=TEXTS["search"],
             args_schema=SearchArgs,
             func=search,
         ),
         "subtitles": StructuredTool(
             name="subtitles",
-            description=(
-                "Read the subtitles of a programme returned by an earlier search, as "
-                "[hh:mm:ss] lines."
-            ),
+            description=TEXTS["subtitles"],
             args_schema=SubtitlesArgs,
             func=subtitles,
         ),
         "answer": StructuredTool(
             name="answer",
-            description=(
-                "Finish: give the overview as groups of programmes (hit_id and summary), "
-                "checked quotes and open questions."
-            ),
+            description=TEXTS["answer"],
             args_schema=Draft,
             func=answer,
         ),
@@ -269,6 +274,10 @@ def load_prompt() -> str:
 # --- the loop ----------------------------------------------------------------------------
 
 
+def _now() -> float:
+    return time.monotonic()
+
+
 def _usage(response: AIMessage) -> tuple[int, int]:
     usage = response.usage_metadata
     if usage is None:
@@ -291,7 +300,7 @@ class _Loop:
         self.model_name = model_name
         self.state = RunState()
         self.tools = make_tools(self.state, client, settings)
-        self.started = time.monotonic()
+        self.started: float | None = None  # set at the first model call (spec B10)
 
     def stats(self) -> RunStats:
         s = self.state
@@ -303,7 +312,7 @@ class _Loop:
             output_tokens=s.output_tokens,
             searches=s.searches,
             subtitle_reads=s.subtitle_reads,
-            latency_s=round(time.monotonic() - self.started, 3),
+            latency_s=0.0 if self.started is None else round(_now() - self.started, 3),
         )
 
     def partial(self, reason: str) -> Answer:
@@ -313,11 +322,32 @@ class _Loop:
             complete=False, stop_reason=reason,
         )  # fmt: skip
 
+    def predicted_cost(self) -> float:
+        """Spec B8: what the next call will probably add to the tokens used.
+
+        The last call's input and output, plus the tool results since (a third of a token per
+        character), plus the output limit. Before the first call it is 0.
+        """
+        if self.state.model_calls == 0:
+            return 0.0
+        return (
+            self.state.last_call_tokens
+            + self.state.pending_chars / CHARS_PER_TOKEN
+            + self.settings.baseline_max_output_tokens
+        )
+
     def forced_reason(self) -> str | None:
-        """Spec B8: why the next call must be the `answer` call, if it must."""
+        """Spec B8: why the next call must be the `answer` call, if it must.
+
+        "token budget" wins when both reasons hold.
+        """
         budget = self.settings.run_token_budget
         # Interpretation (spec): tokens, not money; the step limit covers a loop of small calls.
-        if self.state.tokens * 100 >= budget * FORCE_AT_PERCENT:
+        # Forced at 80 % of the budget, or when a second call of this size would not fit.
+        if (
+            self.state.tokens * 100 >= budget * FORCE_AT_PERCENT
+            or self.state.tokens + 2 * self.predicted_cost() > budget
+        ):
             return "token budget"
         if self.state.model_calls + 1 >= self.settings.baseline_max_steps:
             return "step limit"
@@ -329,6 +359,8 @@ class _Loop:
         bound = self.model.bind_tools(
             list(self.tools.values()), tool_choice="answer" if forced else None
         )
+        if self.started is None:
+            self.started = _now()
         try:
             response = bound.invoke(messages, config)
         except Exception as error:  # provider, network and langchain errors alike (spec B9)
@@ -338,25 +370,32 @@ class _Loop:
         added_in, added_out = _usage(response)
         self.state.input_tokens += added_in
         self.state.output_tokens += added_out
+        self.state.last_call_tokens = added_in + added_out
+        self.state.pending_chars = 0
         return response
 
     def run_tool(self, call: ToolCall, config: RunnableConfig) -> str:
         self.state.tool_calls += 1
         name = str(call["name"])
         tool = self.tools.get(name)
-        if tool is None or name == "answer":
-            return wrap_result(name if tool else "unknown", "error: no such tool")
+        if tool is None:  # never echo a model-chosen name into the frame
+            return wrap_result("unknown", "error: no such tool")
         try:
             return str(tool.invoke(call["args"], config))
         except ValidationError as error:
             return wrap_result(name, f"error: invalid arguments ({_problems(error)})")
 
+    def add(self, messages: list[BaseMessage], new: Sequence[BaseMessage]) -> None:
+        """Append messages for the next call, and count their characters for the estimate."""
+        messages.extend(new)
+        self.state.pending_chars += sum(len(str(m.content)) for m in new)
+
     def run(self, config: RunnableConfig) -> Answer:
         messages: list[BaseMessage] = [SystemMessage(load_prompt()), HumanMessage(self.question)]
         misses = 0
         while True:
-            if self.state.tokens >= self.settings.run_token_budget:
-                return self.partial("token budget")  # already spent: no further call
+            if self.state.tokens + self.predicted_cost() > self.settings.run_token_budget:
+                return self.partial("token budget")  # no call that would cross the budget
             reason = self.forced_reason()
             response = self.call_model(messages, reason is not None, config)
             messages.append(response)
@@ -367,12 +406,12 @@ class _Loop:
                 try:
                     draft = Draft.model_validate(answer_call["args"])
                 except ValidationError as error:
-                    text = f"error: invalid answer ({_problems(error)}). {REMINDER}"
+                    text = TEXTS["invalid_answer"].format(
+                        problems=_problems(error), reminder=TEXTS["reminder"]
+                    )
                     replies.append(_reply(answer_call, text))
                     replies.extend(
-                        _reply(c, "error: not run, call answer alone")
-                        for c in calls
-                        if c is not answer_call
+                        _reply(c, TEXTS["not_run"]) for c in calls if c is not answer_call
                     )
                 else:
                     return build_answer(
@@ -382,14 +421,15 @@ class _Loop:
             if reason is not None:
                 return self.partial(reason)  # the forced call gave nothing usable
             if answer_call is None and calls:
-                messages.extend(_reply(c, self.run_tool(c, config)) for c in calls)
+                results = [_reply(c, self.run_tool(c, config)) for c in calls]
+                self.add(messages, results)
                 continue
             misses += 1
             if misses >= 2:
                 return self.partial("no structured answer")
-            messages.extend(replies)
+            self.add(messages, replies)
             if answer_call is None:
-                messages.append(HumanMessage(REMINDER))
+                self.add(messages, [HumanMessage(TEXTS["reminder"])])
 
 
 def _reply(call: ToolCall, text: str) -> ToolMessage:
