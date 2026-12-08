@@ -301,10 +301,11 @@ class MediathekClient:
             raise MalformedResponse("response body is not JSON") from error
 
     def _request(self, method: str, url: str, *, limit: int | None = None, **kwargs: Any) -> _Reply:
-        """Send one request with up to MAX_ATTEMPTS attempts (timeouts, connection errors, 429
-        and 5xx are retried with backoff) and return the first other answer, whatever its
-        status. The body is read as a stream, at most `limit + 1` bytes of it when `limit` is
-        set, so a response larger than the limit is detectable and never fully downloaded."""
+        """Send one request with up to MAX_ATTEMPTS attempts (timeouts, connection errors, a
+        body that cannot be decoded, 429 and 5xx are retried with backoff; spec B6) and return
+        the first other answer, whatever its status. The body is read as a stream, at most
+        `limit + 1` bytes of it when `limit` is set, so a response larger than the limit is
+        detectable and never fully downloaded."""
         cause = ""
         for attempt in range(1, MAX_ATTEMPTS + 1):
             if attempt > 1:
