@@ -360,3 +360,10 @@ All "Needs rework" findings are fixed; the L4 and L5 options are done too. L6, L
 - L3: fixed (`CLAUDE.md` now lists `subtitles`). L4: fixed (`_ = parts.port`, no noqa).
 - L5: fixed. `_request` retries `httpx.DecodingError` like a transport error, so it ends as `RequestFailed`; `test_a_body_that_cannot_be_decoded_is_a_failed_request`.
 - Test count: 267 before this round, 289 after.
+
+### 2026-12-08: review round 2 rework
+
+- H1-r2: fixed. `_time` now catches `(ValueError, OverflowError)`, so 400-digit hours or frames (past the float range, under int()'s 4300-digit limit) are dropped and counted. `begin + dur` was already safe: float addition gives inf, which the finite check turns into a drop. Four new cases in `test_unusable_timing_is_dropped_and_counted` (400-digit hours begin, 400-digit frames, 400-digit hours end, 400-digit hours dur); they failed before the fix, and the mutant `except ValueError` fails all four.
+- M1-r2: kept the retry, per the owner (spec B6 amended in 0db5e53). Added `test_a_search_body_that_cannot_be_decoded_is_retried_then_fails` (3 requests, `attempts == 3`, no cache file). The subtitles test now also asserts 3 requests.
+- PORT, L2-r2, R-A32: left alone.
+- Tests: 294 (289 before).

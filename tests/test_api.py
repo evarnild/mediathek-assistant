@@ -782,6 +782,22 @@ def test_a_body_that_cannot_be_decoded_is_a_failed_request(
     h = mock_client(broken)
     with pytest.raises(RequestFailed) as info:
         h.client.subtitles(SUBTITLE_URL)
-    assert info.value.attempts == 3
+    assert (h.calls, info.value.attempts) == (3, 3)
     assert "DecodingError" in info.value.cause
     assert h.subtitle_files() == []
+
+
+def test_a_search_body_that_cannot_be_decoded_is_retried_then_fails(
+    mock_client: MockClientFactory,
+) -> None:
+    def broken(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, stream=httpx.ByteStream(b"not gzip at all"), headers={"Content-Encoding": "gzip"}
+        )
+
+    h = mock_client(broken)
+    with pytest.raises(RequestFailed) as info:
+        h.client.search(QUERY)
+    assert (h.calls, info.value.attempts) == (3, 3)
+    assert "DecodingError" in info.value.cause
+    assert h.cache_files() == []

@@ -120,7 +120,7 @@ def _time(text: str, frame_rate: float, tick_rate: float) -> float | None:
     """
     try:
         seconds = _seconds(text.strip(), frame_rate, tick_rate)
-    except ValueError:  # int() refuses more than 4300 digits
+    except (ValueError, OverflowError):  # int() refuses 4300+ digits; float() of ~310+ overflows
         return None
     return seconds if seconds is not None and math.isfinite(seconds) else None
 
