@@ -407,3 +407,27 @@ Each behavioural line has the test that fails when it is mutated.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-08: subtasks 1-9 (implementer)
+
+Commits (branch `feat/4-single-agent-baseline`): dependency (`langchain-anthropic` 1.9.0,
+`langchain-core` stays 1.9.2), settings, formatter move, `state.py`, prompt/tools/loop, their tests,
+`mediathek ask`, docs. Tests: 415 pass (was 294), no network, no model.
+
+Shipped as planned: B1-B13 and AC1-AC11. AC12 (live check) is the owner's.
+
+Divergences and decisions:
+- `read` keeps only the cues the model was shown (after the character cut), so a quote can only match
+  text a tool returned (B2). The plan left this open.
+- `run_baseline` takes an extra keyword-only `model_name` (default: the model's `.model`, else
+  `model_strong`) so the stats name the model that ran.
+- `make_model` wraps `ChatAnthropic` without a type-ignore; `tool_choice="answer"` (a tool name) is
+  accepted by `ChatAnthropic.bind_tools` 1.9.0, so no stop was needed. `temperature=0` is untested
+  against the live API (the live check covers it).
+- `wrap_result` defuses `</ tool_result` case-insensitively, with any whitespace after `</`.
+- Quotes whose hit has no item print under `Other quotes:`; `Open questions:` prints only when there
+  are some.
+- The wheel ships `prompts/baseline.md` (checked with `uv build --wheel`).
+- Found by a test: pydantic's `ValidationError` is a `ValueError`, so the `since` handler had to catch it first.
+- `CLAUDE.md`'s command list still says "ask is a stub for now" (the plan limits CLAUDE.md edits to the
+  "Today only" sentence); the owner may want that line changed.

@@ -2,7 +2,7 @@
 id: 4
 slug: single-agent-baseline
 type: feature            # feature | fix | refactor | adjustment | experiment
-status: accepted         # draft | accepted | in-progress | in-review | done | abandoned | deferred
+status: in-review         # draft | accepted | in-progress | in-review | done | abandoned | deferred
 title: The single-agent baseline: mediathek ask answers with one tool-calling agent
 review_tier: reviewed    # ships a model prompt (prompts/**) and prints model output to the user
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
