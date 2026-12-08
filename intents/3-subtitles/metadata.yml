@@ -13,7 +13,7 @@ plan_approved: 2026-12-07 by-agent    # auto: owner "/auto 3" (auto_authorized 2
 live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
-auto_authorized: 2026-12-08 by-agent    # owner: "a /auto 3"
+auto_authorized: 2026-12-08 by-agent    # owner: "/auto 3" (diff read)
 auto_round: 3
 auto_stopped: escalate, owner reads the diff
 follows_up:              # fix only: id of the intent whose change caused this defect, if known
