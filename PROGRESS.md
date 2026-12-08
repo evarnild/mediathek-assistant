@@ -4,7 +4,7 @@
 gates are not kept here: they live in metadata.yml and show in `npm run queue`. -->
 
 mode: SDLC (default)
-current step: 1.1 (§2 api client) done, awaiting review
+current step: 1.1 (§2 api client) merged 2026-12-08 (a4476e6); 1.2 (§3 subtitles) spec and plan approved, build next
 last session: 2026-12-07 — §2 MediathekViewWeb client: `search.py` (query, hits, parsing, cache key), `api.py` (disk cache, one request per second, retries), `mediathek search`, recorded fixtures
 results so far: none yet
 decisions:
@@ -17,4 +17,5 @@ open questions:
 - Langfuse host: cloud or self-hosted (the default is the cloud URL).
 - MediathekViewWeb usage terms: none published as of 2026-12-07. Ask the MediathekView project (or re-check) before the eval runs of steps 3.3-3.4.
 - Loose channel matching: the query `zdf` returned a `ZDF-tivi` hit. The client does not filter on the exact channel; the planner intent decides whether to.
-next: 1.2 subtitles.py
+next: 1.2 subtitles.py (§3, `/auto 3`)
+later: docs/backlog.md (distil a tagger; after session 1)
