@@ -2,7 +2,7 @@
 id: 5
 slug: eval-questions
 type: feature            # feature | fix | refactor | adjustment | experiment
-status: in-review         # draft | accepted | in-progress | in-review | done | abandoned | deferred
+status: done
 title: The eval question set: 20 research questions with what a good answer must contain
 review_tier:             # empty = REVIEW-POLICY.md's path table decides; set only to raise it (attested | reviewed)
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
@@ -11,7 +11,7 @@ intent_accepted: 2026-12-09 by-agent    # owner: "yes /auto 5"
 spec_accepted: 2026-12-09 by-agent    # owner: "yes"
 plan_approved: 2026-12-09 by-agent    # auto: owner "yes /auto 5" (auto_authorized 2026-12-09)
 live_checked: 2026-12-09 by-agent    # owner: "5 live checked" (set approved 2026-12-09, no other edit)
-merged:                  # merge commit hash
+merged: b0d28d8    # 2026-12-09, merged by Claude on the owner's explicit request in chat
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-09 by-agent    # owner: "yes /auto 5"
 auto_round: 2            # /auto only: the review round a stopped run is in, 1 to 3
