@@ -3,11 +3,263 @@
 
 verdict: rework
 tier: reviewed
-reviewed-commit: e35dd60f6ef1b6656d0a93ed49a615da49a22720
-round: 3
+reviewed-commit: 3ef38d1a3610417adb23bd589d8205a8ff47b1c5
+round: 4
 sampled: no
-run: auto
+run: manual
 live-check: owed
+
+**Why this tier.** The path input sets it, and the other two inputs agree:
+- **Paths:** the branch touches `src/mediathek/prompts/baseline.md` and
+  `prompts/baseline_tools.md`, `config.py` and `.env.example`, all Reviewed
+  by path.
+- **Metadata:** `review_tier: reviewed`.
+- **This round:** it has no CRITICAL or HIGH finding.
+
+**Why this verdict.**
+- **Needs rework (mechanical, a test only):** L1, the cap on the
+  validation-problems text is untested.
+- **Nothing needs a decision.** Once L1 is fixed and nothing else turns up,
+  the next round is `escalate`: the tier is Reviewed, so the owner reads
+  the diff.
+- **Round 3's findings are all resolved.**
+- **The run.** This is the owner's by-hand continuation after `/auto` ran
+  out of rounds ("a, then review, konmari, then stop for the live check"),
+  so `run: manual`.
+
+**Sampling.** `npm run sdlc:scan -- --sample-due manual --exclude 4`
+printed `nth attested manual change = 1, every 5, sampled: no`.
+
+**Status.** `metadata.yml` has `status: in-review`, which is correct.
+`auto_round: 3` and `auto_stopped: out of rounds, …` stay as history.
+
+**Main has moved** to 31a40e9 and later: the OUTLINE.md rename, and the §5 and
+§6 intent folders. `git merge-tree --write-tree main HEAD` exits 0, so the
+merge is clean.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. Since e35dd60: the spec amendment a1a4bfe (the owner's decision), four tests and one comment (c660b2e), and Progress below the marker (3ef38d1). The whole branch touches the modules the plan names. |
+| 2 | Type check | pass. It fails only on the owed live check, which is the owner's to clear. |
+| 3 | Behaviour against the spec | pass. B1–B13 were re-read against the code line by line, and the a1a4bfe amendment matches the code. |
+| 4 | Tests prove the behaviour | findings (1): L1. 88 mutants: 81 killed, 7 survived. One survivor is real (B-probcut), four are equivalent (L02, G-pend, H-hdr, B-overflow), and one is prompt prose (P10). |
+| 5 | Conventions | pass. No model or network call in the suite, prompts only in `prompts/`, and model names only from `config`. |
+| 6 | Numbers in prose | Carried: L3, the owner's. Progress's "483 pass (479 before)" matches. |
+| 7 | Documentation | pass: README, .env.example, CLAUDE.md, PROGRESS.md and docs/specs/README.md. |
+| 8 | Guardrails and hygiene | pass. No new dependency, no cap raised, and only sentinel keys. Untrusted text reaches no shell, eval, SQL or HTML. |
+| 9 | Repository-specific footguns | pass. Defusing runs on the exact string sent. The `OverflowError` catch is unreachable but harmless. |
+| 10 | Architecture | pass. The layers hold, and `state.py` is pure. |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 4, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/4-single-agent-baseline/review.md → ## Live check, then set live_checked: <date> in intents/4-single-agent-baseline/metadata.yml.
+  note:  22 file(s), 3033 line(s) changed outside intents/.
+exit: 1
+```
+
+The only error is the owed live check, which is the owner's to clear.
+
+## Findings
+
+### LOW
+
+- **LOW (L1)** `src/mediathek/baseline.py:208-211` (`_problems`,
+  `)[:_ERROR_MAX]`). **The 300-character cap on the validation-problems text
+  is untested.**
+  - **It is reachable.** A draft with 10 bad groups gives 1,468 characters,
+    which the cap cuts to 300.
+  - **What the cap guards.** The text goes back to the model in
+    `invalid_arguments` and `invalid_answer`, and it counts toward the token
+    estimate.
+  - **Mutant B-probcut** (`)[:_ERROR_MAX]` → `)`) survives all 483 tests.
+  - **Needs rework (a test only):** send an `answer` call whose draft has
+    many invalid entries, for example 10 groups
+    `{"label": 1, "items": [{"hit_id": 1}]}`. Assert that the text inside
+    `error: invalid answer (…)` is exactly 300 characters.
+
+- **Still open, worth a look (the owner's, above the Progress marker):**
+  - **L3: stale size estimates.**
+    - The plan says `baseline.py` lands under roughly 350 lines; it is 461.
+    - The plan says `cli.py` grows by about 80; it grew by 98.
+    - The spec says the loop is about 80 lines; it is about 149.
+  - **L4: bare-domain links.** `evil.example/x` passes, as amended B2
+    allows.
+  - **New: an AC11 wording slip.** AC11 says `baseline` imports "`api`,
+    `state`, `config` and `tracing` only". It also imports `search` and
+    `subtitles`, which the intent and the plan allow.
+
+**Survivors** (exact old → new):
+
+| Mutant | File:line | Old | New | Kind |
+| --- | --- | --- | --- | --- |
+| B-probcut | baseline.py:211 | `    )[:_ERROR_MAX]` (end of `_problems`) | `    )` | **real: L1** |
+| B-overflow | baseline.py:162 | `except (ValueError, OverflowError):` | `except ValueError:` | equivalent: `date.fromisoformat` raises only `ValueError` (probed) |
+| P10 | baseline_tools.md:51 | `error: unknown hit id (use an id from a search result of this run)` | `error: unknown hit id` | prompt prose: for the diff read |
+| L02 | baseline.py:103 | the `re.sub(r"<!--.*?-->", …)` line | removed | equivalent |
+| G-pend | baseline.py:391 | `self.state.pending_chars += sum(` | `= sum(` | equivalent |
+| H-hdr | baseline_tools.md:3 | the header comment | with `{zz} ## bogus` planted | equivalent: the comment is stripped before parsing |
+
+**Round-3 survivors re-applied on 3ef38d1.** All are KILLED:
+- R02 by `test_the_search_tool_names_the_bad_field_in_an_invalid_arguments_error`;
+- R19 by `test_invalid_arguments_text_is_loaded_on_the_loop_path`;
+- R20 by `test_the_loop_names_the_bad_field_in_an_invalid_arguments_error`;
+- R21 by `test_invalid_subtitles_arguments_are_framed_as_subtitles`.
+
+**Whole-branch regression sample.** 78 mutants were KILLED:
+- 20 in `state.py`;
+- 38 in `baseline.py`;
+- 15 in `cli.py`;
+- 5 in `config.py`.
+
+The reviewer's report lists each mutant with its killing test. It was
+returned to the coordinator in this run and is summarised here.
+
+**The a1a4bfe amendment against the code.** Everything it calls layout is in
+code:
+- the labels `:144`, `:149` and `:150`;
+- the separator `:153`;
+- the `…` `:142`;
+- the cue prefix `:194`;
+- the frame `:132` and its `"unknown"` name `:382`.
+
+The prompt file holds none of these. No text the spec lists as prompt text is
+in code.
+
+**What the owner's diff read should focus on:**
+- **`src/mediathek/prompts/baseline.md`** (18 lines): the untrusted-data
+  paragraph, the honesty line, "never supply links", the quote instructions,
+  and "answer in the question's language".
+- **`src/mediathek/prompts/baseline_tools.md`:** every text the model reads,
+  including the B4 error texts. P10's hint is pure wording.
+- **The layout that lives in code** by decision a.
+- **`config.py`'s three new limits** and `.env.example`.
+
+**KonMari note (within reach):**
+- `TEXTS["invalid_arguments"].format(problems=_problems(error))` repeats at
+  `:161` and `:386`.
+- `TEXTS[…].format(detail=error)[:_ERROR_MAX]` repeats at `:168` and `:189`.
+- `_problems` repeats `cli._describe`'s format. A shared helper would need a
+  core home, which is a layering choice.
+
+## Not checked
+
+- **Real `ChatAnthropic` behaviour:**
+  - `temperature=0`;
+  - the forced `tool_choice`;
+  - the `usage_metadata` keys;
+  - the retries;
+  - the tool_use and tool_result pairing after an invalid answer or a
+    `not_run` reply.
+- **The chars ÷ 3 estimate on real German text.** It decides whether the
+  200,000 budget holds.
+- **Real Langfuse nesting.**
+- **Answer quality:**
+  - the unsupported rate;
+  - the language;
+  - how often a bare `## ` appears;
+  - whether the model quotes from the subtitles.
+- **The UTF-8 reconfigure on a real Windows pipe.**
+- **The prompt files' wording** and their resistance to injection: the
+  owner's diff read, and step 3.5.
+- **Not probed:** lone surrogates, format characters and full-width
+  `ｈｔｔｐ`.
+- **Not re-run:** the N0x link-removal set and B75n/m. They are unchanged
+  since round 2, and sampled.
+
+## Live check
+
+- **Why it is owed:**
+  - Rule 1: `cli.py` and `baseline.py` are runtime paths.
+  - Rule 3: real `ChatAnthropic` behaviour, the token estimate, Langfuse
+    nesting, and real redirected output on Windows.
+- **When:** on the final reviewed commit, after the L1 rework.
+- **Setup:**
+  1. In `C:/Users/eric/src/mediathek-assistant-wt/4-single-agent-baseline`,
+     put `ANTHROPIC_API_KEY`, `LANGFUSE_PUBLIC_KEY` and
+     `LANGFUSE_SECRET_KEY` (and `LANGFUSE_HOST` if not the default) in
+     `.env`.
+  2. Run `uv run mediathek config`. You should see
+     `anthropic_api_key: set` and `tracing: on`.
+- **Step 1: three questions (AC12).**
+  - Run `uv run mediathek ask "<a simple lookup>"`, then a breadth question,
+    then one with little coverage. Use your own questions, not eval
+    questions.
+  - You should see:
+    - the question, then `## <label>` groups (a bare `## ` means an empty
+      label);
+    - items as `- YYYY-MM-DD  CHANNEL  mm:ss  title — summary`, with a real
+      broadcaster link indented under each;
+    - a `[hh:mm:ss] "…"` quote under an item in at least one answer. A quote
+      without an item prints under `Other quotes:`, with its title and link.
+    - `Open questions:` only when there are any;
+    - then `complete` or `partial: <reason>`, the stats line, optionally
+      `n unsupported claims dropped`, and last
+      `Prototype on public film-list data (MediathekViewWeb); not a ZDF system.`;
+    - no traceback;
+    - `<in>+<out>` under 200,000;
+    - no link in a summary, a label or an open question.
+- **Step 2: Langfuse.** You should see 3 traces named `mediathek-baseline`,
+  each with the question as input and the model and `search`/`subtitles`
+  calls nested under it.
+- **Step 3: `--json` to a file.**
+  1. Run `uv run mediathek ask "<a question whose sources have umlauts>" --json > out.json`.
+  2. Then run `uv run python -c "import json; d=json.load(open('out.json', encoding='utf-8')); print(sorted(d), d['answer']['complete'])"`.
+  3. You should see no `UnicodeEncodeError`, then `['answer', 'stats']`
+     followed by `True` or `False`.
+  4. Delete `out.json` afterwards.
+- **Step 4: the blank key.**
+  - In Git Bash, run `ANTHROPIC_API_KEY= uv run mediathek ask "x"; echo "exit $?"`.
+  - In PowerShell, comment out the key in `.env`, run
+    `uv run mediathek ask "x"; echo "exit $LASTEXITCODE"`, then restore the
+    key.
+  - You should see `ask failed: ANTHROPIC_API_KEY is not set (see .env.example)`,
+    then `exit 1`, and no new Langfuse trace.
+
+## Verified myself vs. taken on trust
+
+**Coordinator, re-run** (in the worktree at 3ef38d1):
+- `npm run verify` exited 0: kit tests 375/375, ruff "All checks passed!",
+  "75 files already formatted", mypy "no issues found in 24 source files",
+  pytest 483 passed. This matches.
+- `npm run check:intent`: FAIL only on the owed live check, with 22 files
+  and 3033 lines. This matches.
+- **The survivors:** B-probcut, B-overflow and P10 were re-applied by byte
+  replacement against the full `uv run pytest -q -x` and restored by copy.
+  All SURVIVED, matching. L02 and G-pend were re-run in round 3 with the
+  same result. H-hdr was not re-run.
+- **The round-3 kills:** R02, R19, R20 and R21 were re-applied. All are
+  KILLED, by the tests named above.
+- `git status --short` was clean afterwards.
+
+**Reviewer, ran itself:**
+- `verify`, `check:intent`, `sdlc:scan` (`sampled: no`), `size:baseline`
+  (`{}`) and `git merge-tree` (exit 0);
+- 88 mutants, restored by copy with a byte-equality assert;
+- probes with no network: `fromisoformat` overflow, and the 1,468 → 300
+  characters `_problems` cap;
+- line counts;
+- `baseline.py`, `state.py`, `cli.py` and both prompt files, read in full.
+
+**Taken on trust:**
+- that `tool_choice="answer"` and `temperature=0` work on the live API;
+- that Langfuse renders one trace per root chain.
+
+# Round 3 (history)
+
+- verdict: rework
+- tier: reviewed
+- reviewed-commit: e35dd60f6ef1b6656d0a93ed49a615da49a22720
+- round: 3
+- sampled: no
+- run: auto
+- live-check: owed
 
 **Why this tier.** The path input sets it, and the other two inputs agree:
 - **Paths:** this round changes `src/mediathek/prompts/baseline_tools.md`,
