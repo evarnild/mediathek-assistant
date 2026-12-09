@@ -74,6 +74,7 @@ class SearchResult(BaseModel):
     filtered_out: int
     total: int | None
     from_cache: bool
+    other_channel: int = 0
 
 
 def format_duration(seconds: int | None) -> str:
@@ -180,6 +181,9 @@ def parse_response(raw: Any, query: SearchQuery, *, from_cache: bool) -> SearchR
 
     Interpretation (spec): the service has no date field, so `since` is a client-side
     filter. Dropped hits are counted in `filtered_out`; no further page is fetched.
+    The service matches the channel as a substring ("ZDF" also finds "ZDF-tivi"), so the
+    exact match (equal after casefold) is a client-side filter too, checked before `since`
+    and counted in `other_channel`; no further page is fetched either.
     """
     if not isinstance(raw, dict):
         raise MalformedResponse("response is not a JSON object")
@@ -193,10 +197,13 @@ def parse_response(raw: Any, query: SearchQuery, *, from_cache: bool) -> SearchR
     hits: list[Hit] = []
     skipped = 0
     filtered_out = 0
+    other_channel = 0
     for item in results:
         hit = _parse_hit(item)
         if hit is None:
             skipped += 1
+        elif query.channel is not None and hit.channel.casefold() != query.channel.casefold():
+            other_channel += 1
         elif query.since is not None and hit.broadcast_at.date() < query.since:
             filtered_out += 1
         else:
@@ -210,4 +217,5 @@ def parse_response(raw: Any, query: SearchQuery, *, from_cache: bool) -> SearchR
         filtered_out=filtered_out,
         total=total if isinstance(total, int) and not isinstance(total, bool) else None,
         from_cache=from_cache,
+        other_channel=other_channel,
     )

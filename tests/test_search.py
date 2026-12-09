@@ -85,7 +85,11 @@ def test_build_request_matches_recorded_request() -> None:
 
 
 def test_parse_recorded_hits() -> None:
-    result = parse_response(fixture_response("hits_hitzewelle_zdf.json"), QUERY, from_cache=False)
+    result = parse_response(
+        fixture_response("hits_hitzewelle_zdf.json"),
+        SearchQuery(terms="hitzewelle"),
+        from_cache=False,
+    )
     assert [h.title for h in result.hits] == [
         "Versumpft (S01/E17)",
         "Hitzewelle (S07/E05)",
@@ -275,3 +279,23 @@ def test_cache_key_ignores_since() -> None:
 )
 def test_format_duration(seconds: int | None, text: str) -> None:
     assert format_duration(seconds) == text
+
+
+def test_channel_filter_keeps_only_that_channel() -> None:
+    result = parse_response(fixture_response("hits_hitzewelle_zdf.json"), QUERY, from_cache=False)
+    assert [h.title for h in result.hits] == [
+        "Hitzewelle (S07/E05)",
+        "Hitzewelle (S07/E05) (Audiodeskription)",
+    ]
+    assert {h.channel for h in result.hits} == {"ZDF"}
+    assert result.other_channel == 1
+
+
+def test_without_a_channel_every_channel_stays() -> None:
+    result = parse_response(
+        fixture_response("hits_hitzewelle_zdf.json"),
+        SearchQuery(terms="hitzewelle"),
+        from_cache=False,
+    )
+    assert len(result.hits) == 3
+    assert result.other_channel == 0

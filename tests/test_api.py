@@ -61,7 +61,8 @@ def test_cached_result_applies_since_without_a_request(mock_client: MockClientFa
     h = mock_client(ok)
     h.client.search(QUERY)
     result = h.client.search(QUERY.model_copy(update={"since": date(2026, 12, 6)}))
-    assert (h.calls, result.from_cache, len(result.hits), result.filtered_out) == (1, True, 1, 2)
+    assert (h.calls, result.from_cache, len(result.hits), result.filtered_out) == (1, True, 0, 2)
+    assert result.other_channel == 1
 
 
 def test_refresh_refetches(mock_client: MockClientFactory) -> None:
