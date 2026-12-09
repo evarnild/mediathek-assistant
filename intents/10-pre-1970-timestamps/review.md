@@ -179,3 +179,13 @@ conversion can raise nothing but `OverflowError` and `ValueError`.
   - Both were restored by copy, and `git status --short` is clean.
 - **Taken on trust:** that `fromtimestamp` works for this value on Linux
   (general knowledge, not run).
+
+## KonMari check
+
+- **Outcome:** `nothing to tidy` (`konmari.md`, 544046b, base e3f3094). No
+  tidy-up commits, so there are no mutants to re-apply, no size ceilings to
+  check and no KonMari commits for the reviewer to read.
+- **Coordinator, re-run:** `npm run verify` exit 0, `649 passed` (same as the
+  review), mypy "no issues found in 35 source files", ruff clean.
+- **Coordinator, re-run:** `npm run check:intent` reports one error, the live
+  check owed and not recorded, as expected at this stop; nothing else.
