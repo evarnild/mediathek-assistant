@@ -229,17 +229,9 @@ def make_tools(
 ) -> dict[str, StructuredTool]:
     """The three tools by name. `answer` is never invoked: the loop reads its arguments."""
 
-    channels = ", ".join(settings.planner_channels)
-    search_args = create_model(
-        "SearchArgs",
-        __base__=SearchArgs,
-        channel=(
-            str | None,
-            Field(
-                default=None, description=TEXTS["search.channel"].replace("{channels}", channels)
-            ),
-        ),
-    )
+    described = TEXTS["search.channel"].replace("{channels}", ", ".join(settings.planner_channels))
+    field: Any = (str | None, Field(default=None, description=described))
+    search_args = create_model("SearchArgs", __base__=SearchArgs, channel=field)
 
     def search(**arguments: Any) -> str:
         return wrap_result("search", _search(state, client, SearchArgs(**arguments)))
