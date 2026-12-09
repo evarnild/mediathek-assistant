@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 SearchField = Literal["title", "topic", "description"]
 ALL_FIELDS: tuple[SearchField, ...] = ("title", "topic", "description")
+TERMS_MAX = 200
 
 
 class MediathekError(Exception):
@@ -35,7 +36,9 @@ class SearchQuery(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    terms: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    terms: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TERMS_MAX)
+    ]
     fields: Annotated[tuple[SearchField, ...], Field(min_length=1)] = ALL_FIELDS
     channel: str | None = None
     # Earliest broadcast date, inclusive. Filtered on the client side: see parse_response.

@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from mediathek.search import Hit, SearchQuery
+from mediathek.search import TERMS_MAX, Hit, SearchQuery
 from mediathek.subtitles import Cue
 
 OPEN_QUESTIONS_MAX = 5
@@ -215,7 +215,6 @@ def build_answer(
 # --- the graph's state (§8) ---------------------------------------------------------------
 
 BRIEF_TEXT_MAX = 300
-BRIEF_TERMS_MAX = 200  # the `SearchQuery.terms` limit
 QUESTION_MAX = 2_000
 
 _Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -233,10 +232,10 @@ class Brief(BaseModel):
 
     goal: Annotated[_Text, Field(max_length=BRIEF_TEXT_MAX, description="what this search is for")]
     terms_de: Annotated[
-        _Text, Field(max_length=BRIEF_TERMS_MAX, description="German query terms, one string")
+        _Text, Field(max_length=TERMS_MAX, description="German query terms, one string")
     ]
     terms_en: Annotated[
-        _Text, Field(max_length=BRIEF_TERMS_MAX, description="English query terms, one string")
+        _Text, Field(max_length=TERMS_MAX, description="English query terms, one string")
     ]
     channel: str | None = Field(
         default=None, description="one channel from the allowed list, or null for any"
