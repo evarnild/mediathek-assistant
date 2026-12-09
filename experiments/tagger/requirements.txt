@@ -1,7 +1,7 @@
 # Experiment-only dependencies (§6). NOT part of the product's pyproject.toml and not
 # installed by `npm run verify`. Install on the owner's machine / the notebook GPU only:
 #   pip install -r experiments/tagger/requirements.txt
-# Pin exact versions when the owner first runs it (record them in README.md).
+# Pin exact versions when the owner first runs it (record them in notes/distillation.md).
 anthropic        # the paid teacher run (label.py run)
 torch            # pick the build the notebook image ships; do not reinstall on Colab
 transformers

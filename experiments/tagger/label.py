@@ -247,7 +247,10 @@ def main(argv: list[str] | None = None) -> int:
             else DATA_DIR / "labels.jsonl"
         )
         write_sheet(draw_sample(read_jsonl(source)), args.out)
-        print(f"wrote {args.out} from {source}: fill `correct` with y or n")
+        print(
+            f"wrote {args.out} from {source}: fill `topics` (a|b) and `genre` for every row, "
+            "then run score-sheet"
+        )
     else:
         with args.sheet.open(encoding="utf-8", newline="") as handle:
             teacher = {r["id"]: r["labels"] for r in read_jsonl(args.labels)}
