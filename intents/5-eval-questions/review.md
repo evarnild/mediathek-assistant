@@ -1,13 +1,191 @@
 <!-- generated-by: mediathek-assistant/review@0.3.0 -->
 # §5 review — The eval question set: 20 research questions with what a good answer must contain
 
-verdict: escalate
+verdict: rework
 tier: reviewed
-reviewed-commit: 3fe7580582094202d79ede077606370f60d53600
-round: 2
+reviewed-commit: 3ab89400a59d6369db661b685f6d09df25f95332
+round: 3
 sampled: no
-run: auto
+run: manual
 live-check: owed
+
+**Why this tier.** Reviewed. By the path table alone it would be Attested
+(`src/mediathek/evalset.py` is not a Reviewed path, and `evals/questions.yaml`
+is not the judge's rubric), but round 1's HIGH findings raised it, and nothing
+lowers a tier. `review_tier` is empty.
+
+**Why this verdict.** Rework, for two LOW findings with mechanical fixes.
+Without them the verdict would be `escalate` (Reviewed tier).
+- **Why a round was needed.** §4 merged (f9e6c0e), and the owner asked for the
+  rebase of §5 onto main and a review round. The rebase rewrote every hash, so
+  round 2's `reviewed-commit` 3fe7580 is no longer an ancestor, and the ship
+  dry-run had also blocked on the post-review `approved:` line.
+- **The rebase is correct.** `git range-diff 3ceb222..287e882 main..828bde0`
+  shows 20 of 21 commits as `=`; only `1c0059e` (was `63cf031`) differs, in
+  the two conflict hunks:
+  - `PROGRESS.md`: main's `next: 1.4 …` dropped, §5's `eval set:` line kept,
+    `next: 2.1 state.py and planner`;
+  - `docs/specs/README.md`: row 1.3 links §4, row 1.4 links §5.
+- **Nothing of §4's lost or duplicated.** Against main, the shared files
+  (`CLAUDE.md`, `docs/architecture.md`, `tests/test_architecture.py`,
+  `pyproject.toml`, `uv.lock`) gain only §5's lines. `uv lock --check` exits 0.
+- **§5's content is unchanged.** `evalset.py`, `test_evalset.py`, `evals/*`,
+  `docs/architecture.md`, `test_architecture.py` and the intent folder have
+  the same blobs as the pre-rebase tip 287e882. Against round 2's reviewed
+  commit, the only content change in `evals/`, `evalset.py` and
+  `test_evalset.py` is `approved:` → `approved: "2026-12-09"`.
+- **3ab8940** adds `evalset` to `CLAUDE.md`'s "Today only" sentence and marks
+  the set approved in `PROGRESS.md`.
+- **Interaction with §4.** Nothing imports `evalset` or `yaml` besides
+  `evalset.py`; `evalset` reads no `Settings`; the architecture test passes.
+
+**Sampling.** `npm run sdlc:scan -- --sample-due manual --exclude 5` printed
+`nth attested manual change = 1, every 5, sampled: no`.
+
+**Main.** `git merge-tree --write-tree main HEAD` exited 0.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. The rebase added no scope; 3ab8940 is the `CLAUDE.md` follow-through the plan asked of "whichever merges second". |
+| 2 | Type check | pass. PASS, with the live check recorded. |
+| 3 | Behaviour against the spec | pass. The committed file loads: 20 questions, 7/7/6, holdout 2/2/1 (`q01 q02 q08 q09 q15`), 4 English; 10 candidates load non-strict; AC10's `approved: "2026-12-09"` is set and `live_checked` recorded. |
+| 4 | Tests prove the behaviour | pass. 20 of 20 sampled mutants killed. |
+| 5 | Conventions | pass. No network or model call. |
+| 6 | Numbers in prose | findings (LOW, worth a look). Progress cites pre-rebase hashes and suite totals. |
+| 7 | Documentation | findings (1 LOW). The `CLAUDE.md` dependency sentence is stale. |
+| 8 | Guardrails and hygiene | pass. `plan.md:102-104` justifies pyyaml and types-PyYAML; no secrets in `evals/`; `safe_load` is proven (S8). |
+| 9 | Repository-specific footguns | pass. The list is empty on this branch. |
+| 10 | Architecture | findings (1 LOW). `konmari.md` hashes. The layer tables agree in `CLAUDE.md`, `docs/architecture.md` and `tests/test_architecture.py`. |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: PASS (intent 5, feature)
+  note:  12 file(s), 1140 line(s) changed outside intents/.
+exit: 0
+```
+
+## Findings
+
+- **LOW 1** `CLAUDE.md:14-15`: "`pyproject.toml` installs only what the code
+  already imports (today pydantic, pydantic-settings, langfuse,
+  langchain-core, httpx, langchain-anthropic; dev: ruff, mypy, pytest)" leaves
+  out `pyyaml` (imported by `evalset.py:14`) and `types-pyyaml`, which this
+  branch adds. Round 2's carried LOW 10.
+  - **Needs rework:** append `pyyaml` to the runtime list and `types-pyyaml`
+    to the dev list. It must be a commit before the next review: a
+    post-review `CLAUDE.md` commit blocks `deliver`.
+- **LOW 2** `intents/5-eval-questions/konmari.md`: `base: 69e7f76` and the four
+  listed commits name pre-rebase hashes no longer on the branch. Equivalents
+  from the range-diff: `69e7f76` → `6d4bd24`, `8e7cad9` → `aae3792`,
+  `de7a430` → `3a3f01f`, `afc8f20` → `a405895`, `a1e587f` → `4647211`. It
+  doesn't block delivery: a simulation of `deliver-lib.mjs`'s
+  `checkPreconditions` with reviewed-commit = HEAD returns `ok`, because the
+  KonMari commits sit before the reviewed commit.
+  - **Needs rework:** replace the five hashes, with a note that they were
+    updated after the rebase onto 6791296.
+- **LOW 3, worth a look** `plan.md:240,247,248`: Progress cites `f559d1a` (now
+  `777589d`) and suite totals of 369 and 384, true on the pre-§4 base. Progress
+  is append-only: add a one-line "after the rebase" entry (commits renamed,
+  suite 574 passed, 90 in `test_evalset.py`).
+
+Nit: N11 from round 2 (`except Exception` is equivalent) still stands.
+
+## Mutants this round
+
+A sample of round 2's set plus 8 new, on `src/mediathek/evalset.py`, each
+applied after a backup copy (pattern count asserted 1, diff asserted
+non-empty), run against all 574 tests, restored by byte copy.
+
+| Mutant | Line | Change | Result | Killing test(s) |
+| --- | --- | --- | --- | --- |
+| S1 | `:37` | drop `^` in `ID_PATTERN` | KILLED | `test_each_schema_rule_is_rejected[id-xq05]` |
+| S2 | `:37` | drop `$` | KILLED | `test_each_schema_rule_is_rejected[id-q050]` |
+| S3 | `:39` | `_ISO_DATE` unanchored | KILLED | `test_bad_header_dates_in_raw_yaml[…T00:00:00"]` |
+| S5 | `:53-54` | datetime guard in `_iso_date` removed | KILLED | `test_bad_header_dates_in_raw_yaml[…]` |
+| S6 | `:59` | `raise` → `return value` | KILLED | `test_bad_header_dates_in_raw_yaml[…]`, `test_bad_since_in_raw_yaml[86400]` |
+| S7 | `:76-77` | datetime guard in `_approved` removed | KILLED | `test_bad_header_dates_in_raw_yaml[approved: 2026-12-10 10:00:00]` |
+| S8 | `:167` | `safe_load` → `full_load` | KILLED | `test_a_python_tuple_tag_is_rejected` |
+| S9 | `:210` | "expected a list" append removed | KILLED | `test_questions_must_be_a_list` |
+| N1 | `:168` | `ValueError` dropped from catch | KILLED | `test_bad_header_dates_in_raw_yaml[…2026-02-30]` (4 failed) |
+| N2 | `:168` | `RecursionError` dropped | KILLED | `test_deeply_nested_input_is_an_eval_set_error` |
+| N3 | `:64` | `bool \| float` → `float` | KILLED | `test_a_bad_version_or_as_of_is_rejected` |
+| N6 | `:135` | version before-validator dropped | KILLED | `test_a_bad_version_or_as_of_is_rejected` |
+| R1 | `:40` | ` by-agent` suffix disallowed | KILLED | `test_unquoted_yaml_dates_load` |
+| R2 | `:84` | real-date check in `_approved` removed | KILLED | `test_a_bad_approved_is_rejected[2026-13-01]` |
+| R3 | `:142` | `holdout()` filter inverted | KILLED | `test_holdout_and_tuning_views`, `test_the_committed_set_is_valid` |
+| R4 | `:236` | `strict` ignored | KILLED | `test_a_broken_mix_fails_strictly_and_passes_loosely[…]` (10 failed) |
+| R5 | `:31` | `ENGLISH_MIN` 4 → 3 | KILLED | `test_a_broken_mix_fails_strictly_and_passes_loosely[3 english]` |
+| R6 | `:226` | duplicate-id check removed | KILLED | `test_a_duplicate_id_is_named` |
+| R7 | `:234` | header problems dropped | KILLED | `test_an_unknown_header_key_is_rejected`, … (7 failed) |
+| R8 | `:74` | empty-string `approved` no longer None | KILLED | `test_an_empty_approved_is_none` |
+
+**Survivors:** none. **Mutants a rework must kill:** none; the rework is docs
+and record only.
+
+## Not checked
+
+- Round 2's mutants S4, N4, N5, N7–N10 and round 1's count-constant mutants
+  were not re-run: the code blobs are identical to the reviewed state.
+- The quality of the questions and criteria: the owner's judgement, given in
+  the live check.
+- `deliver`'s real run and its `verify` on main.
+- The top-level `README.md` was not re-read for an eval-set mention.
+
+## Live check
+
+- **Owed** under rule 3 and AC10 (the owner's content check), and **already
+  done**: `live_checked: 2026-12-09 by-agent` (owner: "5 live checked") and
+  `approved: "2026-12-09"`.
+- **No rerun needed.** The rebase left `evals/questions.yaml` and
+  `evals/candidates.yaml` byte-identical to what the owner approved; the
+  loader and its tests are unchanged. `live_checked` stays valid through the
+  rework as long as `evals/` is not touched.
+
+## Verified myself vs. taken on trust
+
+**Coordinator, re-run** (in the worktree at 3ab8940):
+- `npm run verify` exited 0 with pytest 574 passed. This matches.
+- `npm run check:intent`: PASS, 12 files, 1140 lines. This matches.
+- S8 (`safe_load` → `full_load`) KILLED by
+  `test_a_python_tuple_tag_is_rejected`; R3 (`holdout()` inverted) KILLED by
+  `test_holdout_and_tuning_views` and `test_the_committed_set_is_valid`. Both
+  restored by copy. This matches.
+- `git diff 3fe7580 HEAD -- evals src/mediathek/evalset.py
+  tests/test_evalset.py`: one file, `evals/questions.yaml`, 1 line. This
+  matches.
+- `CLAUDE.md:14-15` lacks pyyaml and types-pyyaml; `konmari.md` names
+  69e7f76, 8e7cad9, de7a430, afc8f20, a1e587f; `git log -1` on 6d4bd24,
+  aae3792, 3a3f01f, a405895 and 4647211 shows the matching subjects
+  (round 2 review, the two tidy-ups, their two reverts). This matches.
+- `git status --short` was clean afterwards.
+
+**Reviewer, ran itself (at 3ab8940):** `verify` (574 passed, kit 375/375,
+mypy no issues in 26 files), `check:intent`, `uv lock --check`, `git
+merge-tree`, the range-diff and blob comparisons, both data files loaded,
+`npm run deliver -- 5 --dry-run` from the main checkout (stops on the old
+`reviewed-commit` not being an ancestor, as expected; main's `git status`
+clean before and after), a `checkPreconditions` simulation in a throwaway
+script, `sdlc:scan`, and the 20 mutants, each restore checked with `cmp`.
+
+**Taken on trust:** the owner's words recorded in `metadata.yml` comments
+("5 live checked", "set approved 2026-12-09, no other edit"); the second is
+consistent with the diff.
+
+# Round 2 (history)
+
+- verdict: escalate
+- tier: reviewed
+- reviewed-commit: 3fe7580582094202d79ede077606370f60d53600
+- round: 2
+- sampled: no
+- run: auto
+- live-check: owed
 
 **Why this tier.** By the path table alone this would be Attested. Round 1's
 HIGH findings raised it to Reviewed, and nothing lowers a tier, so the owner
