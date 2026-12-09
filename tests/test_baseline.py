@@ -1183,5 +1183,5 @@ def test_search_accepts_a_null_channel_and_sends_no_channel_query(
     assert not str(out).startswith("error")
     assert len(seen) == 1
     assert all(q.get("fields") != ["channel"] for q in json.loads(seen[0].content)["queries"])
-    schema = tools["search"].args_schema.model_json_schema()  # type: ignore[union-attr]
+    schema = tools["search"].args_schema.model_json_schema()
     assert {"type": "null"} in schema["properties"]["channel"]["anyOf"]
