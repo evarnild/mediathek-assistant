@@ -7,9 +7,9 @@ with the gap stated; it never raises for a bad or missing plan.
 
 import json
 import warnings
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from importlib.resources import files
-from typing import Any
+from typing import Any, Protocol
 
 from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models import BaseChatModel
@@ -25,7 +25,11 @@ GAP_MAX = 300  # B9: characters of the problems or of the error message in a gap
 
 NO_PLAN = "plan: the reply carried no plan (no `Plan` tool call)"
 
-PlannerNode = Callable[[GraphState, RunnableConfig], dict[str, Any]]
+
+class PlannerNode(Protocol):
+    """A LangGraph node taking the state and the run's config."""
+
+    def __call__(self, state: GraphState, config: RunnableConfig) -> dict[str, Any]: ...
 
 
 def load_planner_prompt() -> str:
