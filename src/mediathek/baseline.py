@@ -165,7 +165,7 @@ def _search(state: RunState, client: MediathekClient, args: SearchArgs) -> str:
     try:
         result = client.search(query)
     except MediathekError as error:
-        return TEXTS["search_failed"].format(detail=error)[:_ERROR_MAX]
+        return _client_error("search_failed", error)
     state.seen.update({hit.id: hit for hit in result.hits})
     if not result.hits:
         return TEXTS["no_hits"]
@@ -186,7 +186,7 @@ def _subtitles(
     except SubtitlesUnavailable:
         return TEXTS["subtitles_unavailable"]
     except MediathekError as error:
-        return TEXTS["subtitles_failed"].format(detail=error)[:_ERROR_MAX]
+        return _client_error("subtitles_failed", error)
     lines: list[str] = []
     used = 0
     shown = 0
@@ -214,6 +214,11 @@ def _problems(error: ValidationError) -> str:
 def _invalid_arguments(error: ValidationError) -> str:
     """The reply to a tool call whose arguments do not validate (spec B4)."""
     return TEXTS["invalid_arguments"].format(problems=_problems(error))
+
+
+def _client_error(name: str, error: MediathekError) -> str:
+    """The text `name` with the client's error as `{detail}`, cut like every error text."""
+    return TEXTS[name].format(detail=error)[:_ERROR_MAX]
 
 
 def make_tools(
