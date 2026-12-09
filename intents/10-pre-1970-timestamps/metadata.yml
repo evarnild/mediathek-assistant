@@ -10,7 +10,7 @@ review_tier:             # empty = REVIEW-POLICY.md's path table decides; set on
 intent_accepted: 2026-12-09 by-agent    # owner: "yes /auto 10"
 spec_accepted:           # feature only
 plan_approved: 2026-12-09 by-agent    # auto: owner "yes /auto 10" (auto_authorized 2026-12-09)
-live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
+live_checked: 2026-12-09 by-agent    # owner: "10 live checked /deliver 10"
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-09 by-agent    # owner: "yes /auto 10"
