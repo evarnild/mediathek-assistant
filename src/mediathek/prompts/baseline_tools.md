@@ -1,6 +1,8 @@
 <!-- Every text the baseline's model reads besides the system prompt (baseline.md): tool and
 argument descriptions, and the messages the loop sends back. One `## <name>` section per text.
-`{problems}` and `{reminder}` are filled in by the loop. -->
+Placeholders, filled in by `baseline.py`: `{problems}` (the validation problems: the
+tools and the loop), `{reminder}` (the loop, in `invalid_answer`), `{detail}` (the client's
+error text: the tools) and `{count}` (the number of cut cues: the subtitles tool). -->
 
 ## search
 Search the Mediathek film list. Returns one line per programme: id, date, channel, duration, title, topic, whether subtitles exist, and the start of the description.

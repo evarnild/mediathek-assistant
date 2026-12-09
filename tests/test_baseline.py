@@ -1034,3 +1034,42 @@ def test_the_unknown_tool_text_is_loaded(
     model = scripted(reply(("shell", {})), reply(ANSWER))
     run(mock_client, model)
     assert "<<no_such_tool>>" in str(model.calls[1].messages[-1].content)
+
+
+# -- round 3: the argument-validation error path of the loop ----------------------------------
+
+
+def test_invalid_arguments_text_is_loaded_on_the_loop_path(
+    mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_sentinels(monkeypatch, "invalid_arguments")
+    model = scripted(reply(("search", {"terms": "x", "size": 0})), reply(ANSWER))
+    run(mock_client, model)
+    assert "<<invalid_arguments>>" in str(model.calls[1].messages[-1].content)
+
+
+def test_the_loop_names_the_bad_field_in_an_invalid_arguments_error(
+    mock_client: MockClientFactory,
+) -> None:
+    model = scripted(reply(("search", {"terms": "x", "size": 0})), reply(ANSWER))
+    run(mock_client, model)
+    message = str(model.calls[1].messages[-1].content)
+    assert message.startswith('<tool_result tool="search">error: invalid arguments (size:')
+
+
+def test_the_search_tool_names_the_bad_field_in_an_invalid_arguments_error(
+    mock_client: MockClientFactory,
+) -> None:
+    tools, _ = tools_for(mock_client)
+    text = tools["search"].invoke({"terms": ""})
+    assert text.startswith('<tool_result tool="search">error: invalid arguments (terms:')
+
+
+def test_invalid_subtitles_arguments_are_framed_as_subtitles(
+    mock_client: MockClientFactory,
+) -> None:
+    model = scripted(reply(("subtitles", {})), reply(ANSWER))
+    run(mock_client, model)
+    message = str(model.calls[1].messages[-1].content)
+    assert message.startswith('<tool_result tool="subtitles">error: invalid arguments (')
+    assert "hit_id" in message
