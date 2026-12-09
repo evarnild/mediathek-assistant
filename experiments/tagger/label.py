@@ -152,11 +152,11 @@ def label_run(
             "blocks": list(reply.blocks),
             "cut_off": was_cut,
         }
-        if was_cut:
-            cut_off += 1
-            append_jsonl(dropped_path, {**meta, "raw": reply.text})
-        elif label is None:
-            dropped += 1
+        if label is None:
+            if was_cut:
+                cut_off += 1
+            else:
+                dropped += 1
             append_jsonl(dropped_path, {**meta, "raw": reply.text})
         else:
             labelled += 1
