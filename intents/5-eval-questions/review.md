@@ -1,13 +1,121 @@
 <!-- generated-by: mediathek-assistant/review@0.3.0 -->
 # §5 review — The eval question set: 20 research questions with what a good answer must contain
 
-verdict: rework
+verdict: escalate
 tier: reviewed
-reviewed-commit: 3ab89400a59d6369db661b685f6d09df25f95332
-round: 3
+reviewed-commit: c3edccc7cc6edf769b3109b488d226755302a7d7
+round: 4
 sampled: no
 run: manual
 live-check: owed
+
+**Why this tier.** Reviewed, carried: round 1's HIGH findings raised it and
+nothing lowers a tier (the path table alone would say Attested;
+`review_tier` is empty).
+
+**Why this verdict.** Both round-3 findings that needed rework are fixed, and
+nothing new needs rework or a decision. The tier is Reviewed, so the verdict is
+`escalate`; the owner read the code diff before the live check, and this
+round's diff is documentation and record only (below).
+
+**Scope (3ab8940..c3edccc).**
+- dc34bfa: `CLAUDE.md`'s dependency sentence gains `pyyaml` and
+  `types-pyyaml`; a Progress entry at the end of `plan.md` ("after the rebase
+  onto 6791296").
+- c3edccc: `konmari.md`'s five hashes updated to their rebased equivalents,
+  with a note naming the old ones.
+- 201eb82: `review.md` (round 3).
+- No change under `src/`, `tests/`, `evals/`, `pyproject.toml` or `uv.lock`
+  (`git diff 3ab8940 HEAD --stat` on those paths is empty).
+
+**Main has moved** since round 3: §6 (737ccd1) and §7 (1cf0371) merged.
+`git merge-tree --write-tree main HEAD` exits 0 (tree d00e969).
+
+**Sampling.** `npm run sdlc:scan -- --sample-due manual --exclude 5` printed
+`sample-due manual: nth attested manual change = 1, every 5, sampled: no`.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. The fixes are exactly round 3's two "Needs rework:" items and its "worth a look" Progress note; Progress is appended below the marker only. |
+| 2 | Type check | pass. PASS (pasted below). |
+| 3 | Behaviour against the spec | pass. No behaviour changed this round; round 3's load of the committed set (20 questions, 7/7/6, holdout 2/2/1, 4 English, approved 2026-12-09) stands on identical blobs. |
+| 4 | Tests prove the behaviour | not run: no behavioural line changed (docs and record only). Round 3's 20 killed mutants stand on the identical `evalset.py`. |
+| 5 | Conventions | pass. |
+| 6 | Numbers in prose | pass. The Progress note's "574 passed, 90 in `tests/test_evalset.py`" matches verify; "f559d1a is now 777589d" checks out (`777589d §5: pyyaml and types-pyyaml dependencies`). |
+| 7 | Documentation | pass. In the would-be merge tree, `CLAUDE.md` lists pyyaml/types-pyyaml and has `evalset` in "Today only"; `docs/specs/README.md` rows 1.3 and 1.4 link §4 and §5. One main-side note below. |
+| 8 | Guardrails and hygiene | pass. No secret, no dependency change. |
+| 9 | Repository-specific footguns | pass. Main's new pass-9 entry (model settings) doesn't apply: §5 sets no model parameters. |
+| 10 | Architecture | pass. `konmari.md` now names commits on the branch (6d4bd24, aae3792, 3a3f01f, a405895, 4647211, with matching subjects), and keeps one anchored `outcome: discarded` line. |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: PASS (intent 5, feature)
+  note:  12 file(s), 1142 line(s) changed outside intents/.
+exit: 0
+```
+
+## Findings
+
+There are no findings that need rework or a decision.
+
+- **Round 3 LOW 1 (`CLAUDE.md` dependency sentence): resolved** in dc34bfa.
+- **Round 3 LOW 2 (`konmari.md` hashes): resolved** in c3edccc.
+- **Round 3 LOW 3 (Progress numbers): resolved** by the appended entry.
+- **Worth a look, main-side, not §5's:** `PROGRESS.md:24` (in the merge tree)
+  still says "later: docs/backlog.md (distil a tagger; after session 1)",
+  though §6 has shipped the tagger experiment. §6's merge left it; a one-line
+  owner edit on main, or the next intent that touches `PROGRESS.md`.
+
+Nit: N11 from round 2 (`except Exception` is equivalent) still stands.
+
+## Not checked
+
+- Mutants: none run this round, since no behavioural line changed; round 3's
+  sample and round 2's full set stand on the identical `evalset.py`.
+- `npm run verify` on the merged result with §6 and §7: `deliver` runs it on
+  main after the merge. The merge tree is clean, and neither §6 nor §7 touches
+  `evalset`, `evals/` or `test_evalset.py`.
+- The quality of the questions and criteria: the owner's judgement, given in
+  the live check.
+
+## Live check
+
+- **Owed** under rule 3 and AC10, and **already done**: `live_checked:
+  2026-12-09 by-agent` (owner: "5 live checked") with `approved: "2026-12-09"`.
+- **No rerun needed:** `evals/` is byte-identical to what the owner approved,
+  and the loader is unchanged.
+
+## Verified myself vs. taken on trust
+
+**Ran myself** (in the worktree at c3edccc unless noted):
+- `npm run verify` exited 0 with pytest 574 passed (run right after c3edccc).
+- `npm run check:intent`: PASS, 12 files, 1142 lines.
+- `git log --oneline 3ab8940..HEAD`, `git diff 3ab8940 HEAD` read in full,
+  and the empty `--stat` on `src tests evals pyproject.toml uv.lock`.
+- From the main checkout: `git merge-tree --write-tree main
+  feat/5-eval-questions` (exit 0, tree d00e969), and `git show` of
+  `CLAUDE.md`, `PROGRESS.md` and `docs/specs/README.md` in that tree.
+- `git log -1` on 777589d; `grep -c "^outcome:"` on `konmari.md` (1).
+- `npm run sdlc:scan -- --sample-due manual --exclude 5`: `sampled: no`.
+
+**Taken on trust:** round 3's verification of everything this round did not
+touch (identical blobs), and the owner's words recorded in `metadata.yml`.
+
+# Round 3 (history)
+
+- verdict: rework
+- tier: reviewed
+- reviewed-commit: 3ab89400a59d6369db661b685f6d09df25f95332
+- round: 3
+- sampled: no
+- run: manual
+- live-check: owed
 
 **Why this tier.** Reviewed. By the path table alone it would be Attested
 (`src/mediathek/evalset.py` is not a Reviewed path, and `evals/questions.yaml`
