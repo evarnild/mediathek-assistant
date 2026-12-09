@@ -206,6 +206,68 @@ There are no CRITICAL, HIGH, MEDIUM or LOW findings this round.
 - that `tool_choice="answer"` and `temperature=0` work on the live API;
 - that Langfuse renders one trace per root chain.
 
+## KonMari check
+
+**The record:** `konmari.md`, at f2af152, says `outcome: kept` and
+`base: 3f23ae3`.
+- **The tidy-ups,** both in `src/mediathek/baseline.py`:
+  - c12a21a adds `_invalid_arguments(error)` for the two invalid-arguments
+    replies;
+  - b99d47c adds `_client_error(name, error)` for the two cut client-error
+    texts.
+- **Proposed refactor intents** (not done):
+  - one core home for the `loc: msg` formatter shared with
+    `cli._describe`;
+  - merging the overlapping latency tests and unknown-tool tests.
+
+**Coordinator, re-run** (in the worktree at f2af152):
+- **`npm run verify`** exited 0: kit tests 375/375, ruff "All checks
+  passed!", "76 files already formatted" (+1 for `konmari.md`), mypy "no
+  issues found in 24 source files", and pytest 484 passed.
+  - The test count is unchanged (484), and there are still no lint warnings.
+- **`npm run check:intent`** fails only on the owed live check, with 22 files
+  and 3056 lines.
+- **`npm run size:baseline`** printed `{}`. No ceiling moved, and
+  `baseline.py` is 471 lines.
+- **Every killed mutant whose target line moved** was re-applied to the new
+  line by byte replacement, run against the full `uv run pytest -q -x`, and
+  restored by copy. All are still KILLED:
+  - R02k (`:161` call replaced by `.format(problems="")`):
+    `test_the_search_tool_names_the_bad_field_in_an_invalid_arguments_error`;
+  - R19k (the literal text in `_invalid_arguments`):
+    `test_the_fixed_search_texts_are_loaded`;
+  - R20k (`problems=""` in `_invalid_arguments`):
+    `test_the_loop_names_the_bad_field_in_an_invalid_arguments_error`;
+  - R21k (`wrap_result("search", …)` at `:396`):
+    `test_invalid_subtitles_arguments_are_framed_as_subtitles`;
+  - R06k (cut dropped in `_client_error`) and R05k (`detail=""`):
+    `test_long_tool_errors_are_cut`;
+  - R04k and R11k (the literal texts put back at `:168` and `:189`):
+    `test_the_fixed_search_texts_are_loaded` and
+    `test_the_fixed_subtitles_texts_are_loaded`;
+  - R13k (the wrong key at `:189`): `test_long_tool_errors_are_cut`;
+  - B-probcut (`:211`, did not move):
+    `test_the_problems_in_an_invalid_answer_reply_are_cut_at_300_characters`;
+  - N41 (`:392`): `test_an_unknown_tool_name_is_never_echoed_into_the_frame`.
+- `git status --short` was clean afterwards.
+
+**The reviewer's read of the KonMari commits only** (3f23ae3..f2af152):
+**pass**.
+- **Within reach.** Only `baseline.py` (+14/-4) and `konmari.md` changed.
+  Every changed line is one of the duplicates review.md named, and no
+  ceiling applies.
+- **No behaviour change.** Each old and new expression is identical: the
+  TEXTS keys, the `problems=` and `detail=` keywords, the slice after
+  `format`, the `wrap_result` name, and the order of the exception
+  branches.
+- **Nothing else touched:** no test, dependency, suppression, spec, plan,
+  gate, `auto_*` field or `konmari:`.
+- **Record format and commit layout are correct,** and the hashes match.
+- **The helpers match their neighbours** in name, placement (beside
+  `_problems`) and docstrings (architecture principles 4 and 5).
+
+`reviewed-commit` stays at 4edbd79. The live check runs on f2af152.
+
 # Round 4 (history)
 
 - verdict: rework
