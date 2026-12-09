@@ -537,3 +537,18 @@ by copy; all are killed. `git status` is clean.
 - **L3, L4:** no action (owner's, above the marker).
 - Note: the round 1 Progress remark that the 80 % rule is dead code was wrong (the prediction uses
   only the last call, while `tokens` is cumulative), as the reviewer found.
+
+### 2026-12-09: round 3 rework (implementer)
+
+Tests and one comment only; no code change. Tests: 483 pass (479 before). Each mutant was re-applied
+by exact text replacement, run against the full suite, and restored by copy; all killed.
+
+- **H1 (a)** `test_invalid_arguments_text_is_loaded_on_the_loop_path` (sentinel for
+  `invalid_arguments`, a `search` call with `size: 0` through the loop). Kills R19.
+- **H1 (b)** `test_the_loop_names_the_bad_field_in_an_invalid_arguments_error` (`size:` inside the
+  parentheses, the `run_tool` path) kills R20; `test_the_search_tool_names_the_bad_field_in_an_invalid_arguments_error`
+  (`terms:`, the `_search` path) kills R02.
+- **H1 (c)** `test_invalid_subtitles_arguments_are_framed_as_subtitles` (`subtitles` with `{}`). Kills R21.
+- **L2** The header comment of `prompts/baseline_tools.md` now lists `{problems}`, `{reminder}`,
+  `{detail}` and `{count}` and which code fills each.
+- **L1:** the owner decided the tool-result layout stays in code; nothing moved.
