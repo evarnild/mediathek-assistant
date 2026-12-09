@@ -18,9 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .taxonomy import label_names, parse_label, read_jsonl
-
-DATA_DIR = Path("data/tagger")
+from .taxonomy import DATA_DIR, label_names, parse_label, read_jsonl
 
 
 def per_label_f1(
@@ -30,10 +28,11 @@ def per_label_f1(
 
     Items are the gold ids; a missing prediction is empty. F1 is 0 when a label has no true
     positives (a label with no support and no predictions also scores 0 and is excluded from
-    the macro average).
+    the macro average, as is its precision and recall).
     """
     out: dict[str, dict[str, float]] = {}
     tp_all = fp_all = fn_all = 0
+    present: list[dict[str, float]] = []  # labels with tp + fp + fn > 0 enter the macro mean
     for label in labels:
         tp = fp = fn = 0
         for item, truth in gold.items():
@@ -43,16 +42,16 @@ def per_label_f1(
             fn += label in truth and label not in guess
         out[label] = _scores(tp, fp, fn)
         out[label]["support"] = float(tp + fn)
+        if tp + fp + fn > 0:
+            present.append(out[label])
         tp_all, fp_all, fn_all = tp_all + tp, fp_all + fp, fn_all + fn
-    present = [v["f1"] for v in out.values() if v["support"] > 0 or v["precision"] > 0]
     micro = _scores(tp_all, fp_all, fn_all)
     out["micro"] = {**micro, "support": float(tp_all + fn_all)}
     out["macro"] = {
-        "precision": 0.0,
-        "recall": 0.0,
-        "f1": sum(present) / len(present) if present else 0.0,
-        "support": float(tp_all + fn_all),
+        key: sum(v[key] for v in present) / len(present) if present else 0.0
+        for key in ("precision", "recall", "f1")
     }
+    out["macro"]["support"] = float(tp_all + fn_all)
     return out
 
 

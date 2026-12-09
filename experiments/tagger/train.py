@@ -3,8 +3,8 @@
 Written for a free notebook GPU (Colab or Kaggle T4): upload this package and the
 `data/tagger/splits/` folder, `pip install -r experiments/tagger/requirements.txt`, then
 
-  python -m experiments.tagger.train fit
-  python -m experiments.tagger.train predict
+  python -m experiments.tagger.train fit --revision <model commit hash>
+  python -m experiments.tagger.train predict --revision <same hash>
 
 The heavy libraries are imported inside the functions, so the repo's tests never load them.
 `build_messages` is the pure part and is tested.
@@ -18,9 +18,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .taxonomy import read_jsonl, render_input, render_prompt, write_jsonl
+from .taxonomy import DATA_DIR, read_jsonl, render_input, render_prompt, write_jsonl
 
-DATA_DIR = Path("data/tagger")
 # Apache-2.0, ungated, multilingual (German). 1.5B parameters: the nearest ungated, permissive
 # "about 1B" instruct model. See README.md, "Assumptions".
 STUDENT_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
@@ -68,6 +67,7 @@ def fit(args: argparse.Namespace) -> None:
         seed=args.seed,
         fp16=True,
         assistant_only_loss=False,
+        model_init_kwargs={"revision": args.revision},  # the base weights, not just the tokenizer
         report_to=["mlflow"],
     )
     lora = peft.LoraConfig(

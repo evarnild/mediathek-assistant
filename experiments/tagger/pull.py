@@ -14,9 +14,8 @@ from typing import Any, Protocol
 
 from mediathek.search import Hit, SearchQuery, SearchResult
 
-from .taxonomy import append_jsonl, read_jsonl
+from .taxonomy import DATA_DIR, MAX_DESCRIPTION_CHARS, append_jsonl, read_jsonl
 
-DATA_DIR = Path("data/tagger")
 CHANNELS = ("ARD", "ZDF", "ARTE.DE", "3Sat", "BR", "NDR", "WDR", "SWR")
 TERMS = (
     "Dokumentation",
@@ -32,7 +31,6 @@ TERMS = (
 )
 PAGE_SIZE = 50
 MIN_DESCRIPTION_CHARS = 80
-MAX_DESCRIPTION_CHARS = 1500
 
 
 class Searcher(Protocol):
@@ -157,6 +155,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-per-series", type=int, default=8)
     parser.add_argument("--dry-run", action="store_true", help="print the plan; call nothing")
     args = parser.parse_args(argv)
+    if args.max_requests < 0:
+        parser.error("--max-requests must not be negative")
 
     queries = plan_queries(pages=args.pages)[: args.max_requests]
     if args.dry_run:

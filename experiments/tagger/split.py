@@ -13,9 +13,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from .taxonomy import read_jsonl, write_jsonl
+from .taxonomy import DATA_DIR, read_jsonl, write_jsonl
 
-DATA_DIR = Path("data/tagger")
 SERIES_KEY = "series (MediathekViewWeb `topic`), casefolded"
 
 

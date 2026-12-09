@@ -1,9 +1,10 @@
 """Label descriptions with the teacher model; sample for hand check; score the hand check.
 
-`run` (the paid step) needs ANTHROPIC_API_KEY and the `anthropic` package from
-requirements.txt. Everything else here is local and free.
+`run` (the paid step) needs ANTHROPIC_API_KEY (environment or `.env`, read through
+`config.Settings`) and the `anthropic` package, e.g. via `uv run --with anthropic`.
+Everything else here is local and free.
 
-  python -m experiments.tagger.label run --token-budget 2000000
+  uv run --with anthropic python -m experiments.tagger.label run --token-budget 2000000
   python -m experiments.tagger.label sample
   python -m experiments.tagger.label score-sheet
 """
@@ -21,7 +22,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from mediathek.config import Settings
+
 from .taxonomy import (
+    DATA_DIR,
     append_jsonl,
     parse_label,
     read_jsonl,
@@ -30,7 +34,6 @@ from .taxonomy import (
     write_jsonl,
 )
 
-DATA_DIR = Path("data/tagger")
 DEFAULT_TOKEN_BUDGET = 2_000_000
 MAX_OUTPUT_TOKENS = 120
 SAMPLE_SIZE = 50
@@ -67,13 +70,16 @@ def label_run(
 ) -> dict[str, Any]:
     """Label records the files do not already hold; stop before a call that could pass the budget.
 
-    A call is made only when tokens used so far plus its estimated prompt plus the output cap
-    fit in the budget, so the budget holds (the estimate is high; real usage is recorded).
+    The budget is cumulative over the whole run, across reruns: `used` starts at the tokens
+    already recorded in the labels and dropped files. A call is made only when tokens used so
+    far plus its estimated prompt plus the output cap fit in the budget, so the budget holds
+    (the estimate is high; real usage is recorded).
     Outputs that fail the schema go to `dropped_path` and are counted, never kept as labels.
     Resumable: ids in either file are skipped.
     """
-    done = {r["id"] for r in read_jsonl(labels_path)} | {r["id"] for r in read_jsonl(dropped_path)}
-    used = 0
+    earlier = read_jsonl(labels_path) + read_jsonl(dropped_path)
+    done = {r["id"] for r in earlier}
+    used = sum(int(r.get("input_tokens", 0)) + int(r.get("output_tokens", 0)) for r in earlier)
     labelled = dropped = skipped = 0
     stopped = "complete"
     for record in records:
@@ -120,7 +126,8 @@ def label_run(
 def anthropic_teacher(model: str) -> Teacher:
     """The real teacher (paid). Imported lazily so nothing else needs the SDK."""
     anthropic = importlib.import_module("anthropic")
-    client = anthropic.Anthropic()
+    key = Settings().anthropic_api_key  # `.env` works too; never printed or logged
+    client = anthropic.Anthropic(api_key=key.get_secret_value() if key else None)
 
     def call(system: str, user: str) -> Reply:
         message = client.messages.create(
@@ -138,11 +145,8 @@ def anthropic_teacher(model: str) -> Teacher:
 
 # --- the hand check -------------------------------------------------------------------------
 
-SHEET_FIELDS = [
-    "id", "channel", "series", "title", "description",
-    "teacher_topics", "teacher_genre",
-    "correct", "fixed_topics", "fixed_genre",
-]  # fmt: skip
+# Blind: the sheet carries no teacher label. The owner fills `topics` (a|b) and `genre`.
+SHEET_FIELDS = ["id", "channel", "series", "title", "description", "topics", "genre"]
 
 
 def draw_sample(
@@ -154,52 +158,40 @@ def draw_sample(
 
 
 def write_sheet(records: list[dict[str, Any]], path: Path) -> None:
+    """The blind sheet: description fields and empty `topics` and `genre` columns."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=SHEET_FIELDS)
         writer.writeheader()
         for r in records:
-            writer.writerow(
-                {
-                    "id": r["id"],
-                    "channel": r["channel"],
-                    "series": r["series"],
-                    "title": r["title"],
-                    "description": r["description"],
-                    "teacher_topics": "|".join(r["labels"]["topics"]),
-                    "teacher_genre": r["labels"]["genre"],
-                    "correct": "",
-                    "fixed_topics": "",
-                    "fixed_genre": "",
-                }
-            )
+            row = {k: r[k] for k in SHEET_FIELDS if k not in {"topics", "genre"}}
+            writer.writerow({**row, "topics": "", "genre": ""})
 
 
-def score_sheet(rows: list[dict[str, str]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """The teacher's error rate and the hand-checked gold labels from a filled-in sheet.
+def score_sheet(
+    rows: list[dict[str, str]], teacher: dict[str, dict[str, Any]]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The teacher's error rate and the owner's gold labels from a filled-in blind sheet.
 
-    `correct` is y or n. For n, `fixed_topics` (a|b) and/or `fixed_genre` replace the
-    teacher's label where given. A row left blank or fixed to something outside the schema
-    is an error: the owner has to look again.
+    `teacher` maps id to the teacher's stored label. The owner's `topics` (a|b, each stripped)
+    and `genre` are validated against the taxonomy; an empty, invalid or unknown row raises
+    ValueError naming it. An item is a teacher error when the teacher's topic set or its genre
+    differs from the owner's.
     """
     gold: list[dict[str, Any]] = []
     wrong = 0
-    for row in rows:
-        verdict = row["correct"].strip().lower()
-        if verdict not in {"y", "n"}:
-            raise ValueError(f"row {row['id']}: 'correct' must be y or n, got {verdict!r}")
-        topics = (
-            row["teacher_topics"]
-            if verdict == "y"
-            else row["fixed_topics"] or row["teacher_topics"]
+    for number, row in enumerate(rows, start=2):  # the header is line 1
+        where = f"row {number} (id {row.get('id', '?')})"
+        if row["id"] not in teacher:
+            raise ValueError(f"{where}: no teacher label for this id")
+        topics = [t.strip() for t in (row.get("topics") or "").split("|")]
+        parsed = parse_label(
+            json.dumps({"topics": topics, "genre": (row.get("genre") or "").strip()})
         )
-        genre = (
-            row["teacher_genre"] if verdict == "y" else row["fixed_genre"] or row["teacher_genre"]
-        )
-        parsed = parse_label(json.dumps({"topics": topics.split("|"), "genre": genre.strip()}))
         if parsed is None:
-            raise ValueError(f"row {row['id']}: labels outside the taxonomy")
-        wrong += verdict == "n"
+            raise ValueError(f"{where}: empty or outside the taxonomy")
+        theirs = teacher[row["id"]]
+        wrong += set(theirs["topics"]) != set(parsed.topics) or theirs["genre"] != parsed.genre
         gold.append({"id": row["id"], "labels": parsed.as_json()})
     n = len(rows)
     return {
@@ -221,10 +213,13 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--dropped", type=Path, default=DATA_DIR / "dropped.jsonl")
     run.add_argument("--token-budget", type=int, default=DEFAULT_TOKEN_BUDGET)
     run.add_argument("--model", default=None, help="default: model_strong from config.py")
-    sample = sub.add_parser("sample", help="write the 50-item sheet for the hand check")
+    sample = sub.add_parser("sample", help="write the blind 50-item sheet for the hand check")
     sample.add_argument("--source", type=Path, default=None, help="default: holdout, else labels")
     sample.add_argument("--out", type=Path, default=DATA_DIR / "handcheck.csv")
-    score = sub.add_parser("score-sheet", help="teacher error rate from the filled-in sheet")
+    score = sub.add_parser(
+        "score-sheet", help="teacher error rate and gold from the filled-in blind sheet"
+    )
+    score.add_argument("--labels", type=Path, default=DATA_DIR / "labels.jsonl")
     score.add_argument("--sheet", type=Path, default=DATA_DIR / "handcheck.csv")
     score.add_argument("--gold-out", type=Path, default=DATA_DIR / "gold.jsonl")
     args = parser.parse_args(argv)
@@ -232,8 +227,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "run":
         model = args.model
         if model is None:
-            from mediathek.config import Settings
-
             model = Settings().model_strong
         report = label_run(
             read_jsonl(args.input),
@@ -257,7 +250,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wrote {args.out} from {source}: fill `correct` with y or n")
     else:
         with args.sheet.open(encoding="utf-8", newline="") as handle:
-            report, gold = score_sheet(list(csv.DictReader(handle)))
+            teacher = {r["id"]: r["labels"] for r in read_jsonl(args.labels)}
+            report, gold = score_sheet(list(csv.DictReader(handle)), teacher)
         write_jsonl(args.gold_out, gold)
         print(json.dumps(report, indent=2))
     return 0

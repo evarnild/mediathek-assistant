@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 PROMPTS = Path(__file__).parent / "prompts"
+DATA_DIR = Path("data/tagger")
 
 # 12 topics, each with a short definition (the teacher prompt and the student prompt show them).
 TOPICS: dict[str, str] = {
@@ -40,7 +41,7 @@ GENRES: dict[str, str] = {
 }
 
 MAX_TOPICS = 3
-MAX_INPUT_CHARS = 1500
+MAX_DESCRIPTION_CHARS = 1500
 
 
 def label_names() -> list[str]:
@@ -114,14 +115,19 @@ def label_from_data(data: Any) -> Label | None:
     return Label(topics=tuple(topics), genre=genre)
 
 
+def _defang(text: str) -> str:
+    """Stop untrusted text closing the fence: `</` becomes `< /`."""
+    return text.replace("</", "< /")
+
+
 def render_input(record: dict[str, Any]) -> str:
     """The description block both models see. Free text is untrusted data, fenced as such."""
-    description = str(record.get("description", ""))[:MAX_INPUT_CHARS]
+    description = _defang(str(record.get("description", ""))[:MAX_DESCRIPTION_CHARS])
     return (
         "<programme>\n"
-        f"channel: {record.get('channel', '')}\n"
-        f"series: {record.get('series', '')}\n"
-        f"title: {record.get('title', '')}\n"
+        f"channel: {_defang(str(record.get('channel', '')))}\n"
+        f"series: {_defang(str(record.get('series', '')))}\n"
+        f"title: {_defang(str(record.get('title', '')))}\n"
         f"<description>\n{description}\n</description>\n"
         "</programme>"
     )
