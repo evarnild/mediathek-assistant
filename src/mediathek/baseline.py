@@ -268,7 +268,6 @@ def make_model(settings: Settings, which: ModelChoice) -> BaseChatModel:
         raise BaselineError("ANTHROPIC_API_KEY is not set (see .env.example)")
     return ChatAnthropic(
         model=settings.model_strong if which == "strong" else settings.model_cheap,
-        temperature=0,
         max_tokens=settings.baseline_max_output_tokens,
         timeout=settings.http_timeout_s * 3,  # model calls are slower than the film-list API
         max_retries=MODEL_RETRIES,

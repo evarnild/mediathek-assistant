@@ -531,7 +531,7 @@ def test_make_model_builds_the_configured_chat_model(which: Any, name: str) -> N
     model = make_model(settings, which)
     assert isinstance(model, ChatAnthropic)
     assert model.model == name
-    assert model.temperature == 0
+    assert model.temperature is None  # spec B7 (amended): the model's default applies
     assert model.max_tokens == 777
     assert model.default_request_timeout == 60.0
     assert model.max_retries == 2
