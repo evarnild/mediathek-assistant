@@ -4,7 +4,7 @@ slug: channel-filter-exact
 type: fix
 status: in-review
 title: The channel filter also returns other channels whose name contains it (ZDF → ZDF-tivi)
-review_tier:             # empty = REVIEW-POLICY.md's path table decides; set only to raise it (attested | reviewed)
+review_tier: reviewed    # raised: the owner's decision (b) changes prompts/baseline_tools.md
 intent_accepted: 2026-12-09 by-agent    # owner: "yes to 13 and 14"
 spec_accepted:           # feature only
 plan_approved: 2026-12-09 by-agent    # auto: owner "/auto 13" (auto_authorized 2026-12-09)
@@ -13,7 +13,7 @@ merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-09 by-agent    # owner: "b /auto 13 /deliver 14" (decision b on the round-1 finding)
 auto_round: 1
-auto_stopped: decision needed
+auto_stopped:            # /auto only: why it stopped, written without ` #`; cleared on resume
 follows_up: 2            # fix only: id of the intent whose change caused this defect, if known
 links:
   - intents/2-mediathek-api-client    the request builder that sends the channel as a substring query
