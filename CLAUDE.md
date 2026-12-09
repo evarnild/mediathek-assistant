@@ -12,7 +12,7 @@ for heraklios) and the Python product under `src/mediathek/`. The confirmed
 stack is Python 3.12 with uv, LangGraph, langchain-anthropic, Pydantic,
 httpx, pytest, langgraph-checkpoint-sqlite and Langfuse. `pyproject.toml`
 installs only what the code already imports (today pydantic,
-pydantic-settings, langfuse, langchain-core, httpx, langchain-anthropic; dev: ruff, mypy, pytest). The
+pydantic-settings, langfuse, langchain-core, httpx, langchain-anthropic, pyyaml; dev: ruff, mypy, pytest, types-pyyaml). The
 rest arrives with the intent that first imports it.
 
 **Every session starts by reading `OUTLINE.md` and `PROGRESS.md`.**
@@ -155,11 +155,11 @@ and a new module must be added to it):
 | Layer | Modules | Job |
 | --- | --- | --- |
 | core (pure) | `state`, `subtitles`, `search` | typed state, subtitle parsing, and the MediathekViewWeb query, hit and result models, request building, response parsing and cache key; no I/O, no model or HTTP library, no `config` |
-| adapters (I/O) | `api`, `tracing`, `config` | MediathekViewWeb client (HTTP, disk cache, one request per second, retries), Langfuse callbacks, the one typed `Settings`; I/O libraries `httpx`, `langfuse`, `langchain_core` (callback types for tracing), `pydantic_settings` |
+| adapters (I/O) | `api`, `tracing`, `config`, `evalset` | MediathekViewWeb client (HTTP, disk cache, one request per second, retries), Langfuse callbacks, the one typed `Settings`, the eval question set loader; I/O libraries `httpx`, `langfuse`, `langchain_core` (callback types for tracing), `pydantic_settings`, `yaml` |
 | agents | `nodes`, `graph`, `baseline` | the multi-agent graph and the single-agent baseline |
 | entry | `cli` | the `mediathek` command; wires and presents only |
 
-Today only `config`, `tracing`, `search`, `api`, `subtitles`, `state`, `baseline` and `cli` exist; the rest arrive with the
+Today only `config`, `tracing`, `search`, `api`, `subtitles`, `state`, `baseline`, `evalset` and `cli` exist; the rest arrive with the
 outline's steps.
 
 - **Pure vs I/O.** Logic that can be a pure function lives in the core and is

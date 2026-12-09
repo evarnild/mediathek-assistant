@@ -234,3 +234,21 @@ changes one thing.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### Phase 1: subtasks 1-5 (2026-12-09)
+
+- Commits: f559d1a (pyyaml, types-pyyaml; `uv lock` downloaded only types-pyyaml 6.0.12), a WIP loader commit, then the data/docs commit and a final status commit (see `git log`).
+- Shipped: `src/mediathek/evalset.py` (frozen `Scope`, `EvalQuestion`, `EvalSet`, `EvalSetError`, `load_eval_set`, `holdout()`/`tuning()`), `tests/test_evalset.py` (75 tests), `evalset` in the architecture table, `evals/questions.yaml` (20: 7 simple, 7 breadth, 6 tricky; holdout 2/2/1; 5 English), `evals/candidates.yaml` (10), `evals/README.md`, adapters rows in `CLAUDE.md` and `docs/architecture.md`, spec row 1.4, one PROGRESS line. `approved` is empty.
+- Tests: 369 pass in the suite. Mutation checks killed: each count constant, the English bounds, the criteria and question limits, the holdout split, the kind counts, `safe_load`, and the strict branch.
+- Divergences: ids are `^[qc](01..20)$` so candidates (`c01`...) share the schema; strict mode does not additionally require `q` ids. Unquoted-date and `approved` forms are normalised to a string (`approved`) or a date (`as_of`, `since`). `CLAUDE.md`'s "Today only ..." sentence is NOT updated (§4 edits it); whichever of §4 and §5 merges second should add `evalset` there. Tricky-criterion quality is the owner's check (AC10); the test only checks 3+ criteria.
+
+### Phase 2: review round 1 rework (2026-12-09)
+
+- Resolutions: (1) `_read` also catches `ValueError` and `RecursionError`; tests for raw unquoted `since`/`approved` impossible dates and 2000 nested `[`. (2) a valid set with a `!!python/tuple` criterion list must raise (kills `full_load`). (3) ids `xq05`, `q050` rejected. (4) negative fixtures for `as_of` datetime strings and unquoted datetimes, `as_of: "1735603200"`, `since: 86400`, and unquoted `approved` datetimes. (5) `test_questions_must_be_a_list` loads non-strict and asserts "expected a list". (6) Correction: the Phase 1 entry says "5 English"; the committed set has 4 (q06, q11, q17, q19). Data not changed. (7) `version: true` and `1.0` rejected by a before-validator; tested. (8) comment at `ID_PATTERN`.
+- Mutants killed by the full suite: S1 (no ^), S2 (no $), S3 (unanchored `_ISO_DATE`), S4 (no `_ISO_DATE` match), S5 (datetime guard in `_iso_date`), S6 (`return value`), S7 (datetime guard in `_approved`), S8 (`full_load`), S9 (no "expected a list").
+- Tests: 384 pass in the suite (89 in `tests/test_evalset.py`... see verify).
+- Count correction: `tests/test_evalset.py` has 90 tests; the whole suite 384 passed, and the kit tests 375.
+
+### 2026-12-09: after the rebase onto 6791296 (coordinator)
+
+§4 merged first; §5 was rebased onto main (conflicts in `PROGRESS.md` and `docs/specs/README.md`), so the commits above carry new hashes (`git range-diff`; e.g. f559d1a is now 777589d). The suite is now 574 passed, 90 of them in `tests/test_evalset.py`. Round 3's LOWs: pyyaml and types-pyyaml added to `CLAUDE.md`'s dependency sentence, and `konmari.md`'s hashes updated.

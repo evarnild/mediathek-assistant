@@ -24,6 +24,7 @@ LAYERS: dict[str, int] = {
     "api": ADAPTER,
     "tracing": ADAPTER,
     "config": ADAPTER,
+    "evalset": ADAPTER,
     "nodes": AGENT,
     "graph": AGENT,
     "baseline": AGENT,
