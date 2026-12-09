@@ -1009,18 +1009,41 @@ def test_plan_json_of_an_empty_plan_still_exits_1(
     assert "planner: model call failed" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("question", ["", "x" * 2001], ids=["empty", "too-long"])
+def test_plan_with_a_bad_question_fails_cleanly(
+    planning: Any, capsys: pytest.CaptureFixture[str], question: str
+) -> None:
+    planning(scripted())
+    assert main(["plan", question]) == 1
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert out.err.startswith("plan failed: question: ")
+    assert out.err.count("\n") == 1  # one line, no traceback
+    assert "Traceback" not in out.err
+
+
 def test_plan_cleans_model_text(planning: Any, capsys: pytest.CaptureFixture[str]) -> None:
-    dirty = {**PLAN_BRIEFS[0], "goal": f"Goal{ESC}[2J", "terms_de": f"Hitze{CSI}x"}
+    dirty = {
+        **PLAN_BRIEFS[0],
+        "goal": f"Goal{ESC}[2J",
+        "terms_de": f"Hitze{CSI}x",
+        "terms_en": f"heat{ESC}[2Jwave",
+        "expected": f"Expect{CSI}ed",
+    }
     planning(scripted(reply(("Plan", {"briefs": [dirty]}))))
     assert main(["plan", f"Frage{ESC}[2J"]) == 0
     out = capsys.readouterr().out
     assert ESC not in out
     assert CSI not in out
+    assert "en: heat[2Jwave" in out
+    assert "expect: Expected" in out
     planning(scripted(reply(("Plan", {"briefs": [dirty]}))))
     assert main(["plan", f"Frage{ESC}[2J", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)  # json.dumps escapes controls; check the values
     assert data["plan"][0]["goal"] == "Goal[2J"
     assert data["plan"][0]["terms_de"] == "Hitzex"
+    assert data["plan"][0]["terms_en"] == "heat[2Jwave"
+    assert data["plan"][0]["expected"] == "Expected"
 
 
 def test_plan_reaches_the_factory_with_the_settings(planning: Any) -> None:

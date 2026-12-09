@@ -293,7 +293,10 @@ def _plan(args: argparse.Namespace) -> int:
         return _plan_failed(str(error))
     name = str(getattr(model, "model", None) or settings.model_strong)
     started = time.monotonic()
-    state = graph.run_graph(args.question, settings, model, today=_today())
+    try:
+        state = graph.run_graph(args.question, settings, model, today=_today())
+    except ValidationError as error:  # the question is checked by GraphState: empty or too long
+        return _plan_failed("; ".join(_describe(i) for i in error.errors()))
     stats = _plan_stats(state, name, time.monotonic() - started)
     if not state.plan:
         return _plan_failed("; ".join(state.plan_gaps), stats)
