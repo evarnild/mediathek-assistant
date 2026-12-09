@@ -3,11 +3,143 @@
 
 verdict: escalate
 tier: reviewed
-reviewed-commit: dc491a7b90fc7e8b40521576e230a6ac8e2b12cb
-round: 3
+reviewed-commit: da6bc1140153b9e02490c42c9ad26cddfb3e2171
+round: 4
 sampled: no
-run: auto
+run: manual
 live-check: owed
+
+**Summary.** This round checks the branch after it was rebased onto `main` at `efc7ab3`, on the owner's request ("rebase 8 on main"). That base includes §10 (`search.py` timestamps) and §11 (`baseline.bind_for_call`). The round runs by hand, because the auto run's three rounds are used up (owner: "yes" to a new review round). The rebase changed none of §8's own lines. Excluding `index` and `@@` lines, the code, test and doc diff before the rebase (`ba7dc7d..b0e805f`) is identical to the one after it (`main..da6bc11`). In `baseline.py` and `search.py`, §8's hunks and main's hunks sit apart, and no main hunk touches the `plan` path. The suite on the rebased tree has 761 tests: main's 651 plus §8's 110, the same 110 that round 3 counted against the old base. 24 mutants ran on the lines the auto-merge touched, the round-3 survivors, the interactions with §11, and a regression sample: 18 killed, 6 survived. The 6 survivors are the 4 from round 3 (unchanged) and 2 on the KonMari helper `_describe_all`, a test gap that already existed. Nothing needs rework. The tier is Reviewed, so the verdict is `escalate`. The owner's live check of 2026-12-09 still covers the rebased runtime behaviour (reasoning under "Live check").
+
+## Passes
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. Only one change since round 3 goes beyond bookkeeping: the KonMari pair 472cc6b and 617c6f8 (pre-rebase 921d872 and 1c7c33f), both within KonMari's reach (pass 10). The rebase added no §8 scope. The stale Risks section in plan.md above the Progress marker is carried (LOW, the owner's to edit). |
+| 2 | Type check | pass. `type-check: PASS (intent 8, feature)`, 21 files and 1609 lines outside intents/. The live-check error is gone because `live_checked` is recorded. |
+| 3 | Behaviour against the spec | pass. spec.md is unchanged by the rebase, and so is §8's code. B1–B15 and AC1–AC11 hold as round 3 found. Two places where main's changes meet §8 now: (a) B6 and AC7, the unforced `Plan` binding on `claude-sonnet-5-5`, agrees with the library rule §11 now uses (`_supports_forced_tool_choice` is false for `claude-sonnet-5-5`). The AC7 payload test still passes on the rebased tree and kills both forced-binding mutants. (b) `make_model(..., max_tokens=None)` keeps the default for `ask` (B-ask-default-dropped killed), and §11's payload test `test_the_request_payload_is_accepted_and_carries_no_sampling_parameter` runs through the rebased `make_model` for both models, forced and unforced. AC12 is the owner's live check, recorded. |
+| 4 | Tests prove the behaviour | pass. 24 mutants: 18 killed, 6 survived. Of the survivors, 2 are equivalent, 2 are minor prompt wording and 2 are an old gap in the error-join helper. None is a spec requirement. Table below. |
+| 5 | Conventions | pass. The model is faked everywhere. Tests that use a real `ChatAnthropic` patch `_create` or call `_get_request_payload` (no network). Limits live in config and the prompt only in `prompts/`. `tests/conftest.py` isolation is unchanged. |
+| 6 | Numbers in prose | pass, with one note. In the Progress entries, "642 before, 734 after", "751 passed" and "752 passed" were true at their dates against the old base `ba7dc7d`. The rebased tree measures 761 (main 651 + 110). The commit hashes in Progress and konmari.md name pre-rebase commits (LOW below). |
+| 7 | Documentation | pass. README line 20 documents `plan`. CLAUDE.md's module list, dependency list and command line are accurate on the rebased tree, and main changed neither CLAUDE.md nor README since the old base. PROGRESS.md line 7 is stale (nit). |
+| 8 | Guardrails and hygiene | pass. ruff is clean, 123 files formatted, mypy clean (39 files). No `noqa` or `type: ignore` added in §8's modules and no lint config change. `langgraph` is justified in plan.md. No `temperature`, `top_p`, `top_k` or `thinking` in `src/`, and no key-shaped strings besides the `sk-sentinel-…` test keys. No `subprocess`, `eval`, `exec` or `shell=True` in `src/`. Model text reaches the terminal only through `_clean` and `_cleaned`. |
+| 9 | Repository footguns | pass. Sampling parameters and the payload: AC7's offline payload test (planner) and §11's (baseline) both pass on the rebased tree. N-forced-plan and N-bound-forced-any are killed, so a later "align the planner with `bind_for_call`" change could not silently force the tool on `claude-sonnet-5-5`. |
+| 10 | Architecture | pass. Layers are unchanged: `nodes` and `graph` sit in the agents layer, and `test_architecture.py` lists them. KonMari check (principles 4 and 5): `TERMS_MAX` has one home in `search` (core imports core), `_describe_all` replaces four identical joins, no test assertion or dependency changed, `outcome: kept` matches the commits. Principle 5 against main: §11's `bind_for_call` and §8's `_bound` follow different, deliberate rules. The baseline forces `answer` when the library allows; the planner never forces (B6 as amended by the owner's 1a). Neither computes what the other does, so this is not duplication. docs/architecture.md is unchanged on main since the old base. |
+
+**Tier:** Reviewed, set by `review_tier: reviewed` in metadata.yml. The path table agrees: `prompts/planner.md`, `config.py`, `.env.example`.
+
+## Type check
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: PASS (intent 8, feature)
+  note:  21 file(s), 1609 line(s) changed outside intents/.
+exit: 0
+```
+
+## Findings
+- **LOW** `src/mediathek/cli.py:44-45`: the separator and completeness of `_describe_all` are untested. C-describe-all-sep (`"; "` → `" | "`) and C-describe-all-first (only the first error) both survive. This gap existed before §8 for `_search` and `_ask`; the KonMari check recorded the separator survivor. `_plan`'s invalid-settings path now goes through the same helper. Worth a look: one test with two invalid settings (for example `MEDIATHEK_MAX_WORKERS=9` and `MEDIATHEK_PLANNER_MAX_OUTPUT_TOKENS=1`), asserting both on one line joined by `; `.
+- **LOW** `src/mediathek/prompts/planner.md:5,24` (carried from round 3): P-since-rule and P-injection-tail still survive. Neither sentence is something B6 requires. Worth a look.
+- **LOW** `intents/8-graph-state-and-planner/konmari.md:5,8,9` and the plan.md Progress entries: `base: fe9c2c1`, `921d872`, `1c7c33f` and the Progress commit hashes name pre-rebase commits that are no longer ancestors of the branch. The objects still exist. Merging no longer depends on these hashes: this round's `reviewed-commit` is the rebased head, so the KonMari commits lie before it. As a record they now point at commits that are not on the branch, and they are lost if git garbage-collects them. Worth a look: add a line to konmari.md mapping them to 472cc6b and 617c6f8.
+- **LOW** `intents/8-graph-state-and-planner/plan.md:23-36,211-214` (carried): the Risks section and the structured-output assumption above the Progress marker still describe `with_structured_output` and a forced call. Worth a look. Editing above the marker is the owner's call.
+- **LOW (bookkeeping)** `intents/8-graph-state-and-planner/metadata.yml:18`: `auto_stopped: ship blocked, metadata.yml conflicts with main` was stale once the rebase resolved the conflict. Resolved by the coordinator in the commit that writes this report.
+- Nit: PROGRESS.md:7 still says "in review after round-1 rework; live check owed". `main`'s own PROGRESS.md is also behind (it does not mention §10 or §11).
+
+## Round-3 findings, resolution
+| Round-3 finding | Status | Evidence |
+| --- | --- | --- |
+| LOW: plan.md above the marker stale | open (owner's) | unchanged |
+| LOW: P-since-rule and P-injection-tail survive | open (worth a look) | re-run: both SURVIVED |
+| LOW: metadata.yml conflict with main; rebase needed | resolved by the rebase | branch based on `efc7ab3` |
+| Nit: PROGRESS.md:7 stale | open | unchanged |
+
+## Mutants (round 4)
+Each mutant replaced an exact byte string that had to occur exactly once. The harness checked that `git diff --quiet -- <file>` returned non-zero, ran the full pytest, restored the file by byte copy from a backup and asserted it identical. Afterwards `git status --short` was empty.
+
+| Mutant | Target | Why this round | Result | Killing test(s) |
+| --- | --- | --- | --- | --- |
+| B-max-tokens-ignored | baseline.py:278 `max_tokens or …` → baseline default only | auto-merged file | KILLED | test_nodes::test_the_planner_model_is_the_strong_model_with_its_own_limit, test_the_planner_request_carries_no_sampling_parameter |
+| B-ask-default-dropped | baseline.py:278 fallback → literal 4096 | auto-merged file (`ask` path) | KILLED | test_baseline::test_make_model_builds_the_configured_chat_model[strong…], [cheap…] |
+| S-terms-max | search.py:15 `TERMS_MAX = 201` | auto-merged file (KonMari) | KILLED | test_search::test_query_invalid[kwargs2-terms]; test_state::test_brief_term_limits[201-False-terms_de/en] |
+| Q-query-terms-max | search.py:40 `max_length=TERMS_MAX + 1` | auto-merged file | KILLED | test_search::test_query_invalid[kwargs2-terms] |
+| S-terms-de-max | state.py:235 `TERMS_MAX + 1` | KonMari line | KILLED | test_state::test_brief_term_limits[201-False-terms_de] |
+| S-terms-en-max | state.py:238 `TERMS_MAX + 1` | KonMari line | KILLED | test_state::test_brief_term_limits[201-False-terms_en] |
+| C-describe-all-sep | cli.py:45 `"; "` → `" \| "` | KonMari line | SURVIVED | none (LOW above) |
+| C-describe-all-first | cli.py:45 first error only | KonMari line | SURVIVED | none (LOW above) |
+| C-search-invalid-msg | cli.py:113 fixed message | KonMari line | KILLED | test_cli::test_search_invalid_query_is_usage_error[argv0..2] |
+| C-ask-invalid-setting | cli.py:223 detail dropped | KonMari line | KILLED | test_cli::test_ask_invalid_settings_exit_1 |
+| C-plan-invalid-setting | cli.py:293 detail dropped | KonMari line | KILLED | test_cli::test_plan_invalid_settings_exit_1 |
+| C-plan-invalid-question | cli.py:303 fixed message | KonMari line | KILLED | test_cli::test_plan_with_a_bad_question_fails_cleanly[empty], [too-long] |
+| N-invoke-no-config | nodes.py:122 config not passed | round-3 survivor | SURVIVED, equivalent | in a synchronous run, callbacks still reach the call through LangChain's context |
+| G-parent-unnamed | graph.py:43 `name=` dropped | round-3 survivor | SURVIVED, equivalent | the config's `run_name` still names the root |
+| P-since-rule | planner.md:5 sentence deleted | round-3 survivor | SURVIVED, minor | LOW above |
+| P-injection-tail | planner.md:24 sentence deleted | round-3 survivor | SURVIVED, minor | LOW above |
+| N-forced-plan | nodes.py:60 `tool_choice="Plan"` | interaction with §11's rule | KILLED | test_nodes::test_the_fake_binds_the_plan_tool_unforced, test_the_planner_request_carries_no_sampling_parameter |
+| N-bound-forced-any | nodes.py:60 `tool_choice="any"` | interaction with §11's rule | KILLED | same two tests |
+| F-fake-names-old | tests/fakes.py:63 old `getattr(tool,"name",tool)` | shared fake used by §11's tests | KILLED | test_nodes::test_the_fake_binds_the_plan_tool_unforced |
+| N-plan-name | nodes.py:84 `"plan"` | regression sample | KILLED | 15 tests (cli, graph, nodes) |
+| N-budget-ge | nodes.py:110 `>=` | regression sample | KILLED | test_nodes::test_a_budget_exactly_reached_is_not_exceeded |
+| S-dup-check-off | state.py duplicate check `if False:` | regression sample | KILLED | test_state::test_duplicate_briefs_are_invalid; test_cli::test_plan_failed_prints_the_last_problems |
+| C-today-fixed | cli.py `today=date(2026,1,1)` | regression sample | KILLED | test_cli::test_plan_tells_the_planner_todays_date |
+| CF-planner-max-default | config.py `default=2_049` | regression sample | KILLED | test_config::test_defaults; test_cli::test_config_shows_the_planner_settings; test_nodes::test_the_planner_request_carries_no_sampling_parameter |
+
+**Survivors needing rework:** none. **Mutants a rework is expected to kill:** none. The two C-describe-all-* survivors would be killed by the optional test in the first LOW, if it is written.
+
+## Not checked
+- The real model, Langfuse and channel spellings (AC12): taken from the owner's live check of 2026-12-09, run on the pre-rebase code. No model or network call was made in this round.
+- Mutants from rounds 1–3 on lines the rebase did not change were not re-run; their code is byte-identical (diff comparison above). Only the sample listed was re-run.
+- §10's and §11's own behaviour: their reviews and live checks happened on `main`. This round relied on main's suite (651 passed in a `git archive main` copy) and checked only how they meet §8.
+- Async or threaded callback propagation, which is why N-invoke-no-config and G-parent-unnamed count as equivalent only on the synchronous path.
+- Kit tests were not mutated. §8 changes no `scripts/` file.
+- §12, merged into `main` after this branch's rebase (9cf69a6), is not in the reviewed tree. It touches only `experiments/`, tests, README and HANDOVER; `git merge-tree` of `main` (67347cc) and this branch is clean, and `deliver` runs verify on the merged tree.
+
+## Live check
+- **owed:** rule 1. `cli.py`, `nodes.py`, `graph.py` and `baseline.py` are runtime paths. Rule 3 also applies: the real model's output (AC12).
+- **Already recorded:** `live_checked: 2026-12-09 by-agent` (owner: "8 live checked"), run with the steps in round 3's `## Live check`. It **still covers the rebased runtime, and no new run is owed**:
+  - §8's own runtime lines (`cli._plan` and its helpers, `nodes`, `graph`, `make_model`'s `max_tokens`, `prompts/planner.md`, the config settings) are byte-identical to what the owner ran.
+  - The `plan` path reaches no line main changed. It uses `make_model`, `bind_tools([Plan])`, `state`, `config` and `tracing`. §11 changed only `bind_for_call` and `_Loop.call_model` (the `ask` loop). §10 changed only `search._parse_hit`, which `plan` never calls.
+  - The one merged point both paths share is `make_model`. For `ask` it builds the same model as `main` (B-ask-default-dropped killed). §11's offline payload test passes through it for both models, forced and unforced. §11's own live check on `main` covers `ask`'s runtime.
+- **Optional smoke run of the merged tree (about a cent):** in the §8 worktree, with `set -a && . /c/Users/eric/src/mediathek-assistant/.env && set +a && ` before each command:
+  1. `uv run mediathek plan "Was lief im ZDF über Wärmepumpen?"`. You should see 1 to 5 briefs with `channel: ZDF`, a stats line reading `1 model calls`, exit 0.
+  2. `uv run mediathek ask "Gibt es eine Doku über die Elbphilharmonie?"`. You should see a sourced answer or the stated partial outcome, and no `tool_choice` or sampling `ValueError`.
+
+## Verified myself vs. taken on trust
+- **Verified myself (reviewer):**
+  - HEAD `da6bc11` on `feat/8-graph-state-and-planner`, in its own worktree. `git merge-base main HEAD` = `efc7ab3` (main at the time of the rebase).
+  - The §8 diff excluding `index` and `@@` lines: before the rebase (`ba7dc7d..b0e805f`) and after (`efc7ab3..da6bc11`) are identical for src, tests, pyproject, uv.lock, .env.example, CLAUDE.md, README.md, docs and PROGRESS.md (`diff` exit 0).
+  - Main's changes since the old base: `src/mediathek/baseline.py`, `src/mediathek/search.py`, `tests/test_baseline.py`, `tests/test_search.py` only. Read in full.
+  - `npm run verify` exit 0: kit tests 375/375; ruff "All checks passed!"; "123 files already formatted"; mypy "Success: no issues found in 39 source files"; pytest "761 passed".
+  - `npm run check:intent` exit 0: `type-check: PASS (intent 8, feature)`, 21 files and 1609 lines outside intents/.
+  - Main's suite in a `git archive main` copy using the worktree's venv: 651 passed.
+  - The installed `langchain_anthropic` `_supports_forced_tool_choice` excludes `claude-sonnet-5-5`.
+  - The KonMari commits' diffs and konmari.md. The pre-rebase hashes exist as objects but are not ancestors of HEAD.
+  - The 24 mutants above; `git status --short` empty afterwards.
+  - `npm run sdlc:scan -- --sample-due manual --exclude 8`: `sampled: no` (and the verdict is escalate, so sampling would not apply anyway).
+  - The hygiene greps listed in pass 8.
+- **Coordinator, re-run** (in the worktree, at `da6bc11`, after the reviewer finished):
+  - `npm run verify`: green, ruff "All checks passed!", pytest "761 passed". Matches.
+  - `npm run check:intent`: `type-check: PASS (intent 8, feature)`, 21 files, 1609 lines. Matches.
+  - Mutants, each backed up and restored by copy, `git status --short` clean afterwards:
+    - C-describe-all-sep: SURVIVED (761 passed). Matches.
+    - C-describe-all-first: SURVIVED (761 passed). Matches.
+    - N-invoke-no-config: SURVIVED (761 passed). Matches.
+    - G-parent-unnamed: SURVIVED (761 passed). Matches.
+    - P-since-rule: SURVIVED (761 passed). Matches.
+    - P-injection-tail: SURVIVED (761 passed). Matches.
+    - N-forced-plan: KILLED by test_nodes::test_the_fake_binds_the_plan_tool_unforced and test_the_planner_request_carries_no_sampling_parameter. Matches.
+    - B-ask-default-dropped: KILLED by test_baseline::test_make_model_builds_the_configured_chat_model[strong-claude-sonnet-5-5] and [cheap-claude-haiku-5-5]. Matches.
+  - `git merge-tree` of `main` (67347cc, after §12) and this branch: clean.
+- **Taken on trust:** the owner's live check (AC12) on the pre-rebase code; §10's and §11's reviews and live checks on `main`.
+
+# Round 3 (history)
+
+- verdict: escalate
+- tier: reviewed
+- reviewed-commit: dc491a7b90fc7e8b40521576e230a6ac8e2b12cb
+- round: 3
+- sampled: no
+- run: auto
+- live-check: owed
 
 **Summary.** The round-2 rework (9b50838, tests only) does what it claims:
 P-call-plan-once, P-channel-only-when-asked and N-refusal-strip are now
