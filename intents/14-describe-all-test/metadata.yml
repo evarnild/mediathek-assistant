@@ -2,14 +2,14 @@
 id: 14
 slug: describe-all-test
 type: adjustment
-status: in-review
+status: done
 title: Test how the CLI reports several invalid settings at once
 review_tier:             # empty = REVIEW-POLICY.md's path table decides; set only to raise it (attested | reviewed)
 intent_accepted: 2026-12-09 by-agent    # owner: "yes to 13 and 14"
 spec_accepted:           # feature only
 plan_approved:           # feature, fix, refactor
 live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
-merged:                  # merge commit hash
+merged: 2b06777    # 2026-12-09, merged by Claude on the owner's explicit request in chat
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-09 by-agent    # owner: "yes to 13 and 14 /auto 13 /auto 14"
 auto_round: 1
