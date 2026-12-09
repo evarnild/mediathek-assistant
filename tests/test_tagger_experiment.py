@@ -707,6 +707,22 @@ def test_rerun_retries_cut_off_and_legacy_but_not_schema_failures(tmp_path: Path
     assert {r["id"] for r in taxonomy.read_jsonl(kwargs["labels_path"])} == {"id4", "id1", "id2"}
 
 
+def test_repeated_cut_offs_all_count_and_the_latest_line_decides(tmp_path: Path) -> None:
+    kwargs = run_kwargs(tmp_path)
+    cut = fake_teacher(["", ""], (100, 120), stop_reason="max_tokens", blocks=("thinking",))
+    bad = fake_teacher(["oops"], (100, 20), stop_reason="end_turn", blocks=("text",))
+    first = label.label_run([record(1)], cut, "s", token_budget=100_000, **kwargs)
+    second = label.label_run([record(1)], cut, "s", token_budget=100_000, **kwargs)
+    assert second["cut_off"] == 1 and second["tokens_used"] == first["tokens_used"] + 220
+    third = label.label_run([record(1)], bad, "s", token_budget=100_000, **kwargs)
+    assert third["dropped_schema_failures"] == 1
+    assert third["tokens_used"] == 220 + 220 + 120
+    # the latest line is now a complete schema failure: not retried again
+    fourth = label.label_run([record(1)], bad, "s", token_budget=100_000, **kwargs)
+    assert fourth["skipped_already_done"] == 1 and fourth["tokens_used"] == 560
+    assert len(taxonomy.read_jsonl(kwargs["dropped_path"])) == 3
+
+
 def test_a_legacy_line_below_the_cap_is_not_retried(tmp_path: Path) -> None:
     kwargs = run_kwargs(tmp_path)
     short = {"id": "id1", "model": "m", "input_tokens": 100, "output_tokens": 119, "raw": ""}

@@ -175,3 +175,19 @@ Re-read on `main` at `6e9e08d`.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-09 — build (implementer)
+
+Commits: f04c1e4 (tests, red on purpose), then the fix, the README/HANDOVER lines and
+a test for repeated cut-offs (hashes in `git log`). Shipped: `Reply.stop_reason`/`blocks`;
+`THINKING_OFF` and `thinking_off()`; `anthropic_teacher(model, *, client=None)` sends
+`thinking`, refuses an unknown model when built (before any call); `label_run` records
+`stop_reason`, `blocks`, `cut_off`, reports `cut_off`, retries cut-off and legacy lines
+(latest dropped line per id decides), keeps old lines, counts every line's tokens.
+Tests: 73 in test_tagger_experiment.py, 658 in the suite (verify green).
+Mutants (11): all killed (cut_off false, done keeps all dropped, no retry, legacy rule
+removed, `>=` to `>`, wrong Haiku form, thinking not sent, silent default, fields
+unwritten, temperature added); `used` summing only the latest line per id first survived,
+so `test_repeated_cut_offs_all_count_and_the_latest_line_decides` was added and kills it.
+Divergences: `main` with an unknown model raises ValueError (message names the model)
+rather than returning a non-zero code; the existing teacher test now uses claude-haiku-5-5.
