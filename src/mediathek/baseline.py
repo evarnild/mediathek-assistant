@@ -18,10 +18,13 @@ from importlib.resources import files
 from typing import Any, Literal
 
 from langchain_anthropic import ChatAnthropic
+from langchain_anthropic.chat_models import (
+    _supports_forced_tool_choice,  # the library's own rule; private, so an upgrade fails loudly
+)
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.messages.tool import ToolCall
-from langchain_core.runnables import RunnableConfig, RunnableLambda
+from langchain_core.runnables import Runnable, RunnableConfig, RunnableLambda
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -294,6 +297,21 @@ def _usage(response: AIMessage) -> tuple[int, int]:
     return usage.get("input_tokens", 0), usage.get("output_tokens", 0)
 
 
+def bind_for_call(
+    model: BaseChatModel, tools: Sequence[Any], *, forced: bool
+) -> Runnable[Any, AIMessage]:
+    """The model bound for one call: all tools, and `answer` forced on the last call.
+
+    Interpretation (§11): on a model that can't be forced (the library's rule), the last call
+    offers only `answer`, unforced; a reply that doesn't call it is the partial outcome.
+    """
+    if not forced:
+        return model.bind_tools(tools, tool_choice=None)
+    if _supports_forced_tool_choice(getattr(model, "model", "")):
+        return model.bind_tools(tools, tool_choice="answer")
+    return model.bind_tools([t for t in tools if getattr(t, "name", "") == "answer"])
+
+
 class _Loop:
     def __init__(
         self,
@@ -365,9 +383,7 @@ class _Loop:
     def call_model(
         self, messages: list[BaseMessage], forced: bool, config: RunnableConfig
     ) -> AIMessage:
-        bound = self.model.bind_tools(
-            list(self.tools.values()), tool_choice="answer" if forced else None
-        )
+        bound = bind_for_call(self.model, list(self.tools.values()), forced=forced)
         if self.started is None:
             self.started = _now()
         try:

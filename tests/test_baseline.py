@@ -543,8 +543,8 @@ def test_make_model_builds_the_configured_chat_model(which: Any, name: str) -> N
 def test_the_request_payload_is_accepted_and_carries_no_sampling_parameter(
     which: Any, forced: bool
 ) -> None:
-    # Offline guard: the library refuses some sampling settings per model (ง4 live check, ง7)
-    # and a forced tool_choice on some models (ง11). The binding is the loop's own
+    # Offline guard: the library refuses some sampling settings per model (ยง4 live check, ยง7)
+    # and a forced tool_choice on some models (ยง11). The binding is the loop's own
     # (`bind_for_call`). `_get_request_payload` is private, but it is where langchain-anthropic
     # runs those checks.
     model = make_model(Settings(anthropic_api_key="sk-sentinel-0123456789"), which)
@@ -555,7 +555,7 @@ def test_the_request_payload_is_accepted_and_carries_no_sampling_parameter(
     assert {"temperature", "top_p", "top_k"}.isdisjoint(payload.get("extra_body") or {})
     names = [tool["name"] for tool in payload["tools"]]
     choice = payload.get("tool_choice")
-    if forced and which == "strong":  # claude-sonnet-5-5 refuses a forced tool_choice (ง11)
+    if forced and which == "strong":  # claude-sonnet-5-5 refuses a forced tool_choice (ยง11)
         assert names == ["answer"]
         assert choice is None or choice["type"] not in ("tool", "any")
     elif forced:  # claude-haiku-5-5 accepts it: unchanged
