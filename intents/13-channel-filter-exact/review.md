@@ -120,6 +120,11 @@ The only error is the owed live check (review skill, step 1): the owner clears i
 
 **Mutants a rework is expected to kill:** none. **Accepted survivors:** B10 (prompt wording) and M14 (equivalent).
 
+## KonMari check
+- **Outcome:** `nothing to tidy` (`konmari.md`, base `2b46de2`). The only commit after `base` is the record itself (`3bb6249`, `intents/13-channel-filter-exact/konmari.md` only, +19 lines). No code, test or size-budget change, so no killed mutant's target moved and there are no KonMari commits for the reviewer's read to cover.
+- **Looked at and left** (reasons in `konmari.md`): the repeated `{channels}` join (`baseline.py:232`, `nodes.py:47`), left as the plan prescribes; the raw template in `SearchArgs.channel` (`baseline.py:116`), pinned by a test assertion KonMari may not change; the `field: Any` / `str | None` override, which kills B8.
+- **Coordinator, re-run** (at `3bb6249`): `git diff --stat 2b46de2..HEAD` shows only `konmari.md`; `npm run verify`: `All checks passed!`, `781 passed` (unchanged from the review); `npm run check:intent`: FAIL with only the owed-live-check error, as in the review. Lint warnings unchanged (no code changed).
+
 # Round 2 (history)
 
 - verdict: rework
