@@ -264,6 +264,23 @@ No mutant on a changed line survived.
 - round 5's KonMari read and the round-4 survivor classifications. No line
   they target changed, except K-cut and K-inv, which were re-run.
 
+## KonMari check
+
+**A later run** (base af44327, covering 1730a69..af44327: 986292b, 9945bdc
+and this review): **nothing to tidy**, so it made no commit, and `konmari.md`
+keeps the first run's record (`outcome: kept`, base 3f23ae3).
+- **What it looked at:** the removed `temperature=0,` in `make_model` leaves
+  nothing dead behind (no constant, import or helper used only by it); the
+  changed assertion in `tests/test_baseline.py:534` is in its final form; the
+  spec, plan and review changes are outside its reach.
+- **Its `npm run verify`** at af44327: kit tests 375/375, ruff "All checks
+  passed!", 76 files formatted, mypy no issues in 24 source files, pytest 484
+  passed.
+- **Coordinator, re-run:** HEAD is still af44327 and `git status --short` is
+  clean. No tidy-up commit means no step-3 mutant re-run and no reviewer read
+  are due. The verify numbers match round 6's re-run.
+- **Proposed refactor intents:** none.
+
 # Round 5 (history)
 
 - verdict: escalate
