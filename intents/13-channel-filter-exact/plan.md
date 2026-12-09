@@ -172,3 +172,13 @@ Killed M18 (`other_channel + skipped`) and M20 (clause after the `before`
 note), each restored by copy.
 
 Tests: 777 before this rework, 780 after (777 + 2 + 1). Divergences: none.
+
+### 2026-12-09 — review round 2 rework (implementer)
+
+Mutant B8 (`(str | None, Field(` to `(str, Field(` in `baseline.make_tools`)
+survived: the bound schema rejected a null `channel`, which no test sent. Added
+`test_search_accepts_a_null_channel_and_sends_no_channel_query`
+(`tests/test_baseline.py`): `search.invoke({"terms": ..., "channel": None})`
+succeeds, the request carries no channel query, and the schema's `channel`
+allows null. B8 is now killed by it (full suite, restored by copy, identical).
+Tests: 780 before, 781 after. Divergences: none.
