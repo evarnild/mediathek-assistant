@@ -2,7 +2,7 @@
 id: 7
 slug: model-settings-guard
 type: adjustment         # feature | fix | refactor | adjustment | experiment
-status: accepted          # draft | accepted | in-progress | in-review | done | abandoned | deferred
+status: in-review         # draft | accepted | in-progress | in-review | done | abandoned | deferred
 title: Guard the model settings against the provider library's per-model rules
 review_tier: reviewed    # edits REVIEW-POLICY.md (Reviewed by path)
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
@@ -13,9 +13,9 @@ plan_approved:           # feature, fix, refactor
 live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
-auto_authorized:         # /auto only: the date the owner typed /auto <id> (a bare date, or `<date> by-agent`); NOT a gate
-auto_round:              # /auto only: the review round a stopped run is in, 1 to 3
-auto_stopped:            # /auto only: why it stopped, written without ` #`; cleared on resume
+auto_authorized: 2026-12-09 by-agent    # owner: "6 live checked /auto 7"
+auto_round: 1            # /auto only: the review round a stopped run is in, 1 to 3
+auto_stopped: ready for /deliver
 follows_up:              # fix only: id of the intent whose change caused this defect, if known
 links:
   - intents/4-single-agent-baseline    review round 6 findings L6 and L7; make_model and its test

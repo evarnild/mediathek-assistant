@@ -159,7 +159,7 @@ mediathek-assistant/
    - latency;
    - number of steps.
    
-   Run each twice to see variance. Write `notes/comparison.md` with a table and three honest sentences.
+   Run each twice to see variance. Both models run at the API's default temperature (Sonnet 5.5 refuses temperature 0), so `notes/comparison.md` reports the mean and spread over the runs per question, not a single run. Write `notes/comparison.md` with a table and three honest sentences.
 5. **Security check:** add 2 test cases with an injected instruction planted in a description or subtitle (simulated from a fixture). Show that it is ignored and nothing acts on it.
 
 - **Checkpoint:** the comparison table exists, and Eric can say "multi-agent was X better and cost Y times more per question; here's when I would use it".
