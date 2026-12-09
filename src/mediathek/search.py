@@ -73,6 +73,14 @@ class SearchResult(BaseModel):
     from_cache: bool
 
 
+def format_duration(seconds: int | None) -> str:
+    """`mm:ss` (minutes may pass 99), or `--:--` when the duration is unknown."""
+    if seconds is None:
+        return "--:--"
+    minutes, rest = divmod(max(seconds, 0), 60)
+    return f"{minutes:02d}:{rest:02d}"
+
+
 def build_request(query: SearchQuery) -> dict[str, Any]:
     """The JSON body for the service, in the outline's shape. `since` is not sent."""
     queries: list[dict[str, Any]] = [{"fields": list(query.fields), "query": query.terms}]

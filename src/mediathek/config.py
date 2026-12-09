@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     # second). It can be raised, never lowered below the outline's limit.
     api_min_interval_s: float = Field(default=1.0, ge=1.0)
 
+    # The single-agent baseline (§4, spec B7): model calls per run, characters of subtitles
+    # one read returns to the model, and output tokens per model call.
+    baseline_max_steps: int = Field(default=12, ge=2, le=30)
+    baseline_subtitle_chars: int = Field(default=12_000, ge=1_000, le=50_000)
+    baseline_max_output_tokens: int = Field(default=4_096, ge=256, le=16_384)
+
     # Provider credentials keep the providers' standard names (no prefix).
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
     langfuse_public_key: SecretStr | None = Field(

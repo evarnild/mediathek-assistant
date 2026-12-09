@@ -1,19 +1,28 @@
 """The `mediathek` command: wiring and presentation only."""
 
 import argparse
+import json
 import sys
 from datetime import date
 
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
+from mediathek import baseline
 from mediathek.api import MediathekClient
 from mediathek.config import Settings, load_settings
-from mediathek.search import Hit, MediathekError, SearchQuery, SearchResult
-from mediathek.subtitles import Cue, SubtitlesUnavailable
+from mediathek.search import (
+    Hit,
+    MediathekError,
+    SearchQuery,
+    SearchResult,
+    format_duration,
+)
+from mediathek.state import Item, Quote
+from mediathek.subtitles import Cue, SubtitlesUnavailable, format_timestamp
 from mediathek.tracing import tracing_enabled
 
-NOT_IMPLEMENTED = "not implemented yet: the assistant arrives with the later intents"
+HONESTY_LINE = "Prototype on public film-list data (MediathekViewWeb); not a ZDF system."
 
 
 def _show_settings(settings: Settings) -> None:
@@ -63,18 +72,11 @@ def _clean(text: str) -> str:
     return "".join(c for c in spaced if not (ord(c) < 32 or 127 <= ord(c) <= 159))
 
 
-def _duration(hit: Hit) -> str:
-    if hit.duration_s is None:
-        return "--:--"
-    minutes, seconds = divmod(max(hit.duration_s, 0), 60)
-    return f"{minutes:02d}:{seconds:02d}"
-
-
 def _hit_line(hit: Hit) -> str:
     fields = (
         hit.broadcast_at.strftime("%Y-%m-%d"),
         _clean(hit.channel),
-        _duration(hit),
+        format_duration(hit.duration_s),
         _clean(hit.title),
         _clean(hit.url_website),
     )
@@ -117,9 +119,7 @@ def _search(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
 
 
 def _cue_line(cue: Cue) -> str:
-    hours, rest = divmod(int(cue.start_s), 3600)  # the start time, rounded down
-    minutes, seconds = divmod(rest, 60)
-    return f"[{hours:02d}:{minutes:02d}:{seconds:02d}] {_clean(cue.text)}"
+    return f"[{format_timestamp(cue.start_s)}] {_clean(cue.text)}"
 
 
 def _subtitles(args: argparse.Namespace) -> int:
@@ -144,11 +144,110 @@ def _subtitles(args: argparse.Namespace) -> int:
     return 0
 
 
+def _quote_line(quote: Quote, *, with_title: bool = False) -> str:
+    title = f"{_clean(quote.title)} " if with_title else ""
+    return f'[{format_timestamp(quote.start_s)}] {title}"{_clean(quote.text)}"'
+
+
+def _item_lines(item: Item, quotes: list[Quote]) -> list[str]:
+    fields = (
+        item.broadcast_at.strftime("%Y-%m-%d"),
+        _clean(item.channel),
+        format_duration(item.duration_s),
+        f"{_clean(item.title)} — {_clean(item.summary)}",
+    )
+    lines = ["- " + "  ".join(fields), f"  {_clean(item.url)}"]
+    return lines + [f"  {_quote_line(q)}" for q in quotes]
+
+
+def _stats_line(stats: baseline.RunStats) -> str:
+    return (
+        f"{_clean(stats.model)}: {stats.model_calls} model calls, {stats.tool_calls} tool calls, "
+        f"{stats.input_tokens}+{stats.output_tokens} tokens, {stats.latency_s:.1f} s"
+    )
+
+
+def _answer_lines(run: baseline.BaselineRun) -> list[str]:
+    answer, stats = run.answer, run.stats
+    lines = [_clean(answer.question)]
+    listed = {item.hit_id for group in answer.groups for item in group.items}
+    for group in answer.groups:
+        lines.append(f"## {_clean(group.label)}")
+        for item in group.items:
+            quotes = [q for q in answer.quotes if q.hit_id == item.hit_id]
+            lines.extend(_item_lines(item, quotes))
+    loose = [q for q in answer.quotes if q.hit_id not in listed]
+    if loose:
+        lines.append("Other quotes:")
+        for quote in loose:
+            lines.append(f"- {_quote_line(quote, with_title=True)}")
+            lines.append(f"  {_clean(quote.url)}")
+    if answer.open_questions:
+        lines.append("Open questions:")
+        lines.extend(f"- {_clean(q)}" for q in answer.open_questions)
+    lines.append("complete" if answer.complete else f"partial: {_clean(answer.stop_reason or '')}")
+    lines.append(_stats_line(stats))
+    if answer.unsupported > 0:
+        lines.append(f"{answer.unsupported} unsupported claims dropped")
+    lines.append(HONESTY_LINE)
+    return lines
+
+
+def _cleaned(value: object) -> object:
+    """The same cleaning for every text in a JSON structure."""
+    if isinstance(value, str):
+        return _clean(value)
+    if isinstance(value, list):
+        return [_cleaned(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _cleaned(v) for k, v in value.items()}
+    return value
+
+
+def _ask_failed(reason: str, stats: baseline.RunStats | None = None) -> int:
+    print(f"ask failed: {_clean(reason)}", file=sys.stderr)
+    if stats is not None:
+        print(_stats_line(stats), file=sys.stderr)
+    return 1
+
+
+def _ask(args: argparse.Namespace) -> int:
+    try:
+        settings = load_settings()
+    except ValidationError as error:
+        return _ask_failed("invalid setting " + "; ".join(_describe(i) for i in error.errors()))
+    try:
+        model = baseline.make_model(settings, args.model)  # a missing key stops here, no request
+        with _make_client(settings) as client:
+            run = baseline.run_baseline(args.question, settings, client, model)
+    except baseline.BaselineError as error:
+        return _ask_failed(str(error), error.stats)
+    except MediathekError as error:
+        return _ask_failed(str(error))
+    if args.json:
+        data = {"answer": run.answer.model_dump(mode="json"), "stats": run.stats.model_dump()}
+        print(json.dumps(_cleaned(data), ensure_ascii=False))
+    else:
+        print(chr(10).join(_answer_lines(run)))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    # Redirected output is cp1252 on Windows; titles, subtitles and model prose are not.
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="mediathek")
     commands = parser.add_subparsers(dest="command", required=True)
-    ask = commands.add_parser("ask", help="answer a research question (not implemented yet)")
+    ask = commands.add_parser(
+        "ask", help="answer a research question with the single-agent baseline (calls a model)"
+    )
     ask.add_argument("question")
+    ask.add_argument(
+        "--model", choices=("strong", "cheap"), default="strong", help="which configured model"
+    )
+    ask.add_argument("--json", action="store_true", help="print one JSON object, not text")
     search = commands.add_parser("search", help="search MediathekViewWeb (cached, rate limited)")
     search.add_argument("terms")
     search.add_argument("--channel")
@@ -165,8 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("config", help="show the effective settings")
     args = parser.parse_args(argv)
     if args.command == "ask":
-        print(NOT_IMPLEMENTED, file=sys.stderr)
-        return 2
+        return _ask(args)
     if args.command == "search":
         return _search(args, parser)
     if args.command == "subtitles":

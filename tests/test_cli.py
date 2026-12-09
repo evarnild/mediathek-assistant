@@ -1,25 +1,24 @@
 import copy
+import io
 import json
+import re
+import sys
 from typing import Any, Self
 
 import httpx
 import pytest
 
+from fakes import FakeChatModel, reply, scripted
 from harness import SUBTITLES, MockClientFactory, fixture_response
 from mediathek.api import MediathekClient
-from mediathek.cli import NOT_IMPLEMENTED, main
+from mediathek.baseline import BaselineError, BaselineRun, RunStats
+from mediathek.cli import HONESTY_LINE, main
 from mediathek.config import Settings
+from mediathek.search import MediathekError
+from mediathek.state import Answer
 from mediathek.subtitles import Cue, SubtitleError, Subtitles, SubtitlesUnavailable
 
 SENTINEL = "sk-sentinel-0123456789"
-
-
-def test_ask_stub(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["ask", "Hitzewelle"]) == 2
-    out = capsys.readouterr()
-    assert out.err.strip() == ("not implemented yet: the assistant arrives with the later intents")
-    assert NOT_IMPLEMENTED in out.err
-    assert out.out == ""
 
 
 def test_config_output(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -478,3 +477,396 @@ def test_subtitles_needs_a_url(capsys: pytest.CaptureFixture[str]) -> None:
         main(["subtitles"])
     assert info.value.code == 2
     assert capsys.readouterr().out == ""
+
+
+# -- mediathek ask ------------------------------------------------------------------------
+
+ESC = chr(27)
+CSI = chr(0x9B)  # a C1 control: valid in XML, and a terminal escape on some terminals
+ASK_FIRST_ID = HITS["result"]["results"][0]["id"]
+
+
+def ask_hits() -> dict[str, Any]:
+    hits = copy.deepcopy(HITS)
+    hits["result"]["results"][0]["title"] = f"Versumpft{ESC}[31m (S01/E17)"
+    return hits
+
+
+SUBTITLE_TEXT = f"Wu-hu{CSI}-huu!"
+ASK_TTML = ttml(
+    f'<p begin="5s" end="6s">{SUBTITLE_TEXT}</p>', '<p begin="9s" end="10s">Zweite Zeile</p>'
+).decode()
+ASK_DRAFT: dict[str, Any] = {
+    "groups": [
+        {
+            "label": f"Anim{ESC}ation",
+            "items": [
+                {"hit_id": ASK_FIRST_ID, "summary": f"Eine{ESC}[2J Hitzewelle."},
+                {"hit_id": "invented", "summary": "nicht gesehen"},
+            ],
+        }
+    ],
+    "quotes": [
+        {"hit_id": ASK_FIRST_ID, "start_s": 5, "text": SUBTITLE_TEXT},
+        {"hit_id": ASK_FIRST_ID, "start_s": 5, "text": "etwas Erfundenes"},
+    ],
+    "open_questions": [f"Mehr{ESC} Folgen?"],
+}
+
+
+def ask_script() -> FakeChatModel:
+    return scripted(
+        reply(("search", {"terms": "hitzewelle"}), tokens=(100, 20)),
+        reply(("subtitles", {"hit_id": ASK_FIRST_ID}), tokens=(200, 30)),
+        reply(("answer", ASK_DRAFT), tokens=(300, 40)),
+    )
+
+
+@pytest.fixture
+def asking(mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The CLI on a mock transport and a scripted model; returns the factory's calls."""
+
+    def setup(
+        model: FakeChatModel | None = None,
+        ttml_body: str = ASK_TTML,
+        hits: dict[str, Any] | None = None,
+    ) -> list[Any]:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.method == "POST":
+                return httpx.Response(200, json=hits or ask_hits())
+            return httpx.Response(200, content=ttml_body.encode())
+
+        factory_calls: list[Any] = []
+
+        def make_model(settings: Settings, which: str) -> FakeChatModel:
+            factory_calls.append((settings, which))
+            return model or ask_script()
+
+        monkeypatch.setattr("mediathek.baseline.make_model", make_model)
+        monkeypatch.setattr(
+            "mediathek.cli._make_client", lambda settings: mock_client(handler).client
+        )
+        return factory_calls
+
+    return setup
+
+
+def test_ask_prints_the_layout(asking: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    calls = asking()
+    assert main(["ask", "Was gab es zur Hitzewelle?"]) == 0
+    out = capsys.readouterr()
+    lines = out.out.splitlines()
+    assert lines[:8] == [
+        "Was gab es zur Hitzewelle?",
+        "## Animation",
+        "- 2026-12-06  ZDF-tivi  10:53  Versumpft[31m (S01/E17) \u2014 Eine[2J Hitzewelle.".replace(
+            "\\u2014", "\u2014"
+        ),
+        "  https://www.zdf.de/video/animation/zogg-104/folge17-versumpft-100",
+        '  [00:00:05] "Wu-hu-huu!"',
+        "Open questions:",
+        "- Mehr Folgen?",
+        "complete",
+    ]
+    assert re.fullmatch(
+        r"fake-model: 3 model calls, 2 tool calls, 600\+90 tokens, \d+\.\d s", lines[8]
+    )
+    assert lines[9:] == ["2 unsupported claims dropped", HONESTY_LINE]
+    assert out.err == ""
+    assert [which for _, which in calls] == ["strong"]
+
+
+def test_ask_prints_nothing_that_drives_the_terminal(
+    asking: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asking()
+    main(["ask", "q"])
+    out = capsys.readouterr().out
+    assert ESC not in out
+    assert CSI not in out
+
+
+def test_ask_marks_a_partial_answer_and_always_prints_the_honesty_line(
+    asking: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asking(scripted(reply(text="a"), reply(text="b")))
+    assert main(["ask", "q"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "q"
+    assert lines[1] == "partial: no structured answer"
+    assert "unsupported" not in "".join(lines)
+    assert lines[-1] == HONESTY_LINE
+
+
+def test_ask_json_is_one_object_with_answer_and_stats(
+    asking: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asking()
+    assert main(["ask", "Frage?", "--json"]) == 0
+    out = capsys.readouterr().out
+    data = json.loads(out)
+    assert out.count(chr(10)) == 1
+    assert set(data) == {"answer", "stats"}
+    assert data["answer"]["question"] == "Frage?"
+    assert data["answer"]["complete"] is True
+    assert data["answer"]["unsupported"] == 2
+    item = data["answer"]["groups"][0]["items"][0]
+    assert item["url"] == "https://www.zdf.de/video/animation/zogg-104/folge17-versumpft-100"
+    assert item["title"] == "Versumpft[31m (S01/E17)"
+    assert data["answer"]["open_questions"] == ["Mehr Folgen?"]
+    assert data["stats"]["model_calls"] == 3
+    assert ESC not in out
+    assert CSI not in out
+
+
+def test_ask_model_cheap_reaches_the_factory(asking: Any) -> None:
+    calls = asking(scripted(reply(("answer", {}))))
+    assert main(["ask", "q", "--model", "cheap"]) == 0
+    assert [which for _, which in calls] == ["cheap"]
+
+
+def test_ask_rejects_an_unknown_model(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as info:
+        main(["ask", "q", "--model", "huge"])
+    assert info.value.code == 2
+
+
+def test_ask_without_a_question_is_a_usage_error() -> None:
+    with pytest.raises(SystemExit) as info:
+        main(["ask"])
+    assert info.value.code == 2
+
+
+def test_ask_provider_error_exits_1_with_the_stats(
+    asking: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asking(scripted(reply(("search", {"terms": "x"}), tokens=(10, 5)), RuntimeError("boom")))
+    assert main(["ask", "q"]) == 1
+    out = capsys.readouterr()
+    assert out.out == ""
+    lines = out.err.splitlines()
+    assert lines[0] == "ask failed: model call failed: RuntimeError: boom"
+    assert lines[1].startswith("fake-model: 1 model calls, 1 tool calls, 10+5 tokens")
+    assert "Traceback" not in out.err
+
+
+def test_ask_error_text_is_cleaned(asking: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    asking(scripted(RuntimeError(f"bad{ESC}[2J")))
+    assert main(["ask", "q"]) == 1
+    assert ESC not in capsys.readouterr().err
+
+
+def test_ask_without_a_key_makes_no_request(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def no_client(settings: Settings) -> None:
+        raise AssertionError("a client was built")
+
+    monkeypatch.setattr("mediathek.cli._make_client", no_client)
+    assert main(["ask", "q"]) == 1
+    out = capsys.readouterr()
+    assert out.err == "ask failed: ANTHROPIC_API_KEY is not set (see .env.example)\n"
+    assert out.out == ""
+
+
+def test_ask_invalid_settings_exit_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEDIATHEK_BASELINE_MAX_STEPS", "1")
+    assert main(["ask", "q"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("ask failed: invalid setting baseline_max_steps")
+    assert "Traceback" not in err
+
+
+def test_ask_service_error_in_the_client_is_not_a_traceback(
+    asking: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asking()
+
+    def explode(settings: Settings) -> None:
+        raise MediathekError("cache folder unusable")
+
+    monkeypatch.setattr("mediathek.cli._make_client", explode)
+    assert main(["ask", "q"]) == 1
+    assert capsys.readouterr().err == "ask failed: cache folder unusable\n"
+
+
+def test_ask_quote_without_an_item_names_its_source(
+    asking: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    draft = {"quotes": [{"hit_id": ASK_FIRST_ID, "start_s": 5, "text": SUBTITLE_TEXT}]}
+    asking(
+        scripted(
+            reply(("search", {"terms": "x"})),
+            reply(("subtitles", {"hit_id": ASK_FIRST_ID})),
+            reply(("answer", draft)),
+        )
+    )
+    assert main(["ask", "q"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1:4] == [
+        "Other quotes:",
+        '- [00:00:05] Versumpft[31m (S01/E17) "Wu-hu-huu!"',
+        "  https://www.zdf.de/video/animation/zogg-104/folge17-versumpft-100",
+    ]
+
+
+def test_ask_cleans_the_url_of_an_other_quote(
+    asking: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hits = ask_hits()
+    hits["result"]["results"][0]["url_website"] = f"https://www.zdf.de/a{ESC}b"
+    draft = {"quotes": [{"hit_id": ASK_FIRST_ID, "start_s": 5, "text": SUBTITLE_TEXT}]}
+    asking(
+        scripted(
+            reply(("search", {"terms": "x"})),
+            reply(("subtitles", {"hit_id": ASK_FIRST_ID})),
+            reply(("answer", draft)),
+        ),
+        hits=hits,
+    )
+    assert main(["ask", "q"]) == 0
+    out = capsys.readouterr().out
+    assert ESC not in out
+    assert out.splitlines()[3] == "  https://www.zdf.de/ab"
+
+
+def test_ask_prints_a_group_with_an_empty_label_as_a_bare_heading(
+    asking: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asking(scripted(reply(("search", {"terms": "x"})), reply(("answer", one_item("   ", "s")))))
+    assert main(["ask", "q"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == "## "
+    assert lines[2].startswith("- 2026-12-06  ZDF-tivi  10:53  ")
+
+
+def test_ask_quotes_print_under_their_own_item(
+    asking: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    second = HITS["result"]["results"][1]["id"]
+    draft = {
+        "groups": [
+            {
+                "label": "A",
+                "items": [
+                    {"hit_id": ASK_FIRST_ID, "summary": "eins"},
+                    {"hit_id": second, "summary": "zwei"},
+                ],
+            }
+        ],
+        "quotes": [
+            {"hit_id": ASK_FIRST_ID, "start_s": 5, "text": SUBTITLE_TEXT},
+            {"hit_id": second, "start_s": 9, "text": "Zweite Zeile"},
+        ],
+    }
+    asking(
+        scripted(
+            reply(("search", {"terms": "x"})),
+            reply(("subtitles", {"hit_id": ASK_FIRST_ID})),
+            reply(("subtitles", {"hit_id": second})),
+            reply(("answer", draft)),
+        )
+    )
+    assert main(["ask", "q"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    marks = [line for line in lines if line.startswith(("- ", "  [", "  http"))]
+    assert [line[:12] for line in marks[:3]] == ["- 2026-12-06", "  https://ww", "  [00:00:05]"]
+    assert marks[3].startswith("- 2026-09-")
+    assert marks[5] == '  [00:00:09] "Zweite Zeile"'
+    assert sum("[00:00:05]" in line for line in lines) == 1
+
+
+def test_ask_cleans_the_item_url_the_question_the_model_name_and_the_stop_reason(
+    asking: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hits = ask_hits()
+    hits["result"]["results"][0]["url_website"] = f"https://www.zdf.de/a{ESC}b"
+    model = scripted(
+        reply(("search", {"terms": "x"})),
+        reply(("answer", one_item("L", "s"))),
+    )
+    model.model = f"m{ESC}x"
+    asking(model, hits=hits)
+    assert main(["ask", f"q{ESC}uestion"]) == 0
+    out = capsys.readouterr().out
+    assert ESC not in out
+    assert "  https://www.zdf.de/ab" in out
+    assert out.splitlines()[0] == "question"
+    assert "mx: 2 model calls" in out
+
+
+def test_ask_cleans_a_stop_reason(
+    mock_client: MockClientFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    stats = RunStats(
+        model="m", model_calls=0, tool_calls=0, input_tokens=0, output_tokens=0,
+        searches=0, subtitle_reads=0, latency_s=0.0,
+    )  # fmt: skip
+    answer = Answer(
+        question="q", groups=(), quotes=(), open_questions=(), complete=False,
+        stop_reason=f"odd{ESC}[2J", unsupported=0,
+    )  # fmt: skip
+    monkeypatch.setattr("mediathek.baseline.make_model", lambda settings, which: object())
+    monkeypatch.setattr(
+        "mediathek.baseline.run_baseline", lambda *a, **k: BaselineRun(answer=answer, stats=stats)
+    )
+    monkeypatch.setattr(
+        "mediathek.cli._make_client",
+        lambda settings: mock_client(lambda request: httpx.Response(500)).client,
+    )
+    assert main(["ask", "q"]) == 0
+    out = capsys.readouterr().out
+    assert "partial: odd[2J" in out
+    assert ESC not in out
+
+
+def one_item(label: str, summary: str) -> dict[str, Any]:
+    item = {"hit_id": ASK_FIRST_ID, "summary": summary}
+    return {"groups": [{"label": label, "items": [item]}]}
+
+
+def cp1252_stream() -> tuple[io.BytesIO, io.TextIOWrapper]:
+    raw = io.BytesIO()
+    return raw, io.TextIOWrapper(raw, encoding="cp1252", newline="")
+
+
+def test_main_writes_utf8_to_redirected_output(
+    asking: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hits = ask_hits()
+    hits["result"]["results"][0]["title"] = "Musik ♪ Nacht"
+    asking(
+        scripted(
+            reply(("search", {"terms": "x"})),
+            reply(("answer", one_item("→", "≈"))),
+        ),
+        hits=hits,
+    )
+    raw, out = cp1252_stream()
+    monkeypatch.setattr(sys, "stdout", out)
+    assert main(["ask", "q", "--json"]) == 0
+    out.flush()
+    data = json.loads(raw.getvalue().decode("utf-8"))
+    assert data["answer"]["groups"][0]["items"][0]["title"] == "Musik ♪ Nacht"
+    assert data["answer"]["groups"][0]["label"] == "→"
+
+
+def test_main_writes_utf8_to_redirected_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw, err = cp1252_stream()
+    monkeypatch.setattr(sys, "stderr", err)
+    monkeypatch.setattr("mediathek.cli._make_client", lambda settings: None)
+    monkeypatch.setattr(
+        "mediathek.baseline.make_model",
+        lambda settings, which: (_ for _ in ()).throw(BaselineError("kaputt ♪")),
+    )
+    assert main(["ask", "q"]) == 1
+    err.flush()
+    assert raw.getvalue().decode("utf-8") == "ask failed: kaputt ♪" + chr(10)
+
+
+def test_ask_baseline_error_class_is_exported() -> None:
+    assert issubclass(BaselineError, MediathekError)

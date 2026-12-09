@@ -279,7 +279,17 @@ Each one is committable with `npm run verify` green.
      - `next: 1.4 evals/questions.yaml`.
    - The `CLAUDE.md` sentence "Today only `config`, `tracing`, `search`,
      `api`, `subtitles` and `cli` exist" gains `state` and `baseline`.
-     Nothing else in `CLAUDE.md` changes.
+     Two more `CLAUDE.md` lines change: the installed-dependency list in
+     "Project overview" gains httpx and langchain-anthropic, and the
+     command list's "ask is a stub for now" is replaced by what `ask` does.
+     Nothing else in `CLAUDE.md` changes. *(Amended in round 1 by the
+     owner's decision of 2026-12-08, point 8.)*
+   - **Model-facing texts** (spec, Non-functional, amended option 5a): the
+     tool and argument descriptions, the reminder and the error texts sent
+     to the model move to one file in `src/mediathek/prompts/` (for example
+     `baseline_tools.md`, one `## <name>` section per text), loaded like the
+     prompt and shipped in the wheel. *(Amended in round 1 by the owner's
+     decision of 2026-12-08, option 5a.)*
 
 ## Tests
 
@@ -407,3 +417,155 @@ Each behavioural line has the test that fails when it is mutated.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-08: subtasks 1-9 (implementer)
+
+Commits (branch `feat/4-single-agent-baseline`): dependency (`langchain-anthropic` 1.9.0,
+`langchain-core` stays 1.9.2), settings, formatter move, `state.py`, prompt/tools/loop, their tests,
+`mediathek ask`, docs. Tests: 415 pass (was 294), no network, no model.
+
+Shipped as planned: B1-B13 and AC1-AC11. AC12 (live check) is the owner's.
+
+Divergences and decisions:
+- `read` keeps only the cues the model was shown (after the character cut), so a quote can only match
+  text a tool returned (B2). The plan left this open.
+- `run_baseline` takes an extra keyword-only `model_name` (default: the model's `.model`, else
+  `model_strong`) so the stats name the model that ran.
+- `make_model` wraps `ChatAnthropic` without a type-ignore; `tool_choice="answer"` (a tool name) is
+  accepted by `ChatAnthropic.bind_tools` 1.9.0, so no stop was needed. `temperature=0` is untested
+  against the live API (the live check covers it).
+- `wrap_result` defuses `</ tool_result` case-insensitively, with any whitespace after `</`.
+- Quotes whose hit has no item print under `Other quotes:`; `Open questions:` prints only when there
+  are some.
+- The wheel ships `prompts/baseline.md` (checked with `uv build --wheel`).
+- Found by a test: pydantic's `ValidationError` is a `ValueError`, so the `since` handler had to catch it first.
+- `CLAUDE.md`'s command list still says "ask is a stub for now" (the plan limits CLAUDE.md edits to the
+  "Today only" sentence); the owner may want that line changed.
+
+### 2026-12-08: round 1 rework (implementer)
+
+All owner decisions and findings of review round 1 are done in one pass. Tests: 463 pass (was 415).
+Every mutant below was re-applied by byte replacement, run against the full suite, and restored by
+copy; all are killed.
+
+Owner decisions:
+- **H2 (1a), links in free text.** `state._without_links` removes every URL from `summary`, `label`
+  and each open question, collapses whitespace, and counts each removal in `unsupported`. A blank label
+  drops its group, a blank open question is dropped, an empty summary stays. Kills: H2a (no count)
+  `test_links_in_a_summary_are_removed_and_counted`; H2b (blank label kept)
+  `test_links_in_a_label_are_removed_and_a_blank_label_drops_the_group`.
+- **M1 (2a), token budget.** `_Loop.predicted_cost` = last call's input + output + tool-result and
+  reminder characters since / 3 + `baseline_max_output_tokens` (0 before the first call). Force at
+  tokens + 2 x predicted > budget; make no call at tokens + predicted > budget. Tests at both
+  boundaries (budget 1000, output limit 256, a 48-character result: forced at 153 not 152, no call at
+  365 not 364), for the characters term and the reminder text, and for zero before the first call.
+  Kills: M1a (no factor 2) `test_the_answer_is_forced_when_two_more_calls_would_not_fit[153-True]`;
+  M1b (`>=`) `test_no_call_is_made_that_would_cross_the_budget[364-2]`; M1c and M1d (dropped terms)
+  the 153 case.
+- **M2 (3a), UTF-8.** `main` reconfigures stdout and stderr. Kill: `test_main_writes_utf8_to_redirected_output`
+  (cp1252 stand-in, a music note in a title through `ask --json`) and `..._errors`.
+- **M3 (4b), `Quote.title` and `Quote.url`** copied from the recorded hit. `Other quotes:` prints
+  `- [hh:mm:ss] <title> "<text>"` and the url indented. Kill: `test_ask_quote_without_an_item_names_its_source`.
+- **M4 (5a), model-facing texts** moved to `prompts/baseline_tools.md` (`## <name>` sections: tool and
+  argument descriptions, `reminder`, `invalid_answer`, `not_run`). `uv build --wheel --offline` ships
+  it. Tests: `test_every_text_section_is_present_and_not_empty`, `test_the_tools_use_the_loaded_texts`,
+  `test_the_loop_sends_the_loaded_texts_back`. The tool error results of B4 ("error: unknown hit id" and
+  so on) stay in code: they are specified result texts, not instructions.
+- **L2.** Token budget wins; pinned by `test_token_budget_wins_when_the_step_limit_also_holds`
+  (kills B76). **L3:** `Open questions:` only when present (spec amended). **L4:** CLAUDE.md lines 14-15
+  and 25 updated.
+
+Mechanical findings (mutant -> killing test):
+- H1 S20 -> `test_quote_is_not_matched_against_another_hits_cues`.
+- H3 B18 -> `test_since_reaches_the_query`; B81 -> `test_the_api_key_reaches_the_chat_model`;
+  B70, B78 -> `test_latency_runs_from_the_first_model_call_to_the_end` (a patched `_now`; the clock now
+  starts at the first model call, as B10 says); C17 -> `test_ask_quotes_print_under_their_own_item`;
+  B66 -> `test_an_answer_beside_another_tool_call_ends_the_run`; C06, C07, C09 ->
+  `test_ask_cleans_the_item_url_the_question_the_model_name_and_the_stop_reason`.
+- M5 B13 -> `test_untrusted_whitespace_cannot_forge_a_hit_line`.
+- L1: S12b -> `test_start_exactly_one_second_off_is_kept`; S19 -> `test_quote_text_is_trimmed_but_otherwise_as_written`;
+  S36, S37 -> `test_the_list_caps_apply_to_items_and_quotes`; B02 -> `test_wrap_result_defuses_every_closing_form`;
+  B16 -> `test_since_is_trimmed`; B23, B27 -> `test_long_tool_errors_are_cut`; B28 ->
+  `test_a_line_that_exactly_fills_the_cap_is_shown`; B29, B30 -> `test_a_line_one_character_too_long_is_cut`;
+  B34 -> `test_subtitles_without_cues`; C08 -> `test_ask_cleans_a_stop_reason`. B75 no longer exists: the
+  old `tokens >= budget` check is replaced by the prediction check (M1b).
+- L5: "about 80 lines" removed. L6: the dead `name == "answer"` arm in `run_tool` is removed (the
+  `OverflowError` arm stays). The `ValidationError` formatter nit is not done.
+
+Decisions and notes:
+- The URL pattern removes from `http://`, `https://` or `www.` to the next whitespace wherever it
+  starts, so `(https://x.example)` is caught; the spec's "run starting with" would leave it.
+- After the first call the predicted cost is never below the tokens used, so the fixed 80 % rule can
+  no longer fire before the prediction does. It stays, as the spec lists it.
+- A group whose label is blank after link removal is dropped with its items, without counting them.
+- A quote also needs its hit in `seen` (a hit no search returned cannot have a title or url to copy).
+
+### 2026-12-08: round 2 rework (implementer)
+
+Owner decisions 1a and 2a plus the mechanical findings of review round 2. Tests: 479 pass (463 before).
+Each mutant below was re-applied by exact text replacement, run against the full suite, and restored
+by copy; all are killed. `git status` is clean.
+
+- **M1 (1a).** A group with a blank label (as drafted, `"   "`, or after link removal) is kept with an
+  empty label; only a group with no items is dropped. URL removals in a label still count. Renamed to
+  `test_links_in_a_label_are_removed_and_counted`, plus
+  `test_a_blank_label_keeps_the_group_with_an_empty_label` (labels `www.x.example`, `"   "`, `""`).
+  The CLI prints such a group as a bare `## ` heading (spec: `## <label>`, nothing says otherwise);
+  `test_ask_prints_a_group_with_an_empty_label_as_a_bare_heading`. Mutant M1 (`if items and label`)
+  is killed by that test.
+- **L1 (2a).** Every fixed tool-result text moved to `prompts/baseline_tools.md`: `no_hits`,
+  `no_cues`, `cut` (`{count}`), `bad_date`, `unknown_hit`, `no_subtitles`, `subtitles_unavailable`,
+  `no_such_tool`, `invalid_arguments` (`{problems}`), `search_failed` and `subtitles_failed`
+  (`{detail}`). Code fills only the placeholders. `test_every_text_section_is_present_and_not_empty`
+  lists all 22 names; the sentinel tests `test_the_fixed_search_texts_are_loaded`,
+  `test_the_fixed_subtitles_texts_are_loaded`, `test_the_no_cues_text_is_loaded`,
+  `test_the_cut_text_is_loaded` and `test_the_unknown_tool_text_is_loaded` replace each text and
+  check the output. Mutants T1-T10 (each fixed text put back into code): all killed by those tests
+  and the existing behaviour tests.
+- **H1 (a).** `test_the_80_percent_rule_forces_the_answer_on_its_own` (16 replies of 450+50, budget
+  10,000, output limit 256, 30 steps: the 17th call forced at exactly 80 %) and
+  `test_just_under_80_percent_does_not_force_the_answer` (7,999). Kills N25 and N26.
+- **H1 (b).** `test_only_the_characters_since_the_last_call_count` (a large then a small result; the
+  third call is free only if the large one no longer counts). Kills N30 (also killed by the 7,999
+  test).
+- **H1 (c).** `test_the_prediction_counts_the_invalid_answer_replies` (budget just under the forcing
+  threshold that includes the `invalid_answer` and `not_run` characters). Kills N33.
+- **H2.** N35 -> `test_latency_is_measured_from_the_first_model_call_only` (four scripted clock values,
+  three calls, latency is the first read to the end read). N53 ->
+  `test_ask_cleans_the_url_of_an_other_quote`.
+- **L2.** N41 -> `test_an_unknown_tool_name_is_never_echoed_into_the_frame` (tool `x">`).
+- **L3, L4:** no action (owner's, above the marker).
+- Note: the round 1 Progress remark that the 80 % rule is dead code was wrong (the prediction uses
+  only the last call, while `tokens` is cumulative), as the reviewer found.
+
+### 2026-12-09: round 3 rework (implementer)
+
+Tests and one comment only; no code change. Tests: 483 pass (479 before). Each mutant was re-applied
+by exact text replacement, run against the full suite, and restored by copy; all killed.
+
+- **H1 (a)** `test_invalid_arguments_text_is_loaded_on_the_loop_path` (sentinel for
+  `invalid_arguments`, a `search` call with `size: 0` through the loop). Kills R19.
+- **H1 (b)** `test_the_loop_names_the_bad_field_in_an_invalid_arguments_error` (`size:` inside the
+  parentheses, the `run_tool` path) kills R20; `test_the_search_tool_names_the_bad_field_in_an_invalid_arguments_error`
+  (`terms:`, the `_search` path) kills R02.
+- **H1 (c)** `test_invalid_subtitles_arguments_are_framed_as_subtitles` (`subtitles` with `{}`). Kills R21.
+- **L2** The header comment of `prompts/baseline_tools.md` now lists `{problems}`, `{reminder}`,
+  `{detail}` and `{count}` and which code fills each.
+- **L1:** the owner decided the tool-result layout stays in code; nothing moved.
+
+### 2026-12-09: round 4 rework (implementer)
+
+One test, no code change. Tests: 484 pass (483 before).
+- **L1** `test_the_problems_in_an_invalid_answer_reply_are_cut_at_300_characters` (an `answer` call with
+  10 invalid groups through the loop; the text inside `error: invalid answer (...)` is exactly 300
+  characters). Mutant B-probcut (`)[:_ERROR_MAX]` removed at the end of `_problems`) was re-applied,
+  killed by that test, and restored by copy.
+
+### 2026-12-09: spec B7 amended (coordinator, owner's yes)
+
+The live check on 1730a69 failed at its first question: `claude-sonnet-5-5` refuses `temperature`
+at non-default values, so every `ask` failed before the first model call (the stop that the
+`temperature` note above predicted). The owner said yes to the amendment: spec B7 now sets no
+temperature, so the model's default applies, for both `model_strong` and `model_cheap`. The
+`temperature=0` in the `make_model` step above is superseded. `make_model` no longer passes it, and
+`test_make_model_builds_the_configured_chat_model` asserts `model.temperature is None`.

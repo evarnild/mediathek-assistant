@@ -33,7 +33,11 @@ blocks this intent.
     `url`, `summary`.
   - `Group`: `label` (a format or topic, such as "Dokumentation"), and
     `items: tuple[Item, ...]`.
-  - `Quote`: `hit_id`, `start_s: float`, `text`.
+  - `Quote`: `hit_id`, `start_s: float`, `text`, `title`, `url`. `title`
+    and `url` are copied from the recorded `Hit` (`url` from
+    `url_website`), never from the model, so a quote shown outside its item
+    still names its source. *(Amended in round 1 by the owner's decision of
+    2026-12-08, option 4b.)*
   - `Answer`:
     - `question`;
     - `groups: tuple[Group, ...]`;
@@ -66,6 +70,20 @@ blocks this intent.
     quote's `start_s` is the matched cue's start.
   - **Groups** left with no items are dropped. Open questions are kept as
     written, trimmed, and capped at 5.
+  - **Links in the model's free text.** In `summary`, `label` and each open
+    question, every URL (a run of non-whitespace starting with `http://`,
+    `https://` or `www.`, case ignored) is removed, whitespace is collapsed
+    again, and each removal is counted in `unsupported`. A text left empty
+    by the removal is treated as blank (an empty summary stays empty; a
+    blank label or open question is dropped as above). So the only links in
+    an `Answer` are the `url` fields copied from recorded hits.
+    *(Amended in round 1 by the owner's decision of 2026-12-08, option 1a.)*
+  - **A blank label never drops a group.** A group whose label is blank,
+    as drafted or after link removal, is kept with an empty label; only a
+    group left with no items is dropped. A blank open question is dropped.
+    *(Amended in round 2 by the owner's decision of 2026-12-08, option 1a;
+    this settles "a blank label … is dropped as above" in the bullet
+    before.)*
 
 ### The tools: in `src/mediathek/baseline.py` (agents layer)
 
@@ -123,7 +141,9 @@ blocks this intent.
   - **Model:** `model_strong` by default. `mediathek ask --model cheap`
     uses `model_cheap`.
   - **Model settings:**
-    - `temperature` is 0;
+    - no `temperature` is set: the model's default applies (amended
+      2026-12-09, owner's yes: the live check found that Sonnet 5.5 refuses
+      any non-default temperature);
     - `max_tokens` per call is `baseline_max_output_tokens` (default 4,096);
     - the timeout is `http_timeout_s` × 3, since model calls are slower
       than the film-list API.
@@ -137,7 +157,20 @@ blocks this intent.
   - **Forcing the answer:** the next call is made with the `answer` tool
     forced (`tool_choice`) when either holds:
     - it would be call number `baseline_max_steps`;
-    - the tokens used so far are ≥ 80 % of `run_token_budget`.
+    - the tokens used so far are ≥ 80 % of `run_token_budget`;
+    - after the next call there would be no room left for a forced one:
+      tokens so far + 2 × the predicted cost > `run_token_budget`.
+  - **The predicted cost of the next call** is the last call's input
+    tokens + its output tokens + the characters of the tool results added
+    since, divided by 3 (a deliberately high estimate), +
+    `baseline_max_output_tokens`. Before the first call it is 0.
+  - **No call that would cross the budget:** if tokens so far + the
+    predicted cost > `run_token_budget`, no call is made and the run ends as
+    if the budget were spent (below). *(These three points amended in round
+    1 by the owner's decision of 2026-12-08, option 2a.)*
+  - **When both reasons hold** on the same call, `stop_reason` is
+    `"token budget"`. *(Amended in round 1 by the owner's decision of
+    2026-12-08, point 6.)*
   - **If that forced call returns a usable answer,** it becomes the result,
     with `complete=False` and `stop_reason="step limit"` or
     `"token budget"`.
@@ -182,7 +215,12 @@ blocks this intent.
     - per item, `- <YYYY-MM-DD>  <CHANNEL>  <mm:ss>  <title> — <summary>`,
       then the URL indented;
     - the item's quotes under it as `[hh:mm:ss] "<text>"`;
-    - then `Open questions:` with one `- ` line each;
+    - quotes whose hit has no item, under `Other quotes:`, each as
+      `- [hh:mm:ss] <title> "<text>"` with the quote's `url` indented under
+      it *(amended in round 1, option 4b)*;
+    - then, only when there are any, `Open questions:` with one `- ` line
+      each *(amended in round 1 by the owner's decision of 2026-12-08,
+      point 7)*;
     - `complete` or `partial: <stop_reason>`;
     - `<model>: <calls> model calls, <tools> tool calls, <in>+<out> tokens, <s> s`;
     - `<n> unsupported claims dropped`, only when `n > 0`;
@@ -200,6 +238,10 @@ blocks this intent.
   - **A missing key** prints
     `ask failed: ANTHROPIC_API_KEY is not set (see .env.example)`, with no
     request made.
+  - **Output encoding.** `main` reconfigures stdout and stderr to UTF-8
+    for every command, so output redirected to a file or a pipe on Windows
+    (cp1252 by default) never raises `UnicodeEncodeError`. *(Amended in
+    round 1 by the owner's decision of 2026-12-08, option 3a.)*
 - **B13. Documentation.**
   - `README.md` gets the `ask` line.
   - `.env.example` documents the three new `MEDIATHEK_BASELINE_*`
@@ -339,6 +381,24 @@ blocks this intent.
   - `cli.py` (entry) builds the client and the model, and prints.
   - `prompts/baseline.md` is the only home of the prompt. It is read at run
     time, and the package data includes it.
+  - **Every text the model reads lives in `prompts/`:** the tool
+    descriptions, the argument descriptions, the reminder and the
+    "invalid answer" and "call answer alone" texts. `baseline.py` keeps only
+    tool names and schema types and loads the texts. *(Amended in round 1
+    by the owner's decision of 2026-12-08, option 5a.)* This includes the
+    fixed texts of the tool results (B3, B4): "no hits", "(no cues)", the
+    cut line, and every fixed `error: …` text, such as "unknown hit id …",
+    "since must be a date …", "this programme has no subtitles" and "no such
+    tool". Only the interpolated parts (counts, the error detail from the
+    client) are filled in by code. *(Amended in round 2 by the owner's
+    decision of 2026-12-08, option 2a.)* The layout of a tool result is code,
+    not prompt text, and stays in `baseline.py`: the search line's field
+    labels (`id: `, `topic: `, `subtitles: yes`/`no`), the ` | ` separator,
+    the `…` of a cut description, the `[hh:mm:ss] ` cue prefix, and the B5
+    frame `<tool_result tool="…">…</tool_result>` with its `"unknown"` name.
+    The frame is the boundary around untrusted text, so it is not editable
+    as prose; the tests of B3 and B5 pin the layout. *(Amended after round 3
+    by the owner's decision of 2026-12-09, option a.)*
   - `config.py` holds the new limits.
 - **New dependency.** `langchain-anthropic` (`ChatAnthropic`): tool
   calling, usage metadata and LangChain callbacks, which tracing already

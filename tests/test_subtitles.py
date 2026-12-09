@@ -9,6 +9,7 @@ from mediathek.subtitles import (
     MAX_BYTES,
     Cue,
     SubtitleError,
+    format_timestamp,
     parse_ttml,
 )
 
@@ -300,3 +301,17 @@ def test_not_xml() -> None:
 def test_non_ttml_root() -> None:
     with pytest.raises(SubtitleError, match="not TTML"):
         parse_ttml(fixture("non_ttml_root.xml"))
+
+
+@pytest.mark.parametrize(
+    ("seconds", "text"),
+    [
+        (0.0, "00:00:00"),
+        (1.999, "00:00:01"),
+        (59.9, "00:00:59"),
+        (3600.0, "01:00:00"),
+        (90_061.5, "25:01:01"),
+    ],
+)
+def test_format_timestamp_rounds_down(seconds: float, text: str) -> None:
+    assert format_timestamp(seconds) == text

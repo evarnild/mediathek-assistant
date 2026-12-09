@@ -1,7 +1,8 @@
 # Dependency note (§1 spec, "Interpretations"): the confirmed stack is Python 3.12 + uv,
 # langgraph, langchain-anthropic, pydantic, httpx, pytest, langgraph-checkpoint-sqlite and
-# langfuse. §1 installs only what its own code imports; langgraph, langchain-anthropic,
-# httpx and langgraph-checkpoint-sqlite arrive with the intent that first imports them.
+# langfuse. §1 installs only what its own code imports; langgraph and
+# langgraph-checkpoint-sqlite arrive with the intent that first imports them (httpx came
+# with §2, langchain-anthropic with §4).
 [project]
 name = "mediathek-assistant"
 version = "0.1.0"
@@ -10,6 +11,7 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "httpx>=0.29.0",
+    "langchain-anthropic>=1.9.0",
     "langchain-core>=1.9.2",
     "langfuse>=5.3.0",
     "pydantic>=2.14.4",

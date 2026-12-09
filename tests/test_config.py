@@ -20,6 +20,9 @@ def test_defaults() -> None:
     assert s.user_agent == f"mediathek-assistant/{__version__} (research prototype)"
     assert s.cache_dir == Path("data/cache")
     assert s.api_min_interval_s == 1.0
+    assert s.baseline_max_steps == 12
+    assert s.baseline_subtitle_chars == 12_000
+    assert s.baseline_max_output_tokens == 4_096
     assert s.anthropic_api_key is None
     assert s.langfuse_public_key is None
     assert s.langfuse_secret_key is None
@@ -52,6 +55,12 @@ def test_credentials_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
         ("MEDIATHEK_HTTP_TIMEOUT_S", "0"),
         ("MEDIATHEK_RUN_TOKEN_BUDGET", "-1"),
         ("MEDIATHEK_API_MIN_INTERVAL_S", "0.5"),
+        ("MEDIATHEK_BASELINE_MAX_STEPS", "1"),
+        ("MEDIATHEK_BASELINE_MAX_STEPS", "31"),
+        ("MEDIATHEK_BASELINE_SUBTITLE_CHARS", "999"),
+        ("MEDIATHEK_BASELINE_SUBTITLE_CHARS", "50001"),
+        ("MEDIATHEK_BASELINE_MAX_OUTPUT_TOKENS", "255"),
+        ("MEDIATHEK_BASELINE_MAX_OUTPUT_TOKENS", "16385"),
     ],
 )
 def test_invalid(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
@@ -90,3 +99,21 @@ def test_whitespace_environment_credential_is_unset(monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-sentinel")
     s = load_settings()
     assert s.langfuse_secret_key is None
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "field"),
+    [
+        ("MEDIATHEK_BASELINE_MAX_STEPS", "2", "baseline_max_steps"),
+        ("MEDIATHEK_BASELINE_MAX_STEPS", "30", "baseline_max_steps"),
+        ("MEDIATHEK_BASELINE_SUBTITLE_CHARS", "1000", "baseline_subtitle_chars"),
+        ("MEDIATHEK_BASELINE_SUBTITLE_CHARS", "50000", "baseline_subtitle_chars"),
+        ("MEDIATHEK_BASELINE_MAX_OUTPUT_TOKENS", "256", "baseline_max_output_tokens"),
+        ("MEDIATHEK_BASELINE_MAX_OUTPUT_TOKENS", "16384", "baseline_max_output_tokens"),
+    ],
+)
+def test_baseline_limits_accept_their_bounds(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str, field: str
+) -> None:
+    monkeypatch.setenv(name, value)
+    assert getattr(load_settings(), field) == int(value)
