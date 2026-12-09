@@ -988,6 +988,19 @@ def test_plan_invalid_settings_exit_1(
     assert "Traceback" not in err
 
 
+def test_plan_reports_every_invalid_setting_on_one_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEDIATHEK_MAX_WORKERS", "9")
+    monkeypatch.setenv("MEDIATHEK_PLANNER_MAX_OUTPUT_TOKENS", "1")
+    assert main(["plan", "q"]) == 1
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 1
+    first, second = lines[0].removeprefix("plan failed: invalid setting ").split("; ")
+    assert first.startswith("max_workers: ")
+    assert second.startswith("planner_max_output_tokens: ")
+
+
 def test_plan_json(planning: Any, capsys: pytest.CaptureFixture[str]) -> None:
     planning()
     assert main(["plan", "q", "--json"]) == 0
