@@ -13,7 +13,7 @@ plan_approved:           # feature, fix, refactor
 live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
-auto_authorized: 2026-12-09 by-agent    # owner: "yes to 6 /auto 6"
+auto_authorized: 2026-12-09 by-agent    # owner: "6: 1a 2a 3a 4a /auto 6"
 auto_round: 1            # /auto only: the review round a stopped run is in, 1 to 3
 auto_stopped: decision needed  # /auto only: why it stopped, written without ` #`; cleared on resume
 follows_up:              # fix only: id of the intent whose change caused this defect, if known
