@@ -221,15 +221,13 @@ QUESTION_MAX = 2_000
 _Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+# Interpretations (spec): I2, the German and the English terms are one query string each, not
+# lists, because MediathekViewWeb takes one `terms` string per request and the worker makes at
+# most two requests per brief. I4, "channel or time filters" is one channel (exact, from the
+# configured list) or none, and a `since` date or none; either, both or neither.
+# The docstrings below are sent to the model as the tool's description, so they address it.
 class Brief(BaseModel):
-    """One search task for one worker (spec B1).
-
-    Interpretations (spec): I2, the German and the English terms are one query string each,
-    not lists, because MediathekViewWeb takes one `terms` string per request and the worker
-    makes at most two requests per brief. I4, "channel or time filters" is one channel
-    (exact, from the configured list) or none, and a `since` date or none; either, both or
-    neither.
-    """
+    """One search task for one worker."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -260,7 +258,7 @@ class Brief(BaseModel):
 
 
 class Plan(BaseModel):
-    """What the planner hands over: the briefs in order. The schema the model fills in."""
+    """The plan: the search briefs, in the order they matter."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

@@ -264,14 +264,18 @@ def make_tools(
 # --- the model ----------------------------------------------------------------------------
 
 
-def make_model(settings: Settings, which: ModelChoice) -> BaseChatModel:
+def make_model(
+    settings: Settings, which: ModelChoice, *, max_tokens: int | None = None
+) -> BaseChatModel:
     """The chat model for a run. Spec B7: the strong model plans and synthesises, so it is
-    the baseline's default; `cheap` serves the comparison's variants."""
+    the baseline's default; `cheap` serves the comparison's variants. `max_tokens` is the
+    output limit per call (default: the baseline's); the graph's planner (§8) passes its own,
+    so one function owns how a `ChatAnthropic` is built."""
     if settings.anthropic_api_key is None:
         raise BaselineError("ANTHROPIC_API_KEY is not set (see .env.example)")
     return ChatAnthropic(
         model=settings.model_strong if which == "strong" else settings.model_cheap,
-        max_tokens=settings.baseline_max_output_tokens,
+        max_tokens=max_tokens or settings.baseline_max_output_tokens,
         timeout=settings.http_timeout_s * 3,  # model calls are slower than the film-list API
         max_retries=MODEL_RETRIES,
         api_key=settings.anthropic_api_key,
