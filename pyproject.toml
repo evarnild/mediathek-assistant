@@ -2,7 +2,7 @@
 # langgraph, langchain-anthropic, pydantic, httpx, pytest, langgraph-checkpoint-sqlite and
 # langfuse. §1 installs only what its own code imports; langgraph and
 # langgraph-checkpoint-sqlite arrive with the intent that first imports them (httpx came
-# with §2, langchain-anthropic with §4).
+# with §2, langchain-anthropic with §4, langgraph with §8).
 [project]
 name = "mediathek-assistant"
 version = "0.1.0"

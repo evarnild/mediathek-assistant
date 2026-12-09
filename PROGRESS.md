@@ -8,7 +8,7 @@ current step: 1.3 built: §4 single-agent baseline (`mediathek ask`) in review; 
 last session: 2026-12-08 — §4 `state.py` (answer schema, `build_answer` citation check), `baseline.py` (search and subtitles tools, hand-written tool-calling loop with step and token limits, run stats, one Langfuse trace), `prompts/baseline.md`, `mediathek ask`; tested with a scripted fake model only. Before that, §3 `subtitles.py` (TTML to timestamped cues, refusing any DOCTYPE or ENTITY and over 2 MB), `MediathekClient.subtitles` (https only, no redirects, streamed to the cap, cached under `data/cache/subtitles/`, `.missing` markers for 404 and 410), `mediathek subtitles`, one real EBU-TT-D excerpt. Before that, 2026-12-07 — §2 MediathekViewWeb client: `search.py` (query, hits, parsing, cache key), `api.py` (disk cache, one request per second, retries), `mediathek search`, recorded fixtures
 results so far: none yet
 decisions:
-- Stack: Python 3.12 + uv, pydantic, langfuse, httpx and langchain-anthropic (§4); langgraph and langgraph-checkpoint-sqlite arrive with the intent that first imports them.
+- Stack: Python 3.12 + uv, pydantic, langfuse, httpx and langchain-anthropic (§4); langgraph arrived with §8 (the owner chose a real graph now); langgraph-checkpoint-sqlite arrives with the intent that first imports it.
 - Models: strong (planner, synthesiser, verifier) is Sonnet 5.5 (`claude-sonnet-5-5`), the owner's choice for now; workers use Haiku 5.5 (`claude-haiku-5-5`). Both are settings, overridable by `MEDIATHEK_MODEL_*`.
 - Run budget is in tokens (200000), not money: token counts come from the API, a price table would drift.
 - `since` is a client-side filter with an honest `filtered_out` count: the service has no date field. The cache key is the request body sent, so `since` shares an entry with the same query without it.
@@ -18,7 +18,7 @@ decisions:
 open questions:
 - Langfuse host: cloud or self-hosted (the default is the cloud URL).
 - MediathekViewWeb usage terms: none published as of 2026-12-07. Ask the MediathekView project (or re-check) before the eval runs of steps 3.3-3.4.
-- Loose channel matching: the query `zdf` returned a `ZDF-tivi` hit. The client does not filter on the exact channel; the planner intent decides whether to.
+- Loose channel matching: answered by §8 B4. A brief names a channel from `planner_channels` (exact, case-sensitive); the worker in step 2.2 keeps only hits whose channel equals it. The default list's spelling is confirmed live only for `ZDF` and `ZDF-tivi`.
 eval set: §5 proposed `evals/questions.yaml` and `candidates.yaml` (agent-drafted, no live data); approved by the owner 2026-12-09.
-next: 2.1 `state.py` and planner
+next: 2.2 `search_worker` with `Send` fan-out (§8 built 2.1: `state.py` brief/plan/tally/graph state, `nodes.planner`, `graph.py`, `mediathek plan`; in review, live check owed)
 tagger: §6 shipped the distillation experiment (`experiments/tagger/`, `notes/distillation.md`); the full pull, the paid labelling and the GPU training are the owner's runs, and `notes/distillation.md` holds the results.
