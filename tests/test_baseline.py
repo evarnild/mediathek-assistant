@@ -22,6 +22,7 @@ from mediathek.baseline import (
     RunState,
     SearchArgs,
     SubtitlesArgs,
+    bind_for_call,
     load_prompt,
     load_texts,
     make_model,
@@ -542,17 +543,56 @@ def test_make_model_builds_the_configured_chat_model(which: Any, name: str) -> N
 def test_the_request_payload_is_accepted_and_carries_no_sampling_parameter(
     which: Any, forced: bool
 ) -> None:
-    # Offline guard: the library refuses some sampling settings per model (ยง4 live check, ยง7).
-    # `_get_request_payload` is private, but it is where langchain-anthropic runs that check.
+    # Offline guard: the library refuses some sampling settings per model (ง4 live check, ง7)
+    # and a forced tool_choice on some models (ง11). The binding is the loop's own
+    # (`bind_for_call`). `_get_request_payload` is private, but it is where langchain-anthropic
+    # runs those checks.
     model = make_model(Settings(anthropic_api_key="sk-sentinel-0123456789"), which)
     tools = make_tools(RunState(), cast(Any, None), Settings())
-    kwargs: dict[str, Any] = {}
-    if forced:
-        bound = cast(Any, model.bind_tools(list(tools.values()), tool_choice="answer"))
-        kwargs = bound.kwargs
-    payload = cast(Any, model)._get_request_payload([HumanMessage("hi")], **kwargs)
+    bound = cast(Any, bind_for_call(model, list(tools.values()), forced=forced))
+    payload = cast(Any, model)._get_request_payload([HumanMessage("hi")], **bound.kwargs)
     assert {"temperature", "top_p", "top_k"}.isdisjoint(payload)
     assert {"temperature", "top_p", "top_k"}.isdisjoint(payload.get("extra_body") or {})
+    names = [tool["name"] for tool in payload["tools"]]
+    choice = payload.get("tool_choice")
+    if forced and which == "strong":  # claude-sonnet-5-5 refuses a forced tool_choice (ง11)
+        assert names == ["answer"]
+        assert choice is None or choice["type"] not in ("tool", "any")
+    elif forced:  # claude-haiku-5-5 accepts it: unchanged
+        assert names == ["search", "subtitles", "answer"]
+        assert choice == {"type": "tool", "name": "answer"}
+    else:
+        assert names == ["search", "subtitles", "answer"]
+        assert choice is None or choice["type"] not in ("tool", "any")
+
+
+def sonnet(*script: Any) -> FakeChatModel:
+    return FakeChatModel(script=list(script), calls=[], model="claude-sonnet-5-5")
+
+
+def test_a_model_that_cannot_be_forced_is_offered_only_answer_on_the_last_call(
+    mock_client: MockClientFactory,
+) -> None:
+    model = sonnet(reply(SEARCH), reply(ANSWER))
+    result = run(mock_client, model, baseline_max_steps=2)
+    assert model.calls[0].tools == ["search", "subtitles", "answer"]
+    assert model.calls[1].tools == ["answer"]
+    assert [c.tool_choice for c in model.calls] == [None, None]
+    assert result.answer.complete is False
+    assert result.answer.stop_reason == "step limit"
+    assert len(result.answer.groups) == 1
+
+
+def test_a_text_reply_to_the_unforced_last_call_is_the_partial_outcome(
+    mock_client: MockClientFactory,
+) -> None:
+    model = sonnet(reply(SEARCH), reply(text="Hier ist meine Antwort."))
+    result = run(mock_client, model, baseline_max_steps=2)
+    assert len(model.calls) == 2
+    assert model.calls[1].tools == ["answer"]
+    assert result.answer.groups == ()
+    assert result.answer.complete is False
+    assert result.answer.stop_reason == "step limit"
 
 
 # -- one trace (AC8) -----------------------------------------------------------------------
