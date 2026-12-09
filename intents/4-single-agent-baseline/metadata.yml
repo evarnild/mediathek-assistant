@@ -2,7 +2,7 @@
 id: 4
 slug: single-agent-baseline
 type: feature            # feature | fix | refactor | adjustment | experiment
-status: in-review         # draft | accepted | in-progress | in-review | done | abandoned | deferred
+status: done
 title: The single-agent baseline: mediathek ask answers with one tool-calling agent
 review_tier: reviewed    # ships a model prompt (prompts/**) and prints model output to the user
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
@@ -11,7 +11,7 @@ intent_accepted: 2026-12-08 by-agent    # owner: "yes /auto 4"
 spec_accepted: 2026-12-08 by-agent    # owner: "yes"
 plan_approved: 2026-12-08 by-agent    # auto: owner "yes /auto 4" (auto_authorized 2026-12-08)
 live_checked: 2026-12-09 by-agent    # owner: "4 live checked /deliver 4"
-merged:                  # merge commit hash
+merged: f9e6c0e    # 2026-12-09, merged by Claude on the owner's explicit request in chat
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-08 by-agent    # owner: "1a 2a /auto 4"
 auto_round: 3
