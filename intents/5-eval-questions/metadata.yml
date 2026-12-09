@@ -8,8 +8,8 @@ review_tier:             # empty = REVIEW-POLICY.md's path table decides; set on
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
 # an agent recorded it on your request. Leave empty until passed.
 intent_accepted: 2026-12-09 by-agent    # owner: "yes /auto 5"
-spec_accepted: 2026-12-09 by-agent    # owner: "yes"; was: feature only
-plan_approved:           # feature, fix, refactor
+spec_accepted: 2026-12-09 by-agent    # owner: "yes"
+plan_approved: 2026-12-09 by-agent    # auto: owner "yes /auto 5" (auto_authorized 2026-12-09)
 live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
