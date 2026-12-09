@@ -1,13 +1,134 @@
 <!-- generated-by: mediathek-assistant/review@0.3.0 -->
 # §13 review — The channel filter also returns other channels whose name contains it
 
-verdict: rework
+verdict: escalate
 tier: reviewed
-reviewed-commit: 72adacf1d3fe65cdc3eda273f2b9eb158a4ec1a8
-round: 2
+reviewed-commit: 1d17d67a417eafae827f0e893e1f690805ae74ef
+round: 3
 sampled: no
 run: auto
 live-check: owed
+
+**Summary.** Round 2's only finding is resolved: mutant B8 is now killed, and only by the new test `test_search_accepts_a_null_channel_and_sends_no_channel_query`. No finding needs rework or a decision; no CRITICAL or HIGH finding. The tier is Reviewed, so the verdict is **escalate**: the owner reads the diff, does the live check, records `live_checked:`, then `/deliver 13`. `verify` is green (781 passed); `check:intent` fails only on the owed live check, the owner's to clear. Every mutant on a changed behavioural line is killed except two accepted survivors: B10 (prompt wording) and M14 (`lower()`, equivalent).
+
+## Passes
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass |
+| 2 | Type check | pass (FAIL only on the owed live check, the owner's to clear) |
+| 3 | Behaviour against the spec (fix reproduction) | pass |
+| 4 | Tests prove the behaviour, not only pass | pass (one Worth a look) |
+| 5 | Conventions | pass |
+| 6 | Numbers in prose | pass |
+| 7 | Documentation | pass |
+| 8 | Guardrails and hygiene | pass (one Worth a look) |
+| 9 | Repository-specific footguns | pass (no model settings touched) |
+| 10 | Architecture | pass (round 2's Worth a look carried) |
+
+**Tier: reviewed.** The path table (`src/mediathek/prompts/baseline_tools.md`, a prompt; `src/mediathek/config.py`) and `review_tier: reviewed` in `metadata.yml`, raised for decision "b". Nothing lowers it.
+
+**Pass 1.** Since round 2 (`72adacf..1d17d67`): `56539e9` (`review.md` round 2), `a912834` (the new test in `tests/test_baseline.py` and a Progress entry), `6175eba` (removes the test's unused `# type: ignore[union-attr]`), `1d17d67` (`auto_round: 3`). No change to `src/`. The `plan.md` change is below the Progress marker. The new test is exactly round 2's "Needs rework" fix. Status is `in-review`.
+
+**Pass 3.** `src/` is unchanged since round 2, which verified the reproduction and the outcome on every path. Regression re-runs here: M4 (channel check removed), M18 and M20 (CLI summary) are still killed.
+
+**Pass 4, the new test.** It sends `{"terms": "hitze", "channel": None}` through the bound search tool and asserts: (1) the output does not start with `"error"`; (2) exactly one request was made; (3) no query in that request has `fields == ["channel"]`; (4) the bound schema's `channel.anyOf` contains `{"type": "null"}`. Under B8, `StructuredTool.invoke` raises a pydantic `ValidationError` (`channel: Input should be a valid string`), so the test fails at the invoke line; assertions 2 and 4 would also fail on their own. Assertion 1 is vacuous (finding below); the test still proves what its name says through 2–4.
+
+## Type check
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 13, fix)
+  error: A live check is owed and not recorded. Do the steps in intents/13-channel-filter-exact/review.md → ## Live check, then set live_checked: <date> in intents/13-channel-filter-exact/metadata.yml.
+  note:  9 file(s), 155 line(s) changed outside intents/.
+exit: 1
+```
+The only error is the owed live check (review skill, step 1): the owner clears it; not rework. The line count rose from 136 to 155 with the new test's 19 lines.
+
+## Findings
+- **LOW** `tests/test_baseline.py:1183`: `assert not str(out).startswith("error")` can never fail: every tool result is wrapped by `wrap_result` (`baseline.py:135`) and starts with `<tool_result tool="search">` (a throwaway probe: `invoke({"terms": ""})` returns `'<tool_result tool="search">error: invalid arguments (terms: …'`). The test still kills B8 through the raised `ValidationError`, `len(seen) == 1` and the schema assertion. Worth a look: assert `not str(out).startswith('<tool_result tool="search">error')`, or that a hit line is present, as `test_the_search_tool_names_the_bad_field_in_an_invalid_arguments_error` (`:1124`) does for the error case.
+- **LOW** history `a912834`: a second commit with `verify` red (mypy: unused `type: ignore`), fixed one commit later by `6175eba`. Like round 1's `d3fefe6`, `git bisect` can land on it after the `--no-ff` merge. Worth a look.
+- **LOW** carried from round 2, unchanged: `baseline.py:116` keeps the raw `{channels}` template in `SearchArgs.channel`; `baseline.py:232` and `nodes.py:47` repeat the same `{channels}` join; the payload test does not pin the channel list. Each Worth a look.
+
+## Round-2 findings, resolution
+| # | Round-2 finding | Resolution | Evidence (round 3) |
+| --- | --- | --- | --- |
+| 1 | MEDIUM: mutant B8 (`baseline.py:233`, `str \| None` → `str`) survives (Needs rework) | **Resolved** by `a912834` and `6175eba`: `test_search_accepts_a_null_channel_and_sends_no_channel_query` | B8 re-run: killed, 1 failed, only by that test |
+| 2 | LOW: `SearchArgs.channel` keeps the raw template (Worth a look) | Unchanged, accepted | `src/` unchanged since `72adacf` |
+| 3 | LOW: the `{channels}` join repeated (Worth a look) | Unchanged, accepted (the plan prescribes it) | — |
+| 4 | LOW: the payload test does not assert the channel list (Worth a look) | Unchanged | — |
+| — | Accepted survivors B10 and M14 | Still accepted | Both re-run: survive, 781 passed |
+
+## Not checked
+- **Rule 3, model output on real input:** how the real baseline model picks a channel, e.g. whether it passes `ARTE.DE` for "bei ARTE". B10 survives by design: the prompt's meaning cannot be proven by tests. No model call was made.
+- **Rule 3, third-party API:** whether the service spells the listed channels this way (`config.py:11-12`: "confirmed live for `ZDF` and `ZDF-tivi` only"), and what the real service returns for a channel-scoped query, including its case handling.
+- No test has an empty-channel hit under a channel filter; read from the code only.
+- The planner path end to end: nothing searches briefs yet.
+- `verify` at the intermediate commits was not run; `a912834` is red by the implementer's own account.
+- `main` has moved (`e896c94`). `git merge-tree --write-tree main HEAD` exits 0; the suite was not run on the merged tree (`deliver` runs verify on it).
+- The mutation re-run is targeted (B8, B10, M14 and a regression sample); rounds 1–2 cover the rest of the `src/` diff, which is unchanged since round 2.
+
+## Live check
+- **Owed under** rule 1 (`src/mediathek/baseline.py` and `src/mediathek/cli.py` are runtime paths) and rule 3 (model behaviour on real input; the service's real channel spellings and matching).
+- **Setup:** in `C:/Users/eric/src/mediathek-assistant-wt/13-channel-filter-exact`, network on. Steps 1–5 need no key. Step 6 loads the main checkout's keys without copying them.
+- **Steps:**
+  1. `uv run mediathek search Wärmepumpe --channel ZDF --refresh`
+  2. `uv run mediathek search Wärmepumpe --channel ZDF`
+  3. `uv run mediathek search Wärmepumpe --channel zdf`
+  4. `uv run mediathek search Wärmepumpe`
+  5. `uv run mediathek search "van Gogh" --channel ARTE`, then `uv run mediathek search "van Gogh" --channel ARTE.DE --refresh`
+  6. `set -a && . /c/Users/eric/src/mediathek-assistant/.env && set +a && uv run mediathek ask "Gibt es bei ARTE eine Dokumentation über Vincent van Gogh?"` (eval question q03; expected scope channel `ARTE.DE`)
+- **You should see:**
+  1. Every hit shows channel `ZDF` (no `ZDF-tivi` or `ZDFneo`); the summary reads `N hits (fetched)`, plus `, K on other channels` if the service returned any.
+  2. The same hits and summary, now `(cached)`.
+  3. The same ZDF-only hits, but `(fetched)`: a different spelling is a different cache entry.
+  4. Hits from several channels, and no "on other channels" note.
+  5. `--channel ARTE` gives `0 hits (fetched), K on other channels` with K > 0; `--channel ARTE.DE` lists hits whose channel column reads `ARTE.DE`. If the service spells it differently, the prompt's list is wrong: stop and report it.
+  6. The answer lists at least one van Gogh programme, each with channel `ARTE.DE`, then `complete` and the stats line; not an empty overview or "nothing found on ARTE". With `--json`, every item's `channel` is `ARTE.DE`. With Langfuse on, the trace's `search` calls show `channel` as `"ARTE.DE"` or null, never `"ARTE"`. A `no hits` reply to a channel-scoped search in the trace is the defect this change meant to fix.
+
+## Verified myself vs. taken on trust
+- **Reviewer:**
+  - HEAD `1d17d67a…` on `fix/13-channel-filter-exact` in its own worktree; merge-base with `main` `cbac44a`; `main` at `e896c94`, untouched; `git ls-remote --heads` shows only `refs/heads/main`, so not pushed; `git status --short` empty at start and end.
+  - `npm run verify` exit 0: kit 375/375; `All checks passed!`; `129 files already formatted`; `Success: no issues found in 39 source files`; `781 passed`.
+  - `npm run check:intent` exit 1: only the owed-live-check error (pasted above).
+  - Progress: "780 before, 781 after" holds.
+  - `npm run sdlc:scan -- --sample-due auto --exclude 13`: `sampled: yes`; left `no`, because the verdict is `escalate` (the owner reads the full diff under Reviewed anyway).
+  - `git merge-tree --write-tree main HEAD`: exit 0.
+  - Probe (throwaway, no network): the search tool's invalid-arguments output starts with `<tool_result tool="search">error`.
+  - Mutants (fresh `mkstemp` backup per mutant; clean tree asserted before; pattern count exactly 1; `git diff --quiet` non-zero; full `uv run pytest`; restore by copy; byte compare; clean tree after):
+
+    | Mutant | Target | Result | Killed by |
+    | --- | --- | --- | --- |
+    | B8 `str` instead of `str \| None` | `baseline.py:233` | **killed** (1 failed) | `test_search_accepts_a_null_channel_and_sends_no_channel_query` only |
+    | B10 "For example one of these:" | `baseline_tools.md:15` | survived | accepted: prompt meaning, the owner's diff read |
+    | M14 `lower()` | `search.py:205` | survived | accepted equivalent |
+    | B1 placeholder left unfilled | `baseline.py:232` | killed (2) | both channel-list tests |
+    | B2 `Settings()` | `baseline.py:232` | killed (1) | `test_search_tool_lists_exactly_the_overridden_channels` |
+    | B4 plain `SearchArgs` as args_schema | `baseline.py` | killed (2) | both channel-list tests |
+    | M4 channel check removed | `search.py:205` | killed (11) | `test_fetch_then_cache` and others |
+    | M18 CLI `other_channel + skipped` | `cli.py:96` | killed (1) | `test_search_summary_names_every_kind_of_drop_in_order` |
+    | M20 CLI clause after the `before` note | `cli.py:95-98` | killed (1) | same |
+
+- **Coordinator, re-run** (in the worktree at `1d17d67`):
+  - `npm run verify`: `All checks passed!`, `781 passed`. Matches.
+  - `npm run check:intent`: FAIL with only the owed-live-check error; 9 files, 155 lines. Matches.
+  - B8-str-only: KILLED by `test_search_accepts_a_null_channel_and_sends_no_channel_query` (1 failed, 780 passed). Matches.
+  - B10-for-example: SURVIVED (781 passed). Matches.
+  - M14-lower: SURVIVED (781 passed). Matches.
+  - Each restored by copy and asserted identical; `git status --short` clean afterwards.
+- **Taken on trust:** the owner's decision "b" and the plan amendments (`221f782`, `4d8047d`), as recorded in the commits and in `plan.md`; that `a912834` was red only because of the unused type-ignore.
+
+**Mutants a rework is expected to kill:** none. **Accepted survivors:** B10 (prompt wording) and M14 (equivalent).
+
+# Round 2 (history)
+
+- verdict: rework
+- tier: reviewed
+- reviewed-commit: 72adacf1d3fe65cdc3eda273f2b9eb158a4ec1a8
+- round: 2
+- sampled: no
+- run: auto
+- live-check: owed
 
 **Summary.** Round 1's decision (the owner's "b") and both mechanical items are resolved: the baseline's search tool now lists the channel spellings from `settings.planner_channels`, and the CLI summary test kills M18 and M20. One mechanical finding remains: mutant B8 (the override's `channel` type without `None`) survives. No decision, CRITICAL or HIGH finding. `verify` is green (780 passed); `check:intent` fails only on the owed live check, which is the owner's.
 
