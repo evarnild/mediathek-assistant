@@ -2,7 +2,7 @@
 id: 6
 slug: tagger-distillation
 type: experiment         # feature | fix | refactor | adjustment | experiment
-status: accepted         # draft | accepted | in-progress | in-review | done | abandoned | deferred
+status: in-review        # draft | accepted | in-progress | in-review | done | abandoned | deferred
 title: Distil a programme tagger: a small student model against its frontier teacher
 review_tier: reviewed    # ships a teacher prompt and sends text to an external model (REVIEW-POLICY "by meaning")
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when

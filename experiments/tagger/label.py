@@ -1,0 +1,267 @@
+"""Label descriptions with the teacher model; sample for hand check; score the hand check.
+
+`run` (the paid step) needs ANTHROPIC_API_KEY and the `anthropic` package from
+requirements.txt. Everything else here is local and free.
+
+  python -m experiments.tagger.label run --token-budget 2000000
+  python -m experiments.tagger.label sample
+  python -m experiments.tagger.label score-sheet
+"""
+
+import argparse
+import csv
+import hashlib
+import importlib
+import json
+import random
+import sys
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .taxonomy import (
+    append_jsonl,
+    parse_label,
+    read_jsonl,
+    render_input,
+    render_prompt,
+    write_jsonl,
+)
+
+DATA_DIR = Path("data/tagger")
+DEFAULT_TOKEN_BUDGET = 2_000_000
+MAX_OUTPUT_TOKENS = 120
+SAMPLE_SIZE = 50
+SAMPLE_SEED = 6
+
+
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    input_tokens: int
+    output_tokens: int
+
+
+# A teacher is anything that turns (system prompt, user text) into a Reply. The real one wraps
+# the Anthropic SDK; tests pass a fake.
+Teacher = Callable[[str, str], Reply]
+
+
+def estimate_tokens(*texts: str) -> int:
+    """A deliberately high guess (3 characters per token) used to stay under the budget."""
+    return sum(len(t) for t in texts) // 3 + 1
+
+
+def label_run(
+    records: Iterable[dict[str, Any]],
+    teacher: Teacher,
+    system: str,
+    *,
+    labels_path: Path,
+    dropped_path: Path,
+    token_budget: int,
+    model: str,
+    max_output_tokens: int = MAX_OUTPUT_TOKENS,
+) -> dict[str, Any]:
+    """Label records the files do not already hold; stop before a call that could pass the budget.
+
+    A call is made only when tokens used so far plus its estimated prompt plus the output cap
+    fit in the budget, so the budget holds (the estimate is high; real usage is recorded).
+    Outputs that fail the schema go to `dropped_path` and are counted, never kept as labels.
+    Resumable: ids in either file are skipped.
+    """
+    done = {r["id"] for r in read_jsonl(labels_path)} | {r["id"] for r in read_jsonl(dropped_path)}
+    used = 0
+    labelled = dropped = skipped = 0
+    stopped = "complete"
+    for record in records:
+        if record["id"] in done:
+            skipped += 1
+            continue
+        user = render_input(record)
+        if used + estimate_tokens(system, user) + max_output_tokens > token_budget:
+            stopped = "token_budget"
+            break
+        started = time.perf_counter()
+        reply = teacher(system, user)
+        latency = time.perf_counter() - started
+        used += reply.input_tokens + reply.output_tokens
+        label = parse_label(reply.text)
+        meta = {
+            "id": record["id"],
+            "model": model,
+            "input_tokens": reply.input_tokens,
+            "output_tokens": reply.output_tokens,
+            "latency_s": round(latency, 4),
+        }
+        if label is None:
+            dropped += 1
+            append_jsonl(dropped_path, {**meta, "raw": reply.text})
+        else:
+            labelled += 1
+            append_jsonl(
+                labels_path,
+                {**record, "labels": label.as_json(), **meta},
+            )
+    return {
+        "model": model,
+        "labelled": labelled,
+        "dropped_schema_failures": dropped,
+        "skipped_already_done": skipped,
+        "tokens_used": used,
+        "token_budget": token_budget,
+        "stopped": stopped,
+        "prompt_sha256": hashlib.sha256(system.encode()).hexdigest(),
+    }
+
+
+def anthropic_teacher(model: str) -> Teacher:
+    """The real teacher (paid). Imported lazily so nothing else needs the SDK."""
+    anthropic = importlib.import_module("anthropic")
+    client = anthropic.Anthropic()
+
+    def call(system: str, user: str) -> Reply:
+        message = client.messages.create(
+            model=model,
+            max_tokens=MAX_OUTPUT_TOKENS,
+            temperature=0,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+        )
+        text = "".join(b.text for b in message.content if getattr(b, "type", "") == "text")
+        return Reply(text, message.usage.input_tokens, message.usage.output_tokens)
+
+    return call
+
+
+# --- the hand check -------------------------------------------------------------------------
+
+SHEET_FIELDS = [
+    "id", "channel", "series", "title", "description",
+    "teacher_topics", "teacher_genre",
+    "correct", "fixed_topics", "fixed_genre",
+]  # fmt: skip
+
+
+def draw_sample(
+    records: list[dict[str, Any]], n: int = SAMPLE_SIZE, seed: int = SAMPLE_SEED
+) -> list[dict[str, Any]]:
+    """n records chosen by a seeded shuffle of the ids (deterministic)."""
+    ordered = sorted(records, key=lambda r: str(r["id"]))
+    return random.Random(seed).sample(ordered, min(n, len(ordered)))
+
+
+def write_sheet(records: list[dict[str, Any]], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=SHEET_FIELDS)
+        writer.writeheader()
+        for r in records:
+            writer.writerow(
+                {
+                    "id": r["id"],
+                    "channel": r["channel"],
+                    "series": r["series"],
+                    "title": r["title"],
+                    "description": r["description"],
+                    "teacher_topics": "|".join(r["labels"]["topics"]),
+                    "teacher_genre": r["labels"]["genre"],
+                    "correct": "",
+                    "fixed_topics": "",
+                    "fixed_genre": "",
+                }
+            )
+
+
+def score_sheet(rows: list[dict[str, str]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The teacher's error rate and the hand-checked gold labels from a filled-in sheet.
+
+    `correct` is y or n. For n, `fixed_topics` (a|b) and/or `fixed_genre` replace the
+    teacher's label where given. A row left blank or fixed to something outside the schema
+    is an error: the owner has to look again.
+    """
+    gold: list[dict[str, Any]] = []
+    wrong = 0
+    for row in rows:
+        verdict = row["correct"].strip().lower()
+        if verdict not in {"y", "n"}:
+            raise ValueError(f"row {row['id']}: 'correct' must be y or n, got {verdict!r}")
+        topics = (
+            row["teacher_topics"]
+            if verdict == "y"
+            else row["fixed_topics"] or row["teacher_topics"]
+        )
+        genre = (
+            row["teacher_genre"] if verdict == "y" else row["fixed_genre"] or row["teacher_genre"]
+        )
+        parsed = parse_label(json.dumps({"topics": topics.split("|"), "genre": genre.strip()}))
+        if parsed is None:
+            raise ValueError(f"row {row['id']}: labels outside the taxonomy")
+        wrong += verdict == "n"
+        gold.append({"id": row["id"], "labels": parsed.as_json()})
+    n = len(rows)
+    return {
+        "checked": n,
+        "teacher_wrong": wrong,
+        "teacher_error_rate": wrong / n if n else None,
+    }, gold
+
+
+# --- command line ----------------------------------------------------------------------------
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    run = sub.add_parser("run", help="label with the teacher (PAID)")
+    run.add_argument("--input", type=Path, default=DATA_DIR / "descriptions.jsonl")
+    run.add_argument("--labels", type=Path, default=DATA_DIR / "labels.jsonl")
+    run.add_argument("--dropped", type=Path, default=DATA_DIR / "dropped.jsonl")
+    run.add_argument("--token-budget", type=int, default=DEFAULT_TOKEN_BUDGET)
+    run.add_argument("--model", default=None, help="default: model_strong from config.py")
+    sample = sub.add_parser("sample", help="write the 50-item sheet for the hand check")
+    sample.add_argument("--source", type=Path, default=None, help="default: holdout, else labels")
+    sample.add_argument("--out", type=Path, default=DATA_DIR / "handcheck.csv")
+    score = sub.add_parser("score-sheet", help="teacher error rate from the filled-in sheet")
+    score.add_argument("--sheet", type=Path, default=DATA_DIR / "handcheck.csv")
+    score.add_argument("--gold-out", type=Path, default=DATA_DIR / "gold.jsonl")
+    args = parser.parse_args(argv)
+
+    if args.cmd == "run":
+        model = args.model
+        if model is None:
+            from mediathek.config import Settings
+
+            model = Settings().model_strong
+        report = label_run(
+            read_jsonl(args.input),
+            anthropic_teacher(model),
+            render_prompt("teacher.md"),
+            labels_path=args.labels,
+            dropped_path=args.dropped,
+            token_budget=args.token_budget,
+            model=model,
+        )
+        report_path = args.labels.with_name("label_report.json")
+        report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report, indent=2))
+    elif args.cmd == "sample":
+        source = args.source or (
+            DATA_DIR / "splits" / "holdout.jsonl"
+            if (DATA_DIR / "splits" / "holdout.jsonl").exists()
+            else DATA_DIR / "labels.jsonl"
+        )
+        write_sheet(draw_sample(read_jsonl(source)), args.out)
+        print(f"wrote {args.out} from {source}: fill `correct` with y or n")
+    else:
+        with args.sheet.open(encoding="utf-8", newline="") as handle:
+            report, gold = score_sheet(list(csv.DictReader(handle)))
+        write_jsonl(args.gold_out, gold)
+        print(json.dumps(report, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
