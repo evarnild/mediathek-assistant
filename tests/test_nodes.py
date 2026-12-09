@@ -173,8 +173,15 @@ def test_the_tally_of_one_call() -> None:
 
 
 def test_the_planner_writes_only_its_fields() -> None:
-    assert set(run(scripted(plan_reply(brief())))) == {"plan", "plan_gaps", "tally"}
-    assert set(run(scripted(TimeoutError("x")))) == {"plan", "plan_gaps", "tally"}
+    spent = Settings(run_token_budget=10)
+    outcomes = [
+        run(scripted(plan_reply(brief()))),  # a plan
+        run(scripted(TimeoutError("x"))),  # a model error
+        run(scripted(plan_reply(), plan_reply())),  # two invalid replies
+        run(scripted(), spent, tally=Tally(input_tokens=50)),  # a spent budget
+    ]
+    for update in outcomes:
+        assert set(update) == {"plan", "plan_gaps", "tally"}
 
 
 def test_a_spent_budget_makes_no_call() -> None:

@@ -1018,7 +1018,9 @@ def test_plan_cleans_model_text(planning: Any, capsys: pytest.CaptureFixture[str
     assert CSI not in out
     planning(scripted(reply(("Plan", {"briefs": [dirty]}))))
     assert main(["plan", f"Frage{ESC}[2J", "--json"]) == 0
-    assert ESC not in capsys.readouterr().out
+    data = json.loads(capsys.readouterr().out)  # json.dumps escapes controls; check the values
+    assert data["plan"][0]["goal"] == "Goal[2J"
+    assert data["plan"][0]["terms_de"] == "Hitzex"
 
 
 def test_plan_reaches_the_factory_with_the_settings(planning: Any) -> None:

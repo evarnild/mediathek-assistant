@@ -226,3 +226,53 @@ The CLI tests inject a scripted model the way `ask`'s tests do (read
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-09 — build (subtasks 1-8, one phase)
+
+Commits: `a67ed7b` (langgraph), `3664e24` (core models), `35ba798`, `e3a05d0`, `f63d086`
+(settings), `5a2023a` (planner), `13d26cd` (graph), `beff682` (`plan` command), `8b7d9df`
+(docs), plus the final test-hardening and bookkeeping commit.
+
+- **Shipped.** `langgraph` added: the owner chose a real graph now (spec 1a, B11). `state.py`:
+  `Brief` (with `queries()`), `Plan`, `Tally`, `add_tallies`, `GraphState`, `validate_plan`.
+  `config.py`: `planner_channels` (the spec's default list, `DEFAULT_CHANNELS`) and
+  `planner_max_output_tokens`; `.env.example`. `baseline.make_model` gained `max_tokens`.
+  `nodes.py` (`make_planner`, `planner_model`, `load_planner_prompt`), `prompts/planner.md`,
+  `graph.py` (`build_graph`, `run_graph`, run `mediathek-graph`), `mediathek plan [--json]`.
+  Docs: `CLAUDE.md`, `docs/specs/README.md`, `PROGRESS.md`.
+- **Tests.** 642 before, 734 after (`npm run verify` green; `check:intent` PASS). New files
+  `tests/test_nodes.py`, `tests/test_graph.py`; additions to `test_state`, `test_config`,
+  `test_cli`. Every mutant the plan's Tests table names was applied by hand-run script
+  (backup copy, full suite, restore by copy): all killed except two equivalent ones (below).
+- **Structured-output finding (subtask 4).** `FakeChatModel.bind_tools` accepts what
+  `with_structured_output` passes (`tool_choice`, `ls_structured_output_format` via `**kwargs`),
+  and `with_structured_output(Plan, include_raw=True)` works on it, returning `raw` (the
+  scripted `AIMessage`) and `parsed`. So the planner uses `with_structured_output` for the real
+  model and the fake alike, ignores `parsed`, and validates the raw reply's `Plan` tool-call
+  args with B5's `validate_plan` (usage comes from `raw`). **Divergence from B6's "forced tool
+  call":** langchain-anthropic 1.9.0 does not force the tool on `claude-sonnet-5-5`
+  (`_supports_forced_tool_choice` is false for it): it binds the tool without `tool_choice`,
+  warns, and raises `OutputParserException` if the model calls no tool. Other models (checked
+  offline on `claude-haiku-5-5`) get `tool_choice={"type": "tool", "name": "Plan"}`. The node
+  treats that exception as "a reply without a plan" (retry, then partial) and silences that one
+  library warning. The prompt says to call `Plan` exactly once. Whether the unforced default
+  model reliably calls the tool is for the live check (AC12) to show.
+- **AC7's test** runs the node's own binding on a real `ChatAnthropic` with `ChatAnthropic._create`
+  patched to capture the payload (no network), for the default model (unforced) and for a model
+  with the forced binding; it asserts no `temperature`, `top_p`, `top_k` or `thinking`, top
+  level or in `extra_body`.
+- **Divergences.** (1) The forced-tool point above. (2) `make_planner(model, settings)` is a
+  factory returning the node (the plan allowed this). (3) `planner_channels` in the environment
+  is a JSON list (pydantic-settings' rule for tuples); noted in `.env.example`. (4) Duplicate
+  briefs: "identical `queries()`" is exact, so two briefs differing only in case are not
+  duplicates (spec B2 says identical). (5) The retry puts the invalid reply and the problems in
+  one extra human message (an assistant tool call would need a tool result). (6) A failed model
+  call counts as a model call in the tally, with no tokens. (7) Two intermediate commits
+  (`35ba798`, `e3a05d0`) were made with ruff red: a `verify` piped to `tail` hid the exit code;
+  `f63d086` is green. Not rewritten, since history changes are not mine to make.
+- **Mutants not killed, both equivalent.** `run_name` dropped from the config in `run_graph`
+  (the parent `RunnableLambda` is already named `mediathek-graph`, and the root-name assertion
+  still holds); the config not passed on to `graph.invoke` (LangChain passes the parent run's
+  callbacks to children through its context in a synchronous run, so the trace is the same).
+- **Observation, not changed.** `baseline.py`'s forced `answer` tool call (`tool_choice`) would
+  hit the same library rule on `claude-sonnet-5-5`; out of scope here (§4's live check).
