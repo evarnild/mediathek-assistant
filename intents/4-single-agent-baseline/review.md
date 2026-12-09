@@ -1,13 +1,220 @@
 <!-- generated-by: mediathek-assistant/review@0.3.0 -->
 # §4 review — The single-agent baseline: mediathek ask answers with one tool-calling agent
 
-verdict: rework
+verdict: escalate
 tier: reviewed
-reviewed-commit: 3ef38d1a3610417adb23bd589d8205a8ff47b1c5
-round: 4
+reviewed-commit: 4edbd793d09585621cec577dc9c647e6f4da4b28
+round: 5
 sampled: no
 run: manual
 live-check: owed
+
+**Why this tier.** The path input sets it, and the other two inputs agree:
+- **Paths:** the branch touches `src/mediathek/prompts/baseline.md` and
+  `prompts/baseline_tools.md`, `config.py` and `.env.example`, all Reviewed
+  by path.
+- **Metadata:** `review_tier: reviewed`.
+- **This round:** no CRITICAL or HIGH finding.
+
+**Why this verdict.**
+- **Round 4's L1 is resolved:** B-probcut is killed by the new test.
+- **Nothing needs rework or a decision.** The tier is Reviewed, so the
+  verdict is `escalate`, and the owner reads the diff.
+- **The scope since round 4 (3ef38d1 → 4edbd79):**
+  - `tests/test_baseline.py`, 13 lines added;
+  - `plan.md`, below the Progress marker;
+  - `review.md`.
+
+  No file under `src/` changed.
+- **The run.** This is the owner's by-hand continuation, so `run: manual`.
+
+**Sampling.** `npm run sdlc:scan -- --sample-due manual --exclude 4` printed
+`nth attested manual change = 1, every 5, sampled: no`.
+
+**Status.** `metadata.yml` has `status: in-review`, which is correct.
+`auto_round: 3` and `auto_stopped: out of rounds, …` stay as history.
+
+**Main has moved** to 0ae79c6, with the OUTLINE rename and the §5 and §6
+intent folders. `git merge-tree --write-tree main HEAD` exits 0, so the merge
+is clean.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. One test, plus Progress below the marker: the rework round 4 asked for. |
+| 2 | Type check | pass. It fails only on the owed live check, which is the owner's to clear. |
+| 3 | Behaviour against the spec | pass. No source changed, so round 4's line-by-line read of B1–B13 holds. |
+| 4 | Tests prove the behaviour | pass. B-probcut is KILLED by exactly the new test, which asserts `== 300` through the loop. |
+| 5 | Conventions | pass. The test uses the scripted fake model and the mocked client. |
+| 6 | Numbers in prose | pass for the new prose ("484 pass (483 before)", "10 invalid groups"). L3 is carried as the owner's. |
+| 7 | Documentation | pass. Nothing the docs describe changed. |
+| 8 | Guardrails and hygiene | pass. |
+| 9 | Repository-specific footguns | pass. No source changed. |
+| 10 | Architecture | pass. `size:baseline` prints `{}`. |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 4, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/4-single-agent-baseline/review.md → ## Live check, then set live_checked: <date> in intents/4-single-agent-baseline/metadata.yml.
+  note:  22 file(s), 3046 line(s) changed outside intents/.
+exit: 1
+```
+
+The only error is the owed live check, which is the owner's to clear.
+
+## Findings
+
+There are no CRITICAL, HIGH, MEDIUM or LOW findings this round.
+
+**Round 4's L1 is resolved** by `tests/test_baseline.py:1078-1088`,
+`test_the_problems_in_an_invalid_answer_reply_are_cut_at_300_characters`.
+- The test sends an `answer` call with 10 invalid groups through the loop.
+- It reads the `invalid_answer` message that went back to the model.
+- It asserts that the problems text between the prefix and the reminder is
+  exactly 300 characters. Uncut, that text is 1,468 characters.
+
+**Still open, worth a look (the owner's, above the Progress marker):**
+- **L3: stale size estimates.**
+  - The plan says `baseline.py` lands under roughly 350 lines; it is 461.
+  - The plan says `cli.py` grows by about 80; it grew by 98.
+  - The spec says the loop is about 80 lines; it is about 149.
+- **L4: bare-domain links pass,** as amended B2 allows.
+- **An AC11 wording slip.** AC11 says `baseline` imports `api`, `state`,
+  `config` and `tracing` "only". It also imports `search` and `subtitles`,
+  which the intent and plan allow.
+
+**Mutants.**
+- **Killed this round:** B-probcut, at `baseline.py:211`.
+- **Survivors carried from round 4:** B-overflow, L02, G-pend and H-hdr
+  (equivalent), and P10 (prompt prose, for the diff read). No source has
+  changed since.
+
+**What the owner's diff read should focus on:**
+- **`src/mediathek/prompts/baseline.md`** (18 lines): the untrusted-data
+  paragraph, the honesty line, "never supply links", the quote instructions,
+  and "answer in the question's language".
+- **`src/mediathek/prompts/baseline_tools.md`:** every text the model reads,
+  including the B4 error texts. P10's hint is pure wording.
+- **The tool-result layout that lives in code** by decision a
+  (`baseline.py:132`, `:139-153`, `:194`, `:382`).
+- **`config.py`'s three new limits** and `.env.example`.
+
+## Not checked
+
+- **Real `ChatAnthropic` behaviour:**
+  - `temperature=0`;
+  - the forced `tool_choice`;
+  - the `usage_metadata` keys;
+  - the retries;
+  - the tool_use and tool_result pairing after an invalid answer or a
+    `not_run` reply.
+- **The chars ÷ 3 estimate on real German text.** It decides whether the
+  200,000 budget holds.
+- **Real Langfuse nesting.**
+- **Answer quality:**
+  - the unsupported rate;
+  - the language;
+  - how often a bare `## ` appears;
+  - whether the model quotes from the subtitles.
+- **The UTF-8 reconfigure on a real Windows pipe.**
+- **The prompt files' wording, and their resistance to injection.** These
+  are for the owner's diff read and for step 3.5.
+- **Not probed:** lone surrogates, format characters and full-width
+  `ｈｔｔｐ`.
+- **Not re-run:**
+  - the N0x link-removal set and B75n/m (unchanged since round 2, and
+    sampled);
+  - the round-4 survivors (no source change).
+
+## Live check
+
+- **Why it is owed:**
+  - Rule 1: `cli.py` and `baseline.py` are runtime paths.
+  - Rule 3: real `ChatAnthropic` behaviour, the token estimate, Langfuse
+    nesting, and real redirected output on Windows.
+- **When:** on 4edbd79, or on the KonMari head if a tidy-up lands after it.
+- **Setup:**
+  1. In `C:/Users/eric/src/mediathek-assistant-wt/4-single-agent-baseline`,
+     put `ANTHROPIC_API_KEY`, `LANGFUSE_PUBLIC_KEY` and
+     `LANGFUSE_SECRET_KEY` (and `LANGFUSE_HOST` if not the default) in
+     `.env`.
+  2. Run `uv run mediathek config`. You should see
+     `anthropic_api_key: set` and `tracing: on`.
+- **Step 1: three questions (AC12).** Run `uv run mediathek ask "<a simple lookup>"`,
+  then a breadth question, then one with little coverage. Use your own
+  questions, not eval questions. You should see:
+  - the question, then `## <label>` groups (a bare `## ` means an empty
+    label);
+  - items as `- YYYY-MM-DD  CHANNEL  mm:ss  title — summary`, with a real
+    broadcaster link indented under each;
+  - a `[hh:mm:ss] "…"` quote under an item in at least one answer. A quote
+    without an item prints under `Other quotes:`, with its title and link.
+  - `Open questions:` only when there are any;
+  - then `complete` or `partial: <reason>`, the stats line, optionally
+    `n unsupported claims dropped`, and last
+    `Prototype on public film-list data (MediathekViewWeb); not a ZDF system.`;
+  - no traceback;
+  - `<in>+<out>` under 200,000;
+  - no link in a summary, a label or an open question.
+- **Step 2: Langfuse.** You should see 3 traces named `mediathek-baseline`,
+  each with the question as input and the model and `search`/`subtitles`
+  calls nested under it.
+- **Step 3: `--json` to a file.**
+  1. Run `uv run mediathek ask "<a question whose sources have umlauts>" --json > out.json`.
+  2. Then run `uv run python -c "import json; d=json.load(open('out.json', encoding='utf-8')); print(sorted(d), d['answer']['complete'])"`.
+  3. You should see no `UnicodeEncodeError`, then `['answer', 'stats']`
+     followed by `True` or `False`.
+  4. Delete `out.json` afterwards.
+- **Step 4: the blank key.**
+  - In Git Bash, run `ANTHROPIC_API_KEY= uv run mediathek ask "x"; echo "exit $?"`.
+  - In PowerShell, comment out the key in `.env`, run
+    `uv run mediathek ask "x"; echo "exit $LASTEXITCODE"`, then restore the
+    key.
+  - You should see `ask failed: ANTHROPIC_API_KEY is not set (see .env.example)`,
+    then `exit 1`, and no new Langfuse trace.
+
+## Verified myself vs. taken on trust
+
+**Coordinator, re-run** (in the worktree at 4edbd79):
+- `npm run verify` exited 0: kit tests 375/375, ruff "All checks passed!",
+  "75 files already formatted", mypy "no issues found in 24 source files",
+  and pytest 484 passed. This matches.
+- `npm run check:intent`: FAIL only on the owed live check, with 22 files
+  and 3046 lines. This matches.
+- `git diff 3ef38d1 HEAD --stat` lists only `plan.md`, `review.md` and
+  `tests/test_baseline.py`. This matches.
+- **B-probcut** was re-applied by byte replacement, run against the full
+  `uv run pytest -q -x`, and restored by copy. It was KILLED by
+  `test_the_problems_in_an_invalid_answer_reply_are_cut_at_300_characters`,
+  which matches.
+- `git status --short` was clean afterwards.
+
+**Reviewer, ran itself:**
+- `verify`, `check:intent`, `sdlc:scan` (`sampled: no`), `size:baseline`
+  (`{}`), and `git merge-tree` against main 0ae79c6 (exit 0);
+- B-probcut, against the full suite without `-x`: 1 failed and 483 passed;
+- the restore, checked with `cmp`.
+
+**Taken on trust:**
+- the round-4 survivor classifications and regression sample (no source
+  change since);
+- that `tool_choice="answer"` and `temperature=0` work on the live API;
+- that Langfuse renders one trace per root chain.
+
+# Round 4 (history)
+
+- verdict: rework
+- tier: reviewed
+- reviewed-commit: 3ef38d1a3610417adb23bd589d8205a8ff47b1c5
+- round: 4
+- sampled: no
+- run: manual
+- live-check: owed
 
 **Why this tier.** The path input sets it, and the other two inputs agree:
 - **Paths:** the branch touches `src/mediathek/prompts/baseline.md` and
