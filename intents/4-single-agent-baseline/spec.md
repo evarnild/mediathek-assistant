@@ -389,7 +389,14 @@ blocks this intent.
     "since must be a date …", "this programme has no subtitles" and "no such
     tool". Only the interpolated parts (counts, the error detail from the
     client) are filled in by code. *(Amended in round 2 by the owner's
-    decision of 2026-12-08, option 2a.)*
+    decision of 2026-12-08, option 2a.)* The layout of a tool result is code,
+    not prompt text, and stays in `baseline.py`: the search line's field
+    labels (`id: `, `topic: `, `subtitles: yes`/`no`), the ` | ` separator,
+    the `…` of a cut description, the `[hh:mm:ss] ` cue prefix, and the B5
+    frame `<tool_result tool="…">…</tool_result>` with its `"unknown"` name.
+    The frame is the boundary around untrusted text, so it is not editable
+    as prose; the tests of B3 and B5 pin the layout. *(Amended after round 3
+    by the owner's decision of 2026-12-09, option a.)*
   - `config.py` holds the new limits.
 - **New dependency.** `langchain-anthropic` (`ChatAnthropic`): tool
   calling, usage metadata and LangChain callbacks, which tracing already
