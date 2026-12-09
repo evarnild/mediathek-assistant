@@ -1,12 +1,17 @@
 <!-- generated-by: mediathek-assistant/konmari@0.1.0 -->
 # §5 KonMari record
 
-outcome: kept
+outcome: discarded
+reason: the KonMari read found a behaviour change in de7a430 — `_format`'s `if label` drops the prefix for a question with `id: ""` (`": id: …"` became `"id: …"`), which the record's "only output difference" sentence missed
 base: 69e7f76
 
 ## Tidied
 - 8e7cad9 — `src/mediathek/evalset.py` — the two copies of the `datetime` guard in `_iso_date` and `_approved` (same check, same message) become one helper, `_not_a_datetime`, called from both (principle 5). S5 and S7 now mean "remove the `_not_a_datetime(value)` call" in `_iso_date` (`:59`) and in `_approved` (`:81`); both re-applied, both killed.
 - de7a430 — `src/mediathek/evalset.py` — `_header_problems` folded into `_format(error, label=None)`: both turned a `ValidationError` into `<field>: <msg>` lines, one with a label prefix. `_header_problems` (defined after its caller, unlike its neighbours) is gone. The only output difference is an empty `loc` without a label (`msg` instead of `: msg`), which the header cannot produce: `EvalSet` has no model validator and is validated from a dict. Round 1's killed `_format` mutants (label dropped, field dropped, `loc[0]` only, header problems dropped, question label dropped) re-applied in the new form: all killed.
+
+## Reverted
+- afc8f20 — revert of de7a430
+- a1e587f — revert of 8e7cad9
 
 ## Looked at and left
 - `_mix_problems`'s `HOLDOUT_TOTAL` check (round 1 nit): redundant for pass or fail, but removing it drops the `holdout: expected 5, found N` line from the problem list for a 4- or 6-holdout file, which B7's "every problem listed" output shows. It is also the target of round 1's killed `HOLDOUT_TOTAL` ±1 mutants. Not a behaviour-free tidy-up.
