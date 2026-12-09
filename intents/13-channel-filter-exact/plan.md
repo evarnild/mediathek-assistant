@@ -128,9 +128,9 @@ all test changes) and a follow-up commit adding three tests.
 Shipped: `search.parse_response` keeps only hits whose channel equals the
 query's channel after `casefold()`, counted in the new
 `SearchResult.other_channel` (default 0), checked before `since`; the CLI
-summary shows ", N on other channels". Tests: 774 before (2 new failing-first
-tests red on `main`), 777 after (774 + the two failing-first tests + three
-below, minus nothing). The existing tests changed exactly as the plan and its
+summary shows ", N on other channels". Tests: 772 passed before (the 2 new
+failing-first tests red on `main`), 777 after the first build (772 + 2
+failing-first + 3 for the surviving mutants). The existing tests changed exactly as the plan and its
 amendment say.
 
 Mutants (each run against the full suite, restored by copy, identical):
@@ -152,3 +152,23 @@ now killed.
 
 Divergences: the amendment above, and the three added tests. The live check
 in the plan's Validation is still owed to the owner.
+
+### 2026-12-09 — review round 1 rework (implementer)
+
+Subtask 7 (`git log`: "the baseline's search tool lists the channel
+spellings"): `## search.channel` now reads "Spell it exactly as one of these:
+{channels}."; `baseline.make_tools` builds a `create_model` subclass of
+`SearchArgs` with the filled description as the search tool's args schema
+(`SearchArgs` itself, and its raw-template description, unchanged); the
+`config.py` comment on `planner_channels` mentions the baseline. Two tests in
+`tests/test_baseline.py`. Mutants, all killed by those two tests: placeholder
+left unfilled; `Settings()` instead of `settings` (killed by the override test
+only); first name only; the plain `SearchArgs` left as the schema.
+
+Subtask 8 ("CLI summary test with every drop kind"):
+`test_search_summary_names_every_kind_of_drop_in_order` asserts
+`"1 hits (fetched), 1 skipped, 1 on other channels, 1 before 2026-12-01"`.
+Killed M18 (`other_channel + skipped`) and M20 (clause after the `before`
+note), each restored by copy.
+
+Tests: 777 before this rework, 780 after (777 + 2 + 1). Divergences: none.
