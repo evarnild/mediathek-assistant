@@ -248,3 +248,7 @@ this line is the implementer's to edit. -->
 - Mutants killed by the full suite: S1 (no ^), S2 (no $), S3 (unanchored `_ISO_DATE`), S4 (no `_ISO_DATE` match), S5 (datetime guard in `_iso_date`), S6 (`return value`), S7 (datetime guard in `_approved`), S8 (`full_load`), S9 (no "expected a list").
 - Tests: 384 pass in the suite (89 in `tests/test_evalset.py`... see verify).
 - Count correction: `tests/test_evalset.py` has 90 tests; the whole suite 384 passed, and the kit tests 375.
+
+### 2026-12-09: after the rebase onto 6791296 (coordinator)
+
+§4 merged first; §5 was rebased onto main (conflicts in `PROGRESS.md` and `docs/specs/README.md`), so the commits above carry new hashes (`git range-diff`; e.g. f559d1a is now 777589d). The suite is now 574 passed, 90 of them in `tests/test_evalset.py`. Round 3's LOWs: pyyaml and types-pyyaml added to `CLAUDE.md`'s dependency sentence, and `konmari.md`'s hashes updated.

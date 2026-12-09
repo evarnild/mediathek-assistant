@@ -12,7 +12,7 @@ for heraklios) and the Python product under `src/mediathek/`. The confirmed
 stack is Python 3.12 with uv, LangGraph, langchain-anthropic, Pydantic,
 httpx, pytest, langgraph-checkpoint-sqlite and Langfuse. `pyproject.toml`
 installs only what the code already imports (today pydantic,
-pydantic-settings, langfuse, langchain-core, httpx, langchain-anthropic; dev: ruff, mypy, pytest). The
+pydantic-settings, langfuse, langchain-core, httpx, langchain-anthropic, pyyaml; dev: ruff, mypy, pytest, types-pyyaml). The
 rest arrives with the intent that first imports it.
 
 **Every session starts by reading `OUTLINE.md` and `PROGRESS.md`.**
