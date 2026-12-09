@@ -4,7 +4,7 @@
 # never name a hit id, URL or exact title. `as_of` anchors "latest" and "recent".
 version: 1
 as_of: "2026-12-09"
-approved:
+approved: "2026-12-09"
 questions:
   - id: "q01"
     kind: "simple"
