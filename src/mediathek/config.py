@@ -8,10 +8,19 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from mediathek import __version__
 
-
 # MediathekView channel names as the film list spells them (§8 spec, Assumptions); confirmed
 # live for `ZDF` and `ZDF-tivi` only.
-DEFAULT_CHANNELS = ("ARD", "ZDF", "3Sat", "ARTE.DE", "BR", "HR", "MDR", "NDR", "RBB", "SR") + (
+DEFAULT_CHANNELS = (
+    "ARD",
+    "ZDF",
+    "3Sat",
+    "ARTE.DE",
+    "BR",
+    "HR",
+    "MDR",
+    "NDR",
+    "RBB",
+    "SR",
     "SWR",
     "WDR",
     "PHOENIX",
