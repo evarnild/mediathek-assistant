@@ -560,3 +560,12 @@ One test, no code change. Tests: 484 pass (483 before).
   10 invalid groups through the loop; the text inside `error: invalid answer (...)` is exactly 300
   characters). Mutant B-probcut (`)[:_ERROR_MAX]` removed at the end of `_problems`) was re-applied,
   killed by that test, and restored by copy.
+
+### 2026-12-09: spec B7 amended (coordinator, owner's yes)
+
+The live check on 1730a69 failed at its first question: `claude-sonnet-5-5` refuses `temperature`
+at non-default values, so every `ask` failed before the first model call (the stop that the
+`temperature` note above predicted). The owner said yes to the amendment: spec B7 now sets no
+temperature, so the model's default applies, for both `model_strong` and `model_cheap`. The
+`temperature=0` in the `make_model` step above is superseded. `make_model` no longer passes it, and
+`test_make_model_builds_the_configured_chat_model` asserts `model.temperature is None`.

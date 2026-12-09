@@ -141,7 +141,9 @@ blocks this intent.
   - **Model:** `model_strong` by default. `mediathek ask --model cheap`
     uses `model_cheap`.
   - **Model settings:**
-    - `temperature` is 0;
+    - no `temperature` is set: the model's default applies (amended
+      2026-12-09, owner's yes: the live check found that Sonnet 5.5 refuses
+      any non-default temperature);
     - `max_tokens` per call is `baseline_max_output_tokens` (default 4,096);
     - the timeout is `http_timeout_s` × 3, since model calls are slower
       than the film-list API.
