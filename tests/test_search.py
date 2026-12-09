@@ -185,6 +185,10 @@ def _one_hit(**overrides: Any) -> dict[str, Any]:
     [
         pytest.param({"timestamp": True}, False, None, 5, id="bool-timestamp-skipped"),
         pytest.param({"timestamp": 1790000000.5}, True, None, 5, id="float-timestamp-accepted"),
+        pytest.param({"timestamp": -630720000}, True, None, 5, id="pre-1970-timestamp-accepted"),
+        pytest.param({"timestamp": float("nan")}, False, None, 5, id="nan-timestamp-skipped"),
+        pytest.param({"timestamp": float("inf")}, False, None, 5, id="inf-timestamp-skipped"),
+        pytest.param({"timestamp": 1e20}, False, None, 5, id="huge-timestamp-skipped"),
         pytest.param({"duration": True}, True, None, 5, id="bool-duration-unknown"),
         pytest.param({"duration": 90.0}, True, 90, 5, id="float-duration-truncated"),
         pytest.param({}, True, None, "167", id="string-total-unknown"),
@@ -202,6 +206,29 @@ def test_type_guards(
         assert result.hits[0].duration_s == duration
     expected_total = total if isinstance(total, int) and not isinstance(total, bool) else None
     assert result.total == expected_total
+
+
+def _parse_one(**overrides: Any) -> Hit:
+    raw = {"result": {"results": [_one_hit(**overrides)]}}
+    return parse_response(raw, QUERY, from_cache=False).hits[0]
+
+
+def test_pre_1970_timestamp_is_the_right_utc_date() -> None:
+    assert _parse_one(timestamp=-630720000).broadcast_at == datetime(1950, 1, 6, tzinfo=UTC)
+
+
+def test_float_timestamp_equals_fromtimestamp() -> None:
+    expected = datetime.fromtimestamp(1790000000.5, tz=UTC)
+    assert _parse_one(timestamp=1790000000.5).broadcast_at == expected
+
+
+def test_unusable_timestamp_skips_only_that_hit() -> None:
+    good = _one_hit()
+    bad = [_one_hit(id="bad", timestamp=ts) for ts in (float("nan"), float("inf"), 1e20)]
+    raw = {"result": {"results": [bad[0], good, bad[1], bad[2]]}}
+    result = parse_response(raw, QUERY, from_cache=False)
+    assert [h.id for h in result.hits] == [good["id"]]
+    assert result.skipped == 3
 
 
 def test_total_unknown_when_absent() -> None:
