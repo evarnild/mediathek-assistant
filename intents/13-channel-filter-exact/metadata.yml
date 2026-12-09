@@ -7,7 +7,7 @@ title: The channel filter also returns other channels whose name contains it (ZD
 review_tier:             # empty = REVIEW-POLICY.md's path table decides; set only to raise it (attested | reviewed)
 intent_accepted: 2026-12-09 by-agent    # owner: "yes to 13 and 14"
 spec_accepted:           # feature only
-plan_approved:           # feature, fix, refactor
+plan_approved: 2026-12-09 by-agent    # auto: owner "/auto 13" (auto_authorized 2026-12-09)
 live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
