@@ -1107,3 +1107,17 @@ def test_plan_lines_show_gaps_under_a_heading() -> None:
         "m: 2 model calls, 3+4 tokens, 0.5 s",
         HONESTY_LINE,
     ]
+
+
+def test_search_summary_names_every_kind_of_drop_in_order(
+    served: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    payload = copy.deepcopy(HITS)
+    results = payload["result"]["results"]
+    results[2]["timestamp"] = results[0]["timestamp"]  # a ZDF hit that stays after --since
+    results.append({"channel": "ZDF"})  # a hit the parser cannot read
+    served(payload)
+    assert main(["search", "hitzewelle", "--channel", "zdf", "--since", "2026-12-01"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2
+    assert lines[-1] == "1 hits (fetched), 1 skipped, 1 on other channels, 1 before 2026-12-01"
