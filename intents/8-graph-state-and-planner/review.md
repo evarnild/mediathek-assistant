@@ -213,6 +213,49 @@ and asserted identical; `git status --short` empty at the end.
   execution; the round-1 and round-2 mutants not re-run (code unchanged);
   that the real model behaves as the fakes do (AC12).
 
+## KonMari check
+
+KonMari base `fe9c2c1`; record `87cbd9a`, `outcome: kept`. Tidied: `921d872`
+(`cli._describe_all` replaces four copies of the error join) and `1c7c33f`
+(`search.TERMS_MAX` replaces `state.BRIEF_TERMS_MAX` and the literal 200 on
+`SearchQuery.terms`).
+
+- **Coordinator, re-run:** `npm run verify` exit 0 at `87cbd9a`: ruff all
+  checks passed, mypy no issues in 39 source files, 752 passed (same as the
+  review; no lint warnings).
+- **Coordinator, re-run:** `npm run check:intent`: only the owed live check
+  (21 files, 1609 lines outside intents/).
+- **Coordinator, re-run mutants on the tidied lines** (full suite each,
+  restored by copy, `git status --short` clean after):
+  - S-terms-max at its new home (`search.TERMS_MAX = 201`): KILLED (3 failed)
+    by test_brief_term_limits[201-False-terms_de/en] and
+    test_search.py::test_query_invalid[kwargs2-terms]. Still killed.
+  - `_plan`'s question error through `str(error)`: KILLED by
+    test_plan_with_a_bad_question_fails_cleanly[empty, too-long].
+  - `_plan`'s "invalid setting " prefix dropped: KILLED by
+    test_plan_invalid_settings_exit_1.
+  - `_ask`'s "invalid setting " prefix dropped: KILLED by
+    test_ask_invalid_settings_exit_1.
+  - `_describe_all` joining with ", ": SURVIVED. `_search`'s
+    `parser.error(str(error))`: SURVIVED. Neither is in the review's killed
+    table: the separator and `_search`'s argparse message were untested
+    before the tidy-up too (the same changes to the old inline joins would
+    survive). A test gap that predates KonMari, not a regression.
+  - The review's other killed cli.py and state.py mutants sit on lines the
+    tidy-up did not change; the suite is unchanged (752).
+- **Coordinator, re-run:** `git merge-tree --write-tree main HEAD` (main at
+  `efc7ab3`, with §10 and §11): `search.py` and `baseline.py` auto-merge; the
+  only conflict is still `metadata.yml`.
+- **Reviewer's read** of `fe9c2c1..HEAD`: keep. Within reach (`search.py`
+  holds the duplicated literal); no behaviour change: the four error texts
+  are the same expression, and `Brief`'s and `SearchQuery`'s JSON schemas
+  are byte-identical before and after (`maxLength` 200); no test, dependency
+  or suppression change; core importing core (principle 2); serves
+  principles 4 and 5; `konmari.md` lists exactly the two tidy-up commits.
+  On a clean `git archive HEAD`: 752 passed, ruff and format clean, mypy
+  clean. (Its own `npm run verify` in the worktree overlapped my mutant run
+  and is disregarded.)
+
 # Round 2 (history)
 
 - verdict: rework
