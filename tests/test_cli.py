@@ -21,6 +21,13 @@ from mediathek.subtitles import Cue, SubtitleError, Subtitles, SubtitlesUnavaila
 SENTINEL = "sk-sentinel-0123456789"
 
 
+def test_config_shows_the_planner_settings(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["config"]) == 0
+    out = capsys.readouterr().out
+    assert "planner_max_output_tokens: 2048" in out
+    assert "planner_channels: ('ARD', 'ZDF', '3Sat'" in out
+
+
 def test_config_output(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     assert main(["config"]) == 0
     out = capsys.readouterr().out

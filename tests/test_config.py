@@ -23,6 +23,10 @@ def test_defaults() -> None:
     assert s.baseline_max_steps == 12
     assert s.baseline_subtitle_chars == 12_000
     assert s.baseline_max_output_tokens == 4_096
+    assert s.planner_max_output_tokens == 2_048
+    assert s.planner_channels[:3] == ("ARD", "ZDF", "3Sat")
+    assert "ZDF-tivi" in s.planner_channels
+    assert len(s.planner_channels) == 19
     assert s.anthropic_api_key is None
     assert s.langfuse_public_key is None
     assert s.langfuse_secret_key is None
@@ -61,6 +65,9 @@ def test_credentials_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
         ("MEDIATHEK_BASELINE_SUBTITLE_CHARS", "50001"),
         ("MEDIATHEK_BASELINE_MAX_OUTPUT_TOKENS", "255"),
         ("MEDIATHEK_BASELINE_MAX_OUTPUT_TOKENS", "16385"),
+        ("MEDIATHEK_PLANNER_MAX_OUTPUT_TOKENS", "255"),
+        ("MEDIATHEK_PLANNER_MAX_OUTPUT_TOKENS", "8193"),
+        ("MEDIATHEK_PLANNER_CHANNELS", "[]"),
     ],
 )
 def test_invalid(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
@@ -117,3 +124,14 @@ def test_baseline_limits_accept_their_bounds(
 ) -> None:
     monkeypatch.setenv(name, value)
     assert getattr(load_settings(), field) == int(value)
+
+
+@pytest.mark.parametrize("value", ["256", "8192"])
+def test_planner_setting_ranges(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("MEDIATHEK_PLANNER_MAX_OUTPUT_TOKENS", value)
+    assert load_settings().planner_max_output_tokens == int(value)
+
+
+def test_planner_channels_come_from_a_json_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MEDIATHEK_PLANNER_CHANNELS", '["ZDF", "ARD"]')
+    assert load_settings().planner_channels == ("ZDF", "ARD")
