@@ -16,7 +16,7 @@ the paid, networked or GPU steps has been run.**
 | 0 | Decide the three open points (below) | | owner |
 | 1 | Preview the pull | `uv run python -m experiments.tagger.pull --dry-run --max-requests 80` | free, local |
 | 2 | Pull about 2,000 descriptions | `uv run python -m experiments.tagger.pull --max-requests 80` | **NETWORKED** (MediathekViewWeb, 1 request/s, cached, no videos) |
-| 3 | Label with the teacher | set `ANTHROPIC_API_KEY` (environment or `.env`), then `uv run --with anthropic python -m experiments.tagger.label run --token-budget <N>` (default 2000000; see open point 2) | **PAID** (teacher defaults to `model_strong` in `config.py`; rerun resumes; the budget covers the whole run across reruns) |
+| 3 | Label with the teacher | set `ANTHROPIC_API_KEY` (environment or `.env`), then `uv run --with anthropic python -m experiments.tagger.label run --token-budget <N>` (default 2000000; see open point 2) | **PAID** (teacher defaults to `model_strong` in `config.py`; rerun resumes; the budget covers the whole run across reruns; a reply cut off at the 120-token cap is recorded with `stop_reason` and `cut_off`, counted apart from schema failures, and retried on a rerun while its tokens still count; thinking is sent off, so the teacher must be a model in `THINKING_OFF` in `label.py`, any other is refused before a call) |
 | 4 | Split by series | `uv run python -m experiments.tagger.split` | free, local |
 | 5 | Blind hand check (50 items of the holdout) | `uv run python -m experiments.tagger.label sample` writes a sheet **without** the teacher labels; fill `topics` (`a\|b`) and `genre` yourself, then `uv run python -m experiments.tagger.label score-sheet` | **owner's hand work**; free |
 | 6 | Check the hub first (see "Before step 6"), then train the LoRA adapter | `python -m experiments.tagger.train fit --revision <model commit hash>` on a notebook GPU | **GPU** (free T4 first) |
@@ -54,7 +54,10 @@ Anthropic price page on the day, and the GPU hourly rate (0 for a free notebook)
    tokens already recorded in `labels.jsonl` and `dropped.jsonl` count against it, so a rerun
    with the same budget after a stop makes no further call. `label run` refuses a call whose
    estimated size would pass the budget, and writes a partial result plus
-   `data/tagger/label_report.json`. Raise `--token-budget` to go on.
+   `data/tagger/label_report.json`. Raise `--token-budget` to go on. A reply cut off at the
+   output cap (`cut_off` in the report) is retried on a rerun; its first attempt's tokens
+   stay counted, so a retry costs budget twice. A complete reply that fails the schema is
+   not retried.
 3. **GPU and spend cap.** Free notebook GPU first. A rented GPU needs a cap you name;
    `train.py` has no spend control of its own.
 

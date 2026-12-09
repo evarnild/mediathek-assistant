@@ -45,6 +45,45 @@ class Reply:
     text: str
     input_tokens: int
     output_tokens: int
+    stop_reason: str | None = None
+    blocks: tuple[str, ...] = ()
+
+
+# How to ask each teacher model not to think. With thinking on (the default for these models) the
+# reply can spend the whole 120-token cap on a thinking block and never reach text (the §6 probe:
+# 8 replies stopped with `max_tokens` and empty text). From the claude-api reference's "Thinking &
+# Effort" table: Haiku 5.5 accepts `disabled`; Sonnet 5.5 rejects it (400) and takes
+# `between_tools`; Opus 5.5 cannot turn thinking off. A model not listed is refused, never guessed.
+THINKING_OFF: dict[str, dict[str, str]] = {
+    "claude-haiku-5-5": {"type": "disabled"},
+    "claude-sonnet-5-5": {"type": "between_tools"},
+}
+
+
+def thinking_off(model: str) -> dict[str, str]:
+    """The `thinking` request setting that turns thinking off for `model`, or ValueError."""
+    if model not in THINKING_OFF:
+        raise ValueError(
+            f"no known way to turn thinking off for {model}; teachers that work: "
+            f"{', '.join(sorted(THINKING_OFF))} (add the model to THINKING_OFF once its API "
+            "reference says how)"
+        )
+    return dict(THINKING_OFF[model])
+
+
+def is_cut_off(line: dict[str, Any], max_output_tokens: int) -> bool:
+    """Whether a dropped line is a reply cut off at the output cap, not a schema failure.
+
+    New lines say so (`cut_off`). A legacy line (written before `stop_reason` existed) is cut off
+    when it has no text and used the whole cap.
+    """
+    if "cut_off" in line:
+        return bool(line["cut_off"])
+    return (
+        "stop_reason" not in line
+        and not line.get("raw")
+        and int(line.get("output_tokens", 0)) >= max_output_tokens
+    )
 
 
 # A teacher is anything that turns (system prompt, user text) into a Reply. The real one wraps
@@ -75,12 +114,19 @@ def label_run(
     far plus its estimated prompt plus the output cap fit in the budget, so the budget holds
     (the estimate is high; real usage is recorded).
     Outputs that fail the schema go to `dropped_path` and are counted, never kept as labels.
-    Resumable: ids in either file are skipped.
+    A reply cut off at the output cap (`stop_reason` max_tokens) is dropped too but counted as
+    `cut_off`, not as a schema failure, and is retried on a rerun (its old line stays and its
+    tokens still count); a complete reply that fails the schema is never retried.
+    Resumable: ids in either file are skipped, except ids whose latest dropped line is cut off.
     """
-    earlier = read_jsonl(labels_path) + read_jsonl(dropped_path)
-    done = {r["id"] for r in earlier}
+    kept = read_jsonl(labels_path)
+    earlier_dropped = read_jsonl(dropped_path)
+    earlier = kept + earlier_dropped
+    latest = {r["id"]: r for r in earlier_dropped}  # the last line per id wins
+    retry = {i for i, r in latest.items() if is_cut_off(r, max_output_tokens)}
+    done = {r["id"] for r in kept} | (set(latest) - retry)
     used = sum(int(r.get("input_tokens", 0)) + int(r.get("output_tokens", 0)) for r in earlier)
-    labelled = dropped = skipped = 0
+    labelled = dropped = cut_off = skipped = 0
     stopped = "complete"
     for record in records:
         if record["id"] in done:
@@ -95,15 +141,22 @@ def label_run(
         latency = time.perf_counter() - started
         used += reply.input_tokens + reply.output_tokens
         label = parse_label(reply.text)
+        was_cut = label is None and reply.stop_reason == "max_tokens"
         meta = {
             "id": record["id"],
             "model": model,
             "input_tokens": reply.input_tokens,
             "output_tokens": reply.output_tokens,
             "latency_s": round(latency, 4),
+            "stop_reason": reply.stop_reason,
+            "blocks": list(reply.blocks),
+            "cut_off": was_cut,
         }
         if label is None:
-            dropped += 1
+            if was_cut:
+                cut_off += 1
+            else:
+                dropped += 1
             append_jsonl(dropped_path, {**meta, "raw": reply.text})
         else:
             labelled += 1
@@ -115,6 +168,7 @@ def label_run(
         "model": model,
         "labelled": labelled,
         "dropped_schema_failures": dropped,
+        "cut_off": cut_off,
         "skipped_already_done": skipped,
         "tokens_used": used,
         "token_budget": token_budget,
@@ -123,21 +177,34 @@ def label_run(
     }
 
 
-def anthropic_teacher(model: str) -> Teacher:
-    """The real teacher (paid). Imported lazily so nothing else needs the SDK."""
-    anthropic = importlib.import_module("anthropic")
-    key = Settings().anthropic_api_key  # `.env` works too; never printed or logged
-    client = anthropic.Anthropic(api_key=key.get_secret_value() if key else None)
+def anthropic_teacher(model: str, *, client: Any = None) -> Teacher:
+    """The real teacher (paid). Imported lazily so nothing else needs the SDK.
+
+    Refuses a model without a known thinking switch before any call. `client` is for tests.
+    """
+    thinking = thinking_off(model)
+    if client is None:
+        anthropic = importlib.import_module("anthropic")
+        key = Settings().anthropic_api_key  # `.env` works too; never printed or logged
+        client = anthropic.Anthropic(api_key=key.get_secret_value() if key else None)
 
     def call(system: str, user: str) -> Reply:
         message = client.messages.create(
             model=model,
             max_tokens=MAX_OUTPUT_TOKENS,
+            thinking=thinking,
             system=system,
             messages=[{"role": "user", "content": user}],
         )
+        types_ = tuple(str(getattr(b, "type", "")) for b in message.content)
         text = "".join(b.text for b in message.content if getattr(b, "type", "") == "text")
-        return Reply(text, message.usage.input_tokens, message.usage.output_tokens)
+        return Reply(
+            text,
+            message.usage.input_tokens,
+            message.usage.output_tokens,
+            getattr(message, "stop_reason", None),
+            types_,
+        )
 
     return call
 

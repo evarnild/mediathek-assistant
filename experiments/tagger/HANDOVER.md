@@ -45,7 +45,8 @@ Ask; don't assume. These are the README's three open points:
    either way.
 2. **Before step 3: the teacher token budget.** The default of 2,000,000 is
    probably short; the README estimates about 2.7M for about 2,000
-   descriptions.
+   descriptions. A reply cut off at the 120-token cap is retried on a rerun and its tokens
+   count; the teacher must be `claude-haiku-5-5` or `claude-sonnet-5-5` (thinking is sent off).
    - Do a small paid probe first, `--token-budget 20000`, and read the real
      `input_tokens` per call.
    - Then compute the full budget with the owner: calls × (input + up to 120
