@@ -21,4 +21,4 @@ open questions:
 - Loose channel matching: the query `zdf` returned a `ZDF-tivi` hit. The client does not filter on the exact channel; the planner intent decides whether to.
 eval set: §5 proposed `evals/questions.yaml` and `candidates.yaml` (agent-drafted, no live data); approved by the owner 2026-12-09.
 next: 2.1 `state.py` and planner
-later: docs/backlog.md (distil a tagger; after session 1)
+tagger: §6 shipped the distillation experiment (`experiments/tagger/`, `notes/distillation.md`); the full pull, the paid labelling and the GPU training are the owner's runs, and `notes/distillation.md` holds the results.
