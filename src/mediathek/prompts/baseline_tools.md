@@ -2,7 +2,8 @@
 argument descriptions, and the messages the loop sends back. One `## <name>` section per text.
 Placeholders, filled in by `baseline.py`: `{problems}` (the validation problems: the
 tools and the loop), `{reminder}` (the loop, in `invalid_answer`), `{detail}` (the client's
-error text: the tools) and `{count}` (the number of cut cues: the subtitles tool). -->
+error text: the tools), `{count}` (the number of cut cues: the subtitles tool) and
+`{channels}` (the configured channel spellings: the search tool's `channel` argument). -->
 
 ## search
 Search the Mediathek film list. Returns one line per programme: id, date, channel, duration, title, topic, whether subtitles exist, and the start of the description.
@@ -11,7 +12,7 @@ Search the Mediathek film list. Returns one line per programme: id, date, channe
 Search terms, matched in title, topic and description.
 
 ## search.channel
-Restrict the search to one channel, for example ZDF.
+Restrict the search to one channel. Spell it exactly as one of these: {channels}.
 
 ## search.since
 Earliest broadcast date, as YYYY-MM-DD.

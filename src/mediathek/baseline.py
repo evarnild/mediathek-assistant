@@ -26,7 +26,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.messages.tool import ToolCall
 from langchain_core.runnables import Runnable, RunnableConfig, RunnableLambda
 from langchain_core.tools import StructuredTool
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
 from mediathek.api import MediathekClient
 from mediathek.config import Settings
@@ -229,6 +229,18 @@ def make_tools(
 ) -> dict[str, StructuredTool]:
     """The three tools by name. `answer` is never invoked: the loop reads its arguments."""
 
+    channels = ", ".join(settings.planner_channels)
+    search_args = create_model(
+        "SearchArgs",
+        __base__=SearchArgs,
+        channel=(
+            str | None,
+            Field(
+                default=None, description=TEXTS["search.channel"].replace("{channels}", channels)
+            ),
+        ),
+    )
+
     def search(**arguments: Any) -> str:
         return wrap_result("search", _search(state, client, SearchArgs(**arguments)))
 
@@ -243,7 +255,7 @@ def make_tools(
         "search": StructuredTool(
             name="search",
             description=TEXTS["search"],
-            args_schema=SearchArgs,
+            args_schema=search_args,
             func=search,
         ),
         "subtitles": StructuredTool(

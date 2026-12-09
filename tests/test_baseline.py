@@ -1144,3 +1144,25 @@ def test_the_problems_in_an_invalid_answer_reply_are_cut_at_300_characters(
     assert message.startswith(prefix)
     assert message.endswith(suffix)
     assert len(message) - len(prefix) - len(suffix) == 300
+
+
+def channel_description(**settings: Any) -> str:
+    tools = make_tools(RunState(), cast(Any, None), Settings(**settings))
+    schema = tools["search"].args_schema.model_json_schema()  # type: ignore[union-attr]
+    return str(schema["properties"]["channel"]["description"])
+
+
+def test_search_tool_lists_every_configured_channel() -> None:
+    description = channel_description()
+    assert "{channels}" not in description
+    for name in Settings().planner_channels:
+        assert name in description
+    assert description == TEXTS["search.channel"].replace(
+        "{channels}", ", ".join(Settings().planner_channels)
+    )
+
+
+def test_search_tool_lists_exactly_the_overridden_channels() -> None:
+    description = channel_description(planner_channels=("ZDF", "ARTE.DE"))
+    assert description.endswith("one of these: ZDF, ARTE.DE.")
+    assert "3Sat" not in description
