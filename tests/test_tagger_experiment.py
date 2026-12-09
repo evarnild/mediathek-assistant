@@ -723,6 +723,33 @@ def test_repeated_cut_offs_all_count_and_the_latest_line_decides(tmp_path: Path)
     assert len(taxonomy.read_jsonl(kwargs["dropped_path"])) == 3
 
 
+def test_a_valid_label_at_max_tokens_is_labelled_not_cut_off(tmp_path: Path) -> None:
+    kwargs = run_kwargs(tmp_path)
+    teacher = fake_teacher([GOOD], stop_reason="max_tokens", blocks=("text",))
+    report = label.label_run([record(1)], teacher, "s", token_budget=10_000, **kwargs)
+    assert report["labelled"] == 1 and report["cut_off"] == 0
+    assert taxonomy.read_jsonl(kwargs["labels_path"])[0]["cut_off"] is False
+    assert taxonomy.read_jsonl(kwargs["dropped_path"]) == []
+
+
+def test_a_legacy_line_with_text_at_the_cap_is_not_retried(tmp_path: Path) -> None:
+    kwargs = run_kwargs(tmp_path)
+    partial = {
+        "id": "id1",
+        "model": "m",
+        "input_tokens": 100,
+        "output_tokens": 120,
+        "raw": '{"topics": [',
+    }
+    taxonomy.write_jsonl(kwargs["dropped_path"], [partial])
+
+    def boom(system: str, user: str) -> label.Reply:
+        raise AssertionError("must not be called")
+
+    report = label.label_run([record(1)], boom, "s", token_budget=10_000, **kwargs)
+    assert report["skipped_already_done"] == 1
+
+
 def test_a_legacy_line_below_the_cap_is_not_retried(tmp_path: Path) -> None:
     kwargs = run_kwargs(tmp_path)
     short = {"id": "id1", "model": "m", "input_tokens": 100, "output_tokens": 119, "raw": ""}

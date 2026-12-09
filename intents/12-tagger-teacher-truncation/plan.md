@@ -191,3 +191,9 @@ unwritten, temperature added); `used` summing only the latest line per id first 
 so `test_repeated_cut_offs_all_count_and_the_latest_line_decides` was added and kills it.
 Divergences: `main` with an unknown model raises ValueError (message names the model)
 rather than returning a non-zero code; the existing teacher test now uses claude-haiku-5-5.
+
+### 2026-12-09 — review round 1 rework (implementer)
+
+Tests only, no change to label.py. Added `test_a_valid_label_at_max_tokens_is_labelled_not_cut_off`
+(kills M14) and `test_a_legacy_line_with_text_at_the_cap_is_not_retried` (kills M20). Both mutants
+applied and restored by copy: each killed by its test. Suite 660 tests.
