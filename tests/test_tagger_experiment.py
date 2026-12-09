@@ -627,7 +627,7 @@ def test_anthropic_teacher_reads_key_through_settings(monkeypatch: pytest.Monkey
     reply = label.anthropic_teacher("some-model")("sys", "usr")
     assert seen["key"] == "test-key-not-real"
     assert seen["call"]["max_tokens"] == label.MAX_OUTPUT_TOKENS
-    assert seen["call"]["model"] == "some-model" and seen["call"]["temperature"] == 0
+    assert seen["call"]["model"] == "some-model" and "temperature" not in seen["call"]
     assert (reply.text, reply.input_tokens, reply.output_tokens) == (GOOD, 7, 3)
 
 

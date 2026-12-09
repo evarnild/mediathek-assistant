@@ -107,7 +107,7 @@ requires `--revision` (the commit hash from the model page) and logs it in MLflo
   the output cap) before each call; real tokens are recorded per item. Prompt caching is not used.
 - **Teacher defaults** to `Settings().model_strong` and takes its key from
   `Settings().anthropic_api_key` (so `.env` works; the key is never printed or logged).
-  `config` is imported by `label.py` for this and lazily by `pull`'s client. Temperature 0. Calls are sequential, so the
+  `config` is imported by `label.py` for this and lazily by `pull`'s client. No temperature is set (the model default; Sonnet 5.5 refuses others). Calls are sequential, so the
   recorded latency is per call without queueing.
 - **Student cost** is `latency x GPU hourly rate` at batch size 1; the free notebook rate of 0
   makes it 0, so also quote the rented-GPU rate if you want a fair figure.

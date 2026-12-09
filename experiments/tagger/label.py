@@ -133,7 +133,6 @@ def anthropic_teacher(model: str) -> Teacher:
         message = client.messages.create(
             model=model,
             max_tokens=MAX_OUTPUT_TOKENS,
-            temperature=0,
             system=system,
             messages=[{"role": "user", "content": user}],
         )
