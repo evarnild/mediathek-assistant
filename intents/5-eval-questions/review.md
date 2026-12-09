@@ -226,6 +226,59 @@ merge-trees; `sdlc:scan` (`sampled: no`); `git remote -v` empty; final
 channel spellings, and round 1's results for mutants not re-run (unchanged
 code).
 
+## KonMari check
+
+**The record:** `konmari.md` says `outcome: discarded`, with `base: 69e7f76`.
+- **The tidy-ups:**
+  - 8e7cad9 added one `_not_a_datetime` guard for `_iso_date` and
+    `_approved`;
+  - de7a430 folded `_header_problems` into `_format(error, label=None)`.
+- **Reverted:**
+  - afc8f20 reverts de7a430;
+  - a1e587f reverts 8e7cad9.
+  - `git diff 69e7f76 HEAD -- src` is empty: the code is back to the
+    reviewed commit.
+- **Proposed refactor intent** (not done): one core home for the
+  `<loc>: <msg>` pydantic-error formatter, shared by `cli._describe` and
+  `evalset._format`. This matches §4's KonMari proposal.
+
+**Coordinator, re-run** (at a4ce040, before the discard):
+- **`npm run verify`** exited 0: kit tests 375/375, ruff clean,
+  "75 files already formatted", mypy "no issues found in 21 source files",
+  pytest 384 passed. The count is unchanged.
+- **`npm run check:intent`** failed only on the owed live check (12 files,
+  1138 lines). **`size:baseline`** printed `{}`.
+- **Every killed mutant on a moved or changed line** was re-applied by byte
+  replacement against the full `uv run pytest -q -x` and restored by copy.
+  All were KILLED:
+  - S5k and S7k (the `_not_a_datetime(value)` call removed in each caller);
+  - DTk (the guard's `raise` → `pass`);
+  - FLk (label dropped);
+  - FFk (field dropped);
+  - FL0k (`loc[0]` only);
+  - FHk (header problems → `pass`);
+  - FQk (question label dropped);
+  - S1–S4, S6, S8 and S9.
+  - N11 SURVIVED, equivalent, as in round 2.
+
+**The reviewer's read of the KonMari commits only** (69e7f76..a4ce040):
+**fail**.
+- de7a430 changes the output for a question with `id: ""`. `_format`'s
+  `if label` (`evalset.py:159`) is a truthiness test, so
+  `": id: String should match pattern …"` became
+  `"id: String should match pattern …"`. The question prefix is lost, and
+  the line reads like a header error. Old and new were both run through
+  probes.
+- `konmari.md`'s "only output difference" sentence missed this case.
+- Otherwise the tidy-ups were within reach. The datetime-guard order was
+  preserved, no test, dependency, gate or suppression was touched, and the
+  record's format was correct.
+
+**Discarded per KonMari step 6.** Both tidy-up commits were reverted, the
+record was updated (`§5: konmari discarded`), and `npm run verify` was
+re-run after the discard: exit 0, 384 passed. The run goes on as if no
+tidy-up had been made. `reviewed-commit` stays at 3fe7580.
+
 # Round 1 (history)
 
 - verdict: rework
