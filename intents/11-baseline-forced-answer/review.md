@@ -189,3 +189,12 @@ needs `ANTHROPIC_API_KEY` in `.env`.
   - that the provider returns HTTP 400 for a forced `tool_choice` on Sonnet
     (live-check step 1);
   - that `uv.lock` pins langchain-anthropic 1.9.x.
+
+## KonMari check
+
+KonMari base `90d7509`; record `b012c0e`, `outcome: nothing to tidy`. No tidy-up commit, so no code changed after this review.
+
+- **Coordinator, re-run:** `npm run verify` exit 0 at `b012c0e`: ruff all checks passed, mypy no issues in 35 source files, 651 passed (same as the review). No lint warnings.
+- **Coordinator, re-run:** `npm run check:intent`: the only error is the owed live check, as at the review.
+- **Coordinator, re-run:** `git diff --stat 90d7509..HEAD` shows only `konmari.md` (18 lines). No killed mutant's target file changed, so none is re-applied; no size ceiling moved.
+- **Reviewer's read:** not delegated; there are no KonMari tidy-up commits to read (the record commit holds only `konmari.md`).
