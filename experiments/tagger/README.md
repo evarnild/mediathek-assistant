@@ -27,7 +27,7 @@ the paid, networked or GPU steps has been run.**
 Before step 6: check the Hugging Face hub for a newer ~1B Apache-2.0 instruct model than
 Qwen2.5-1.5B-Instruct, and record the model and revision you chose in the notes.
 
-`anthropic` comes with `langchain-anthropic` once ง4 merges; until then `uv run --with` supplies it
+`anthropic` comes with `langchain-anthropic` once ยง4 merges; until then `uv run --with` supplies it
 for that one command. `datasets` and `accelerate` in `requirements.txt` are TRL's own requirements.
 `requirements.txt` is unpinned on purpose for now: at the first GPU run, `pip freeze` the eight
 packages there and record the versions in `notes/distillation.md`.

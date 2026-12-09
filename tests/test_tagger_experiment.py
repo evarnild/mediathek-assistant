@@ -644,3 +644,63 @@ def test_evaluate_ignores_foreign_ids_and_counts_missing() -> None:
     assert result["student_vs_teacher"]["topic:history"]["recall"] == 0.75
     assert result["student_vs_hand"]["topic:history"]["precision"] == 0.0
     assert result["student_vs_hand"]["topic:music"]["recall"] == 0.0
+
+
+def test_fit_applies_the_revision_to_the_base_model(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """With fake heavy libraries: the pinned revision reaches the base model load too."""
+    import argparse
+
+    seen: dict[str, Any] = {}
+
+    class Run:
+        def __enter__(self) -> None:
+            return None
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+    class Trainer:
+        def __init__(self, **kwargs: Any) -> None:
+            seen["trainer"] = kwargs
+
+        def train(self) -> None:
+            seen["trained"] = True
+
+        def save_model(self, path: str) -> None:
+            seen["saved"] = path
+
+    fakes = {
+        "datasets": types.SimpleNamespace(
+            Dataset=types.SimpleNamespace(from_list=lambda rows: rows)
+        ),
+        "peft": types.SimpleNamespace(LoraConfig=lambda **kw: kw),
+        "trl": types.SimpleNamespace(
+            SFTConfig=lambda **kw: seen.setdefault("config", kw), SFTTrainer=Trainer
+        ),
+        "mlflow": types.SimpleNamespace(
+            set_tracking_uri=lambda uri: None,
+            set_experiment=lambda name: None,
+            start_run=lambda run_name: Run(),
+            log_params=lambda params: seen.setdefault("params", params),
+        ),
+        "transformers": types.SimpleNamespace(
+            AutoTokenizer=types.SimpleNamespace(
+                from_pretrained=lambda name, revision: seen.setdefault("tok_rev", revision)
+            )
+        ),
+    }
+    monkeypatch.setattr(train, "_lib", lambda name: fakes[name])
+    splits = tmp_path / "splits"
+    taxonomy.write_jsonl(splits / "train.jsonl", [labelled(1)])
+    taxonomy.write_jsonl(splits / "validation.jsonl", [labelled(2)])
+    (splits / "manifest.json").write_text('{"splits": {}}', encoding="utf-8")
+    args = argparse.Namespace(
+        model="m", revision="abc123", splits=splits, adapter=tmp_path / "a", mlruns=tmp_path / "r",
+        epochs=1, lr=1e-4, seed=1,
+    )  # fmt: skip
+    train.fit(args)
+    assert seen["config"]["model_init_kwargs"] == {"revision": "abc123"}
+    assert seen["tok_rev"] == "abc123" and seen["params"]["revision"] == "abc123"
+    assert seen["trained"] and seen["saved"] == str(tmp_path / "a")
