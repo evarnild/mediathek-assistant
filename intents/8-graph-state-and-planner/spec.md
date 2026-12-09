@@ -81,7 +81,12 @@ than repeating them, and records the decisions that have no other home.
 - **B6. One call, structured.** `planner(state, config)` sends one request to
   `model_strong` with the system prompt from
   `src/mediathek/prompts/planner.md` and the question, and asks for the plan
-  through structured output (a forced tool call whose schema is the plan's).
+  through a tool whose schema is the plan's (`Plan`), bound with
+  `bind_tools` and **not forced**: langchain-anthropic 1.9.0 refuses a forced
+  `tool_choice` on `claude-sonnet-5-5`. The raw reply is always kept, so its
+  usage counts (B10) whether or not it called the tool; a reply without a
+  `Plan` call is a reply with no structured plan (B7). *(Amended in round 1 by
+  the owner's decision of 2026-12-09, option 1a.)*
   The prompt states:
   - today's date (from `state.today`), so "last year" or "since 2020" become
     a `since` date;
@@ -98,7 +103,8 @@ than repeating them, and records the decisions that have no other home.
   (B7 of §4; `REVIEW-POLICY.md` pass 9). Max output tokens: a new setting
   `planner_max_output_tokens`, default 2,048, range 256–8,192.
 - **B7. One retry.** When the reply fails B5's validation (or carries no
-  structured plan at all), the planner sends exactly one more request: the
+  structured plan at all, except a refusal, which is B9's model error), the
+  planner sends exactly one more request: the
   same messages, plus the invalid reply and the problem list, asking for a
   corrected plan. A second failure is B9's partial outcome. At most 2 model
   calls per planner run.
@@ -107,9 +113,12 @@ than repeating them, and records the decisions that have no other home.
 - **B9. Partial.** After two failed attempts, `plan` stays empty and
   `plan_gaps` holds one line: `planner: no valid plan after 2 attempts:
   <the last problems, joined with "; ", cut at 300 characters>`. A model
-  error (timeout, HTTP error after the client's retries, refusal) is also
-  partial: `planner: model call failed: <ExceptionType>: <message>`, cut the
-  same way. The planner never raises for these; the graph ends normally with
+  error (timeout, HTTP error after the client's retries) is also partial:
+  `planner: model call failed: <ExceptionType>: <message>`, cut the same way.
+  A refusal (the reply's `stop_reason` is `refusal`) ends at once, with no
+  retry: `planner: model call failed: refusal`, followed by `: <the reply's
+  text>` when it has any, cut the same way. *(Amended in round 1 by the
+  owner's decision of 2026-12-09, "b9".)* The planner never raises for these; the graph ends normally with
   the gap stated.
 - **B10. The tally.** `Tally` (core) holds `model_calls`, `input_tokens` and
   `output_tokens`, read from each reply's `usage_metadata` (missing counts as
@@ -219,7 +228,8 @@ than repeating them, and records the decisions that have no other home.
   up through the graph's reducer. A spent budget means no call and the
   budget gap. *(Tests: `tests/test_nodes.py`, `tests/test_graph.py`.)*
 - **AC7** (B6, B12; pass 9). The planner's request payload, built offline for
-  the default `model_strong` with the forced structured-output binding, is
+  the default `model_strong` with the planner's own `Plan` tool binding
+  (unforced, B6) *(amended in round 1, option 1a)*, is
   accepted by the provider library and carries no `temperature`, `top_p` or
   `top_k`, top level or in `extra_body`. *(Test: `tests/test_nodes.py`,
   following §7's pattern.)*
