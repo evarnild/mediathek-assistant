@@ -105,6 +105,8 @@ def test_an_unknown_scope_key_is_rejected(tmp_path: Path) -> None:
         ("id", "q21"),
         ("id", "x01"),
         ("id", "q00"),
+        ("id", "xq05"),
+        ("id", "q050"),
         ("holdout", "yes"),
         ("holdout", 1),
         ("question", "x" * 9),
@@ -299,8 +301,9 @@ def test_a_bad_approved_is_rejected(tmp_path: Path, value: Any) -> None:
 
 def test_a_bad_version_or_as_of_is_rejected(tmp_path: Path) -> None:
     data = make_set()
-    data["version"] = 2
-    assert any(p.startswith("version:") for p in errors_of(tmp_path, data))
+    for bad in (2, True, 1.0):
+        data["version"] = bad
+        assert any(p.startswith("version:") for p in errors_of(tmp_path, data)), bad
     data = make_set()
     data["as_of"] = "soon"
     assert any(p.startswith("as_of:") for p in errors_of(tmp_path, data))
@@ -320,7 +323,8 @@ def test_a_file_that_is_not_a_mapping(tmp_path: Path) -> None:
 def test_questions_must_be_a_list(tmp_path: Path) -> None:
     data = make_set()
     data["questions"] = "none"
-    assert any(p.startswith("questions:") for p in errors_of(tmp_path, data))
+    problems = errors_of(tmp_path, data, strict=False)
+    assert any("expected a list" in p for p in problems), problems
 
 
 # --- AC7, AC8: files that are not YAML ----------------------------------------------------
@@ -424,3 +428,58 @@ def test_every_tricky_question_has_enough_criteria() -> None:
     for q in committed().questions:
         if q.kind == "tricky":
             assert len(q.must_contain) >= 3, q.id
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "as_of: 2025-01-31T00:00:00",
+        'as_of: "2025-01-31T00:00:00"',
+        'as_of: "1735603200"',
+        "as_of: 2026-12-09 00:00:00",
+        "as_of: 2026-02-30",
+        "approved: 2026-12-10 10:00:00",
+        "approved: 2026-02-30",
+        "approved: 20261210",
+    ],
+)
+def test_bad_header_dates_in_raw_yaml(tmp_path: Path, line: str) -> None:
+    key = line.split(":")[0]
+    text = yaml.safe_dump(make_set(), sort_keys=False)
+    text = re.sub(rf"^{key}:.*$", line, text, flags=re.M)
+    path = tmp_path / "raw.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(EvalSetError):
+        load_eval_set(path)
+
+
+@pytest.mark.parametrize("since", ["2025-13-01", "86400", "2025-02-30"])
+def test_bad_since_in_raw_yaml(tmp_path: Path, since: str) -> None:
+    text = yaml.safe_dump(make_set(), sort_keys=False)
+    marker = "  holdout: true\n"
+    text = text.replace(marker, marker + f"  scope:\n    since: {since}\n", 1)
+    path = tmp_path / "raw.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(EvalSetError):
+        load_eval_set(path)
+
+
+def test_deeply_nested_input_is_an_eval_set_error(tmp_path: Path) -> None:
+    path = tmp_path / "deep.yaml"
+    path.write_text("x: " + "[" * 2000 + "]" * 2000 + "\n", encoding="utf-8")
+    with pytest.raises(EvalSetError):
+        load_eval_set(path)
+
+
+def test_a_python_tuple_tag_is_rejected(tmp_path: Path) -> None:
+    # Otherwise a valid set: only a non-safe loader would accept the tag (and build a tuple).
+    data = make_set()
+    data["questions"][0]["must_contain"] = "@@"
+    text = yaml.safe_dump(data, sort_keys=False).replace(
+        "must_contain: '@@'", "must_contain: !!python/tuple [first one, second one]", 1
+    )
+    assert "!!python/tuple" in text
+    path = tmp_path / "tuple.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(EvalSetError):
+        load_eval_set(path)

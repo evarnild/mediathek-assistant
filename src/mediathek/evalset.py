@@ -32,6 +32,8 @@ ENGLISH_MIN, ENGLISH_MAX = 4, 6
 QUESTION_MIN, QUESTION_MAX = 10, 300
 CRITERIA_MIN, CRITERIA_MAX = 2, 6
 CRITERION_MAX = 200
+# `c` ids are for candidates.yaml (B5); the committed set's q01-q20 order is pinned by
+# test_the_committed_set_is_valid.
 ID_PATTERN = r"^[qc](0[1-9]|1[0-9]|20)$"
 
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -55,6 +57,13 @@ def _iso_date(value: Any) -> Any:
     if isinstance(value, str) and _ISO_DATE.match(value.strip()):
         return value.strip()
     raise ValueError("expected an ISO date (YYYY-MM-DD)")
+
+
+def _not_bool_or_float(value: Any) -> Any:
+    """`version: true` and `version: 1.0` are not the integer 1."""
+    if isinstance(value, bool | float):
+        raise ValueError("expected the integer 1")
+    return value
 
 
 IsoDate = Annotated[date, BeforeValidator(_iso_date)]
@@ -123,7 +132,7 @@ class EvalSet(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    version: Literal[1]
+    version: Annotated[Literal[1], BeforeValidator(_not_bool_or_float)]
     as_of: IsoDate
     approved: Annotated[str | None, BeforeValidator(_approved)] = None
     questions: tuple[EvalQuestion, ...]
@@ -156,7 +165,7 @@ def _read(path: Path) -> Any:
         raise EvalSetError([f"{path.name}: not valid UTF-8 ({exc.reason})"]) from exc
     try:
         return yaml.safe_load(text)
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, ValueError, RecursionError) as exc:
         reason = str(exc).replace("\n", " ")
         raise EvalSetError([f"{path.name}: not valid YAML ({reason})"]) from exc
 
