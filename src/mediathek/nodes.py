@@ -1,17 +1,14 @@
 """The graph's nodes (§8): today the planner, its model and its prompt.
 
-The planner turns the question into search briefs through structured output and owns the
+The planner turns the question into search briefs through a `Plan` tool call and owns the
 plan. It makes one request, one more when the reply is invalid, and otherwise ends partial
 with the gap stated; it never raises for a bad or missing plan.
 """
 
 import json
-import warnings
-from collections.abc import Mapping
 from importlib.resources import files
 from typing import Any, Protocol
 
-from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
@@ -52,17 +49,22 @@ def _system_prompt(state: GraphState, settings: Settings) -> str:
     )
 
 
-def _structured(model: BaseChatModel) -> Any:
-    """The model bound to the `Plan` schema, with the raw reply kept (we validate it ourselves).
+def _bound(model: BaseChatModel) -> Any:
+    """The model with the `Plan` tool bound, not forced (B6), so the raw reply always comes back.
 
-    Interpretation (§8 finding): `with_structured_output` is the one binding for the real
-    model and the test fake. langchain-anthropic forces the tool call where the model
-    accepts that and not on claude-sonnet-5-5, where it binds the tool unforced, warns, and
-    raises when no tool is called; this module treats that as a reply without a plan.
+    Interpretation (§8 round 1, owner's option 1a): langchain-anthropic refuses a forced
+    `tool_choice` on claude-sonnet-5-5, and `with_structured_output` would then raise when no
+    tool is called, losing the reply and its tokens. We bind with `bind_tools` and validate
+    ourselves; a reply without a `Plan` call is a reply with no plan.
     """
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="You are attempting to use structured output")
-        return model.with_structured_output(Plan, include_raw=True)
+    return model.bind_tools([Plan])
+
+
+def _refusal(message: BaseMessage | None) -> str | None:
+    """The refusal's text (possibly empty) when the reply stopped as a refusal, else None."""
+    if isinstance(message, AIMessage) and message.response_metadata.get("stop_reason") == "refusal":
+        return message.text.strip()
+    return None
 
 
 def _usage(message: object) -> Tally:
@@ -102,7 +104,7 @@ def _correction(args: object, problems: list[str]) -> HumanMessage:
 def make_planner(model: BaseChatModel, settings: Settings) -> PlannerNode:
     """The planner node with its model and limits closed over (LangGraph passes state and
     config only). It returns only its own fields: `plan`, `plan_gaps` and `tally` (I5)."""
-    structured = _structured(model)
+    bound = _bound(model)
 
     def planner(state: GraphState, config: RunnableConfig) -> dict[str, Any]:
         if state.tally.total_tokens > settings.run_token_budget:
@@ -116,24 +118,24 @@ def make_planner(model: BaseChatModel, settings: Settings) -> PlannerNode:
         problems: list[str] = []
         for attempt in range(ATTEMPTS):
             spent = add_tallies(spent, Tally(model_calls=1))  # a failed call still counts
-            args: object = None
             try:
-                result: Mapping[str, Any] = structured.invoke(messages, config)
-            except OutputParserException:
-                problems = [NO_PLAN]  # the unforced binding raises when no tool was called
+                raw = bound.invoke(messages, config)
             except Exception as error:
                 gap = "planner: model call failed: " + _cut(f"{type(error).__name__}: {error}")
                 return {"plan": (), "plan_gaps": (gap,), "tally": spent}
-            else:
-                raw = result.get("raw")
-                spent = add_tallies(spent, _usage(raw))
-                args = _plan_args(raw)
-                checked = validate_plan(
-                    args, max_briefs=settings.max_workers, channels=settings.planner_channels
-                )
-                if isinstance(checked, Plan):
-                    return {"plan": checked.briefs, "plan_gaps": (), "tally": spent}
-                problems = [NO_PLAN] if args is None else checked
+            spent = add_tallies(spent, _usage(raw))
+            refusal = _refusal(raw)
+            if refusal is not None:  # B9: a refusal ends at once, its tokens counted
+                shown = f"refusal: {refusal}" if refusal else "refusal"
+                gap = "planner: model call failed: " + _cut(shown)
+                return {"plan": (), "plan_gaps": (gap,), "tally": spent}
+            args = _plan_args(raw)
+            checked = validate_plan(
+                args, max_briefs=settings.max_workers, channels=settings.planner_channels
+            )
+            if isinstance(checked, Plan):
+                return {"plan": checked.briefs, "plan_gaps": (), "tally": spent}
+            problems = [NO_PLAN] if args is None else checked
             if attempt + 1 < ATTEMPTS:
                 messages.append(_correction(args, problems))
         gap = f"planner: no valid plan after {ATTEMPTS} attempts: " + _cut("; ".join(problems))

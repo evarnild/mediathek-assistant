@@ -25,15 +25,19 @@ class ModelCall:
 
 
 def reply(
-    *calls: tuple[str, dict[str, Any]], text: str = "", tokens: tuple[int, int] = (100, 20)
+    *calls: tuple[str, dict[str, Any]],
+    text: str = "",
+    tokens: tuple[int, int] = (100, 20),
+    stop_reason: str | None = None,
 ) -> AIMessage:
-    """An AIMessage with tool calls `(name, args)` and usage `(input, output)`."""
+    """An AIMessage with tool calls `(name, args)`, usage `(input, output)` and a stop reason."""
     return AIMessage(
         content=text,
         tool_calls=[
             {"name": name, "args": args, "id": f"call-{index}-{name}", "type": "tool_call"}
             for index, (name, args) in enumerate(calls)
         ],
+        response_metadata={} if stop_reason is None else {"stop_reason": stop_reason},
         usage_metadata={
             "input_tokens": tokens[0],
             "output_tokens": tokens[1],
@@ -56,7 +60,9 @@ class FakeChatModel(BaseChatModel):
     def bind_tools(
         self, tools: Sequence[Any], *, tool_choice: str | None = None, **kwargs: Any
     ) -> Runnable[Any, AIMessage]:
-        names = [str(getattr(tool, "name", tool)) for tool in tools]
+        names = [
+            str(getattr(tool, "name", None) or getattr(tool, "__name__", tool)) for tool in tools
+        ]
         return self.bind(recorded_tools=names, recorded_choice=tool_choice)
 
     def _generate(
