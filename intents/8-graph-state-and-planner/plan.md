@@ -325,3 +325,14 @@ exit 0 on each code commit; final run 751 passed (734 before the rework, +17).
   - `temperature=0` on the binding: KILLED, `test_a_text_only_reply_from_the_real_model_class`
     (warnings as errors; the sampling-parameter test also guards it).
   - `temperature=0` on the model: KILLED, `test_the_planner_model_is_the_strong_model_with_its_own_limit`.
+
+
+### Round-2 rework (2026-12-09)
+
+Tests only, no production or prompt change. `test_the_prompt_carries_the_brief_count_rules` now also
+asserts the "call the `Plan` tool exactly once" sentence and "Name a channel only when the question
+asks for one."; new `test_a_refusal_text_is_trimmed_and_blank_text_is_just_refusal` pins the
+refusal `.strip()`. pytest: 752 passed. Mutants (one change, full suite, restored by copy):
+- P-call-plan-once: KILLED, `test_the_prompt_carries_the_brief_count_rules`.
+- P-channel-only-when-asked: KILLED, `test_the_prompt_carries_the_brief_count_rules`.
+- N-refusal-strip: KILLED, `test_a_refusal_text_is_trimmed_and_blank_text_is_just_refusal`.

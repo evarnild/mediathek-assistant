@@ -272,6 +272,13 @@ def test_a_refusal_without_text_is_just_refusal() -> None:
     assert update["plan_gaps"] == ("planner: model call failed: refusal",)
 
 
+def test_a_refusal_text_is_trimmed_and_blank_text_is_just_refusal() -> None:
+    padded = run(scripted(reply(text="  no thanks \n", stop_reason="refusal")))
+    assert padded["plan_gaps"] == ("planner: model call failed: refusal: no thanks",)
+    blank = run(scripted(reply(text="  \n ", stop_reason="refusal")))
+    assert blank["plan_gaps"] == ("planner: model call failed: refusal",)
+
+
 def test_a_refusal_text_is_cut_at_300_characters() -> None:
     update = run(scripted(reply(text="y" * 1000, stop_reason="refusal")))
     (gap,) = update["plan_gaps"]
@@ -392,3 +399,5 @@ def test_the_prompt_carries_the_brief_count_rules() -> None:
     assert "A simple lookup (one programme, one series, one fact) gets 1 brief." in prompt
     assert "gets 3 to {max_briefs} briefs" in prompt
     assert "at most {max_briefs}" in prompt
+    assert "hand it over by calling the `Plan` tool exactly once" in prompt
+    assert "Name a channel only when the question asks for one." in prompt
