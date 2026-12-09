@@ -5,7 +5,7 @@ Pure: no I/O. The HTTP, cache and rate limit live in `api.py`.
 
 import hashlib
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -124,8 +124,26 @@ def _number(value: Any) -> int | float | None:
     return value
 
 
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _utc_from_timestamp(seconds: int | float) -> datetime | None:
+    """The UTC datetime for Unix seconds, or None when it can't be one.
+
+    Epoch plus a timedelta, not `fromtimestamp`, which fails before 1970 on
+    Windows. NaN, infinite and out-of-range values give None.
+    """
+    try:
+        return _EPOCH + timedelta(seconds=seconds)
+    except (OverflowError, ValueError):
+        return None
+
+
 def _parse_hit(raw: Any) -> Hit | None:
-    """One hit, or None when it lacks id, title, timestamp or url_website."""
+    """One hit, or None when it lacks id, title, timestamp or url_website.
+
+    A timestamp that can't be a datetime counts as missing.
+    """
     if not isinstance(raw, dict):
         return None
     hit_id = _text(raw.get("id"))
@@ -134,6 +152,9 @@ def _parse_hit(raw: Any) -> Hit | None:
     timestamp = _number(raw.get("timestamp"))
     if hit_id is None or title is None or url_website is None or timestamp is None:
         return None
+    broadcast_at = _utc_from_timestamp(timestamp)
+    if broadcast_at is None:
+        return None
     duration = _number(raw.get("duration"))
     return Hit(
         id=hit_id,
@@ -141,7 +162,7 @@ def _parse_hit(raw: Any) -> Hit | None:
         topic=_text(raw.get("topic")) or "",
         title=title,
         description=_text(raw.get("description")),
-        broadcast_at=datetime.fromtimestamp(timestamp, tz=UTC),
+        broadcast_at=broadcast_at,
         duration_s=None if duration is None else int(duration),
         url_website=url_website,
         url_subtitle=_text(raw.get("url_subtitle")),
