@@ -1,13 +1,240 @@
 <!-- generated-by: mediathek-assistant/review@0.3.0 -->
 # §5 review — The eval question set: 20 research questions with what a good answer must contain
 
-verdict: rework
+verdict: escalate
 tier: reviewed
-reviewed-commit: 57b1774f03a276c079abfeae8c57d8fca9bebe2f
-round: 1
+reviewed-commit: 3fe7580582094202d79ede077606370f60d53600
+round: 2
 sampled: no
 run: auto
 live-check: owed
+
+**Why this tier.** By the path table alone this would be Attested. Round 1's
+HIGH findings raised it to Reviewed, and nothing lowers a tier, so the owner
+reads the diff.
+
+**Why this verdict.** Escalate.
+- All eight of round 1's "Needs rework:" findings are resolved.
+- All nine round-1 survivors (S1–S9) are killed.
+- The rework's new code is killed except one equivalent mutant (N11).
+- No finding needs rework or a decision. The tier is Reviewed, so the
+  verdict is `escalate`.
+
+**Sampling.** `npm run sdlc:scan -- --sample-due auto --exclude 5` printed
+`nth attested auto change = 1, every 3, sampled: no`.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. The rework touches only `evalset.py`, `test_evalset.py`, Progress and `metadata.yml` (`auto_round`). |
+| 2 | Type check | pass. It fails only on the owed live check (AC10), which is the owner's. |
+| 3 | Behaviour against the spec | pass. B7's "never a raw traceback type" holds for impossible unquoted dates and deep nesting; B1's `version: 1` rejects `true` and `1.0`. |
+| 4 | Tests prove the behaviour | pass. S1–S9 and N1–N10 killed; N11 equivalent. |
+| 5 | Conventions | pass |
+| 6 | Numbers in prose | one LOW finding |
+| 7 | Documentation | pass. Round 1's LOW 10 (`CLAUDE.md`) is open by design. |
+| 8 | Guardrails and hygiene | pass. `safe_load` is now proven. |
+| 9 | Repository-specific footguns | pass (the list is empty) |
+| 10 | Architecture | pass. The `ID_PATTERN` comment is at `evalset.py:35-36`. |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 5, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/5-eval-questions/review.md → ## Live check, then set live_checked: <date> in intents/5-eval-questions/metadata.yml.
+  note:  12 file(s), 1136 line(s) changed outside intents/.
+exit: 1
+```
+
+The only error is the owed live check (AC10), which is the owner's to clear.
+
+## Round 1 findings: resolution (875bf10, 55bd693)
+
+| # | Round 1 finding | Resolution | Checked by |
+| --- | --- | --- | --- |
+| 1 | HIGH: raw `ValueError`/`RecursionError` | `evalset.py:168` catches `(yaml.YAMLError, ValueError, RecursionError)`; raw-text tests for unquoted impossible `as_of`, `approved`, `since`, and 2000 nested `[` (`tests/test_evalset.py:446`, `:457`, `:467`) | N1, N2 killed; `as_of: 2026-02-30` gives a clean `EvalSetError`. **Resolved.** |
+| 2 | HIGH: `safe_load` unproven | `test_a_python_tuple_tag_is_rejected` (`:474`) | S8 and N10 killed (below). **Resolved.** |
+| 3 | HIGH: id anchors | `xq05`, `q050` added (`:107-108`) | S1, S2 killed. **Resolved.** |
+| 4 | MEDIUM: date guards | `test_bad_header_dates_in_raw_yaml` (8 cases), `test_bad_since_in_raw_yaml[86400]` | S3–S7 killed. **Resolved.** |
+| 5 | MEDIUM: list check | `test_questions_must_be_a_list` loads with `strict=False`, asserts `"expected a list"` | S9 killed. **Resolved.** |
+| 6 | MEDIUM: "5 English" | A Progress correction: 4 (q06, q11, q17, q19) | **Resolved.** |
+| 7 | LOW: `version: true`/`1.0` | `_not_bool_or_float` before-validator (`evalset.py:62-66`, `:135`); test covers `2`, `True`, `1.0` | N3–N8 killed. **Resolved.** |
+| 8 | LOW: `ID_PATTERN` comment | `evalset.py:35-36` | Read. **Resolved.** |
+| 9 | LOW: diff larger than estimated | informational | Now 12 files and 1136 lines. Open. |
+| 10 | LOW: `CLAUDE.md` partly stale | whoever merges second | Open, by design. |
+
+**The S8 test deviates from round 1's suggestion, correctly.** A plain
+`x: !!python/tuple [1, 2]` raises `EvalSetError` under `full_load` too
+(`extra="forbid"` rejects the unknown header key), so it would not have
+killed S8. The new test puts `!!python/tuple [first one, second one]` as
+q01's `must_contain` in an otherwise valid set: under `full_load` the set
+loads, under `safe_load` it raises. S8 and N10 are each killed by this test
+alone.
+
+## Findings
+
+- **LOW** `intents/5-eval-questions/plan.md:249`: Progress says "89 in
+  `tests/test_evalset.py`"; the next line corrects it to 90 (measured).
+  Append-only, so the record is already fixed. Worth a look.
+- **LOW** (carried, round 1's #10) `CLAUDE.md`: the "Today only …" and
+  "installs only what the code already imports …" sentences leave out
+  `evalset` and pyyaml/types-pyyaml. For whichever of §4 and §5 merges
+  second. Worth a look.
+
+Nit: N11 shows the catch could be `Exception`; explicit is fine. Round 1's
+nits still apply.
+
+## Mutation results (`src/mediathek/evalset.py`, full suite per mutant)
+
+**Round 1 survivors, re-applied at their current lines: all killed.**
+
+| Mutant | Line | Old → new | Killing test |
+| --- | --- | --- | --- |
+| S1 | `:37` | `r"^[qc]…` → `r"[qc]…` | `test_each_schema_rule_is_rejected[id-xq05]` |
+| S2 | `:37` | `…\|20)$"` → `…\|20)"` | `test_each_schema_rule_is_rejected[id-q050]` |
+| S3 | `:39` | `_ISO_DATE` without anchors | `test_bad_header_dates_in_raw_yaml[as_of: "2025-01-31T00:00:00"]` |
+| S4 | `:57` | without the `_ISO_DATE` match | `test_bad_header_dates_in_raw_yaml[as_of: "2025-01-31T00:00:00"]`, `[as_of: "1735603200"]` |
+| S5 | `:53-54` | the `datetime` guard in `_iso_date` removed | `test_bad_header_dates_in_raw_yaml[as_of: 2025-01-31T00:00:00]` |
+| S6 | `:59` | `raise ValueError(...)` → `return value` | `test_bad_header_dates_in_raw_yaml[...]`, `test_bad_since_in_raw_yaml[86400]` |
+| S7 | `:76-77` | the `datetime` guard in `_approved` removed | `test_bad_header_dates_in_raw_yaml[approved: 2026-12-10 10:00:00]` |
+| S8 | `:167` | `yaml.safe_load` → `yaml.full_load` | `test_a_python_tuple_tag_is_rejected` |
+| S9 | `:210` | `"questions: expected a list"` append removed | `test_questions_must_be_a_list` |
+
+**New code.**
+
+| Mutant | Line | Old → new | Result |
+| --- | --- | --- | --- |
+| N1 | `:168` | `ValueError` dropped from the catch | KILLED by the raw impossible-date tests |
+| N2 | `:168` | `RecursionError` dropped | KILLED by `test_deeply_nested_input_is_an_eval_set_error` |
+| N3 | `:64` | `bool \| float` → `float` | KILLED by `test_a_bad_version_or_as_of_is_rejected` (`True`) |
+| N4 | `:64` | `bool \| float` → `bool` | KILLED by the same test (`1.0`) |
+| N5 | `:65` | `raise ValueError("expected the integer 1")` → `return value` | KILLED by the same test |
+| N6 | `:135` | the before-validator dropped | KILLED by the same test |
+| N7 | `:64` | `bool \| float \| int` (rejects 1) | KILLED by `test_a_valid_set_loads` and 30 others |
+| N8 | `:135` | `Literal[1]` → `int` | KILLED by the same version test (`2`) |
+| N9 | `:167` | `UnsafeLoader` | KILLED by `test_yaml_tags_are_never_run`, `test_a_python_tuple_tag_is_rejected` |
+| N10 | `:167` | `FullLoader` | KILLED by `test_a_python_tuple_tag_is_rejected` |
+| N11 | `:168` | the catch → `except Exception` | SURVIVED, equivalent (still an `EvalSetError`); no action |
+
+**Survivors a rework must kill:** none.
+
+**The version validator, by probe:** `1`, `0x1`, `+1` and `01` load as 1;
+`1.0` and `true` are rejected ("expected the integer 1"); `2` and `"1"`
+are rejected ("Input should be 1").
+
+## Regressions (`git diff f0043e2..HEAD`)
+
+- Changed: `evalset.py` (+13/−2), `tests/test_evalset.py` (+65/−3),
+  Progress, `metadata.yml` (`auto_round: 2`). No data, doc, dependency or
+  architecture-table change, so the AC10 content is not re-reviewed.
+- One `except` widened, one before-validator added (the int-1 path is
+  unchanged, as N7 shows), one test sharpened, one extended. Nothing
+  loosened.
+- The suite went from 369 to 384 passed; all earlier tests pass.
+- `git diff main...HEAD --stat` shows the same 12 non-intent files as
+  round 1.
+
+## Merge overlap
+
+- `git merge-tree --write-tree main HEAD` (main at 0ae79c6): exit 0.
+- Against `feat/4-single-agent-baseline` (now 1730a69): exit 1, conflicts
+  in `PROGRESS.md` and `docs/specs/README.md`, as in round 1. Keep §4's row
+  1.3 and §5's row 1.4, merge the PROGRESS lines, then `uv lock --check`
+  and `npm run verify`.
+
+## Not checked
+
+- **Coverage on the live film list** (q16, q20 thin? q04, q07
+  depublished?): the owner's AC10 check (rule 3).
+- **Whether the criteria are ones the owner would judge by:** the owner's
+  content (AC10); not re-read, as the rework didn't change it.
+- **Scope channel spellings** against live data.
+- **How the 3.3 judge will read German criteria:** not assessable yet.
+- **Not mutated:** test files, YAML data, and round 1's killed mutants
+  other than S1–S9 (the rest of `evalset.py` is unchanged since round 1's
+  117-mutant run).
+- **`RecursionError` depends on the recursion limit:** the 2000-deep test
+  relies on the default 1000. A much higher limit would make the test fail,
+  not pass vacuously.
+- **The merged §4+§5 tree** was computed with merge-tree, not built.
+
+## Live check
+
+- **Owed** under AC10 and B10: the owner's approval of the set is this
+  intent's live check. Rule 3 also applies (coverage on the real film list).
+- **When:** after the diff read, on the KonMari head (or 3fe7580 if
+  KonMari changes nothing).
+- **Steps**, in `C:/Users/eric/src/mediathek-assistant-wt/5-eval-questions`:
+  1. Read `evals/questions.yaml` and `evals/candidates.yaml` in full.
+  2. Optionally check coverage with `uv run mediathek search "<terms>"`,
+     for example `"Zampern"`, `"WM 2014"`, `"Ahrtal"`, `"Terra X Ägypten"`,
+     `"Mauer"`, `"Jaguar"`. Look especially at:
+     - q04 and q07 (possibly depublished);
+     - q16 and q20 (meant to be thin);
+     - q20's "welcher Bundeskanzler" (1990: Kohl or Vranitzky, since ORF is
+       in the film list);
+     - q01 and q06 (scope `ZDF` against "sister channels").
+  3. Edit, rewrite or swap until every question is one you would ask and
+     every criterion one you would judge by. To swap, copy a candidate into
+     `questions.yaml` under the replaced id, keeping 7/7/6, the holdout at
+     2/2/1 and 4–6 English. The set has **4** English (q06, q11, q17, q19),
+     the lower bound; your decision 3a said about 5, and none is in the
+     holdout.
+  4. Decide whether `c02`'s "heute-journal" criterion is acceptable under
+     B4.
+  5. Set `approved: <YYYY-MM-DD>` (or `<YYYY-MM-DD> by-agent` if an agent
+     writes it on your request). An impossible unquoted date is now a clean
+     `EvalSetError`.
+  6. Run `npm run verify`.
+- **You should see:** `npm run verify` exits 0, and
+  `uv run python -c "from mediathek.evalset import load_eval_set; s=load_eval_set('evals/questions.yaml'); print(s.approved, len(s.holdout()), len(s.tuning()))"`
+  prints your date, then `5 15`.
+- **Then** record `live_checked: <date>` with the approval, and commit both
+  on the branch.
+- **Note:** an edit to `evals/*.yaml` beyond the `approved:` line, after
+  the reviewed commit, is outside what the merge precondition allows
+  (`review.md`, `metadata.yml`, the KonMari commits), so a content edit
+  needs another review round before `/deliver`.
+
+## Verified myself vs. taken on trust
+
+**Coordinator, re-run** (in the worktree at 3fe7580):
+- `npm run verify` exited 0: kit tests 375/375, ruff "All checks passed!",
+  "74 files already formatted", mypy "no issues found in 21 source files",
+  pytest 384 passed. This matches.
+- `uv run pytest tests/test_evalset.py -q`: 90 passed. This matches.
+- `npm run check:intent`: FAIL only on the owed live check, with 12 files
+  and 1136 lines. This matches.
+- **S1–S9** re-applied by byte replacement, run against the full
+  `uv run pytest -q -x`, restored by copy: **all KILLED**, by the tests
+  named above. This matches.
+- **N11** (`except Exception`): SURVIVED, equivalent. This matches.
+- `git status --short` was clean afterwards.
+
+**Reviewer, ran itself:** `verify`, `test:kit`, `check:intent`, 20 mutants
+(S1–S9, N1–N11) against the full suite with `git diff --quiet` asserted
+first and restore by copy; probes of the version forms and of the tuple tag
+under both loaders; `git diff f0043e2..HEAD` read in full; both
+merge-trees; `sdlc:scan` (`sampled: no`); `git remote -v` empty; final
+`git status --short` empty.
+
+**Taken on trust:** the content's accuracy against the live film list, the
+channel spellings, and round 1's results for mutants not re-run (unchanged
+code).
+
+# Round 1 (history)
+
+- verdict: rework
+- tier: reviewed
+- reviewed-commit: 57b1774f03a276c079abfeae8c57d8fca9bebe2f
+- round: 1
+- sampled: no
+- run: auto
+- live-check: owed
 
 **Why this tier.** By the path table alone this would be Attested:
 `src/mediathek/evalset.py`, tests, data and docs, and `metadata.yml` leaves
