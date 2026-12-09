@@ -85,11 +85,8 @@ def test_build_request_matches_recorded_request() -> None:
 
 
 def test_parse_recorded_hits() -> None:
-    result = parse_response(
-        fixture_response("hits_hitzewelle_zdf.json"),
-        SearchQuery(terms="hitzewelle"),
-        from_cache=False,
-    )
+    query = SearchQuery(terms="hitzewelle")
+    result = parse_response(fixture_response("hits_hitzewelle_zdf.json"), query, from_cache=False)
     assert [h.title for h in result.hits] == [
         "Versumpft (S01/E17)",
         "Hitzewelle (S07/E05)",
@@ -104,7 +101,7 @@ def test_parse_recorded_hits() -> None:
     assert third.url_subtitle is None
     assert result.total == 167
     assert (result.skipped, result.filtered_out, result.from_cache) == (0, 0, False)
-    assert result.query == QUERY
+    assert result.query == query
     assert not any("video" in name for name in Hit.model_fields)
     assert "url_video" not in result.model_dump_json()
 
