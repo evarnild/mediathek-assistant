@@ -2,7 +2,7 @@
 id: 7
 slug: model-settings-guard
 type: adjustment         # feature | fix | refactor | adjustment | experiment
-status: in-review         # draft | accepted | in-progress | in-review | done | abandoned | deferred
+status: done
 title: Guard the model settings against the provider library's per-model rules
 review_tier: reviewed    # edits REVIEW-POLICY.md (Reviewed by path)
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
@@ -11,7 +11,7 @@ intent_accepted: 2026-12-09 by-agent    # owner: "yes to 7"
 spec_accepted:           # feature only
 plan_approved:           # feature, fix, refactor
 live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
-merged:                  # merge commit hash
+merged: 1cf0371    # 2026-12-09, merged by Claude on the owner's explicit request in chat
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-09 by-agent    # owner: "6 live checked /auto 7"
 auto_round: 1            # /auto only: the review round a stopped run is in, 1 to 3
