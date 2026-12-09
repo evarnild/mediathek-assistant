@@ -155,7 +155,7 @@ and a new module must be added to it):
 | Layer | Modules | Job |
 | --- | --- | --- |
 | core (pure) | `state`, `subtitles`, `search` | typed state, subtitle parsing, and the MediathekViewWeb query, hit and result models, request building, response parsing and cache key; no I/O, no model or HTTP library, no `config` |
-| adapters (I/O) | `api`, `tracing`, `config` | MediathekViewWeb client (HTTP, disk cache, one request per second, retries), Langfuse callbacks, the one typed `Settings`; I/O libraries `httpx`, `langfuse`, `langchain_core` (callback types for tracing), `pydantic_settings` |
+| adapters (I/O) | `api`, `tracing`, `config`, `evalset` | MediathekViewWeb client (HTTP, disk cache, one request per second, retries), Langfuse callbacks, the one typed `Settings`, the eval question set loader; I/O libraries `httpx`, `langfuse`, `langchain_core` (callback types for tracing), `pydantic_settings`, `yaml` |
 | agents | `nodes`, `graph`, `baseline` | the multi-agent graph and the single-agent baseline |
 | entry | `cli` | the `mediathek` command; wires and presents only |
 

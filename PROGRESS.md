@@ -19,5 +19,6 @@ open questions:
 - Langfuse host: cloud or self-hosted (the default is the cloud URL).
 - MediathekViewWeb usage terms: none published as of 2026-12-07. Ask the MediathekView project (or re-check) before the eval runs of steps 3.3-3.4.
 - Loose channel matching: the query `zdf` returned a `ZDF-tivi` hit. The client does not filter on the exact channel; the planner intent decides whether to.
-next: 1.4 `evals/questions.yaml` (the live check of §4 first)
+eval set: §5 proposed `evals/questions.yaml` and `candidates.yaml` (agent-drafted, no live data); owner approval pending.
+next: 2.1 `state.py` and planner
 later: docs/backlog.md (distil a tagger; after session 1)

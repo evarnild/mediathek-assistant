@@ -36,7 +36,7 @@ needs; reviews cite them by number.
    | Layer | Modules | May import |
    | --- | --- | --- |
    | core (pure) | `state`, `subtitles`, `search` | stdlib, `pydantic`, other core modules |
-   | adapters (I/O) | `api`, `tracing`, `config` | the core, and I/O libraries (`httpx`, `langfuse`, `langchain_core` for callback types, `pydantic_settings`) |
+   | adapters (I/O) | `api`, `tracing`, `config`, `evalset` | the core, and I/O libraries (`httpx`, `langfuse`, `langchain_core` for callback types, `pydantic_settings`, `yaml`) |
    | agents | `nodes`, `graph`, `baseline` | the core, the adapters, LangGraph and LangChain |
    | entry | `cli` | anything |
 

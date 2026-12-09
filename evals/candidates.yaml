@@ -1,0 +1,113 @@
+# Spare questions for the owner's choice (spec 5, B5). Same schema as questions.yaml; swap one in
+# by giving it the id of the question it replaces. Nothing else reads this file.
+version: 1
+as_of: "2026-12-09"
+approved:
+questions:
+  - id: "c01"
+    kind: "simple"
+    language: "de"
+    question: "Welche Folge von Quarks erklärt, wie Impfstoffe entwickelt werden?"
+    holdout: false
+    must_contain:
+    - "Nennt mindestens eine passende Folge mit Sendedatum."
+    - "Gibt einen Link."
+    - "Antwortet auf Deutsch."
+    why: "Wissenschaft, einfache Suche."
+  - id: "c02"
+    kind: "simple"
+    language: "de"
+    question: "Was lief im ZDF heute-journal zur letzten Bundestagswahl?"
+    holdout: false
+    must_contain:
+    - "Nennt mindestens eine Ausgabe mit Sendedatum."
+    - "Alle genannten Ausgaben stammen aus dem heute-journal."
+    - "Antwortet auf Deutsch."
+    why: "Nachrichten, einfache Suche."
+  - id: "c03"
+    kind: "simple"
+    language: "en"
+    question: "Is there an ARTE documentary about the history of jazz?"
+    holdout: false
+    must_contain:
+    - "Says clearly whether a matching programme was found."
+    - "Names each programme with date and link."
+    - "Answers in English."
+    scope:
+      channel: "ARTE.DE"
+    why: "English simple lookup."
+  - id: "c04"
+    kind: "breadth"
+    language: "de"
+    question: "Wie wurde über die Olympischen Spiele seit 2000 berichtet, in Übertragungen, Dokumentationen und Magazinen?"
+    holdout: false
+    must_contain:
+    - "Gruppiert nach Formaten."
+    - "Deckt mindestens drei Jahre ab."
+    - "Nennt mindestens eine offene Frage."
+    - "Antwortet auf Deutsch."
+    why: "Sport über Jahre."
+  - id: "c05"
+    kind: "breadth"
+    language: "de"
+    question: "Welche Kindersendungen erklären Demokratie und Wahlen, und für welches Alter sind sie gedacht?"
+    holdout: false
+    must_contain:
+    - "Nennt mindestens drei Sendungen."
+    - "Gibt für jede die Altersgruppe an oder sagt, dass sie fehlt."
+    - "Gibt Links."
+    - "Antwortet auf Deutsch."
+    why: "Kinderprogramm, Breite."
+  - id: "c06"
+    kind: "breadth"
+    language: "en"
+    question: "How has German public television covered the history of the European Union?"
+    holdout: false
+    must_contain:
+    - "Groups programmes by format."
+    - "Covers at least two decades."
+    - "Gives a link for each programme."
+    - "Answers in English."
+    why: "English breadth question."
+  - id: "c07"
+    kind: "breadth"
+    language: "de"
+    question: "Welche regionalen Dokumentationen gibt es über Landwirtschaft in Bayern und Norddeutschland?"
+    holdout: false
+    must_contain:
+    - "Nennt Sendungen aus beiden Regionen."
+    - "Gruppiert nach Formaten."
+    - "Gibt Links."
+    - "Antwortet auf Deutsch."
+    why: "Regional, Vergleich."
+  - id: "c08"
+    kind: "tricky"
+    language: "de"
+    question: "Was gibt es über Bremen?"
+    holdout: false
+    must_contain:
+    - "Benennt die Mehrdeutigkeit, etwa Stadt, Bundesland oder Fußballverein."
+    - "Sagt, welche Bedeutung gewählt wurde."
+    - "Antwortet auf Deutsch."
+    why: "Mehrdeutiger Ortsname."
+  - id: "c09"
+    kind: "tricky"
+    language: "de"
+    question: "Gibt es Dokumentationen über die Geschichte des Skatspiels in Altenburg?"
+    holdout: false
+    must_contain:
+    - "Sagt ausdrücklich, wenn die Abdeckung dünn ist."
+    - "Erfindet keine Sendungen."
+    - "Antwortet auf Deutsch."
+    why: "Nischenthema."
+  - id: "c10"
+    kind: "tricky"
+    language: "en"
+    question: "What is new about Mercury?"
+    holdout: false
+    must_contain:
+    - "States that the term is ambiguous, for example planet, element or musician."
+    - "Says which meaning it took."
+    - "Explains what new means against the date of the question."
+    - "Answers in English."
+    why: "Ambiguity and recency."

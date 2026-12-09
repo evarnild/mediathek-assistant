@@ -176,7 +176,7 @@ def drop_last(data: dict[str, Any]) -> None:
 
 
 def eight_simple(data: dict[str, Any]) -> None:
-    data["questions"][7]["kind"] = "simple"  # 8/6/6
+    data["questions"][12]["kind"] = "simple"  # 8/6/6, a non-holdout one
 
 
 def swap_holdout(data: dict[str, Any], *, off: int, on: int) -> None:
@@ -353,11 +353,7 @@ def test_a_directory_is_not_a_file(tmp_path: Path) -> None:
 def test_yaml_tags_are_never_run(tmp_path: Path) -> None:
     marker = tmp_path / "ran"
     path = tmp_path / "evil.yaml"
-    path.write_text(
-        f"x: !!python/object/apply:pathlib.Path.touch [!!python/object/apply:pathlib.Path "
-        f"[{marker.as_posix()}]]\n",
-        encoding="utf-8",
-    )
+    path.write_text(f"x: !!python/object/apply:os.mkdir [{marker.as_posix()}]\n", encoding="utf-8")
     with pytest.raises(EvalSetError):
         load_eval_set(path)
     assert not marker.exists()

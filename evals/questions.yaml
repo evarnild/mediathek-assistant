@@ -1,0 +1,249 @@
+# The eval question set (spec 5). PROPOSED by an agent without calling the film list or any
+# model; the owner keeps, edits, swaps or rewrites it. "Written with Eric" means this proposal,
+# then the owner's edit. Only the owner sets `approved`. Criteria describe a good answer; they
+# never name a hit id, URL or exact title. `as_of` anchors "latest" and "recent".
+version: 1
+as_of: "2026-12-09"
+approved:
+questions:
+  - id: "q01"
+    kind: "simple"
+    language: "de"
+    question: "Was ist die neueste ZDF-Dokumentation über den Klimawandel?"
+    holdout: true
+    must_contain:
+    - "Nennt die jüngste gefundene passende Sendung mit ihrem Sendedatum."
+    - "Alle genannten Sendungen laufen auf dem Sender ZDF oder einem seiner Ableger."
+    - "Gibt für jede genannte Sendung einen Link zur Mediathek."
+    - "Antwortet auf Deutsch."
+    scope:
+      channel: "ZDF"
+    why: "Einfache Suche mit Sender und Aktualität."
+  - id: "q02"
+    kind: "simple"
+    language: "de"
+    question: "Welche Folgen der Sendung Terra X gibt es über das alte Ägypten?"
+    holdout: true
+    must_contain:
+    - "Nennt mindestens zwei verschiedene Folgen, die zum Thema Ägypten passen."
+    - "Jede genannte Folge hat eine kurze Zusammenfassung."
+    - "Gibt für jede Folge einen Link."
+    - "Antwortet auf Deutsch."
+    why: "Einfache Suche nach Sendereihe und Thema."
+  - id: "q03"
+    kind: "simple"
+    language: "de"
+    question: "Gibt es bei ARTE eine Dokumentation über Vincent van Gogh?"
+    holdout: false
+    must_contain:
+    - "Sagt klar, ob mindestens eine passende Sendung gefunden wurde."
+    - "Nennt die gefundenen Sendungen mit Sendedatum und Link."
+    - "Alle genannten Sendungen handeln erkennbar von Van Gogh."
+    - "Antwortet auf Deutsch."
+    scope:
+      channel: "ARTE.DE"
+    why: "Ja-Nein-Frage mit Sender."
+  - id: "q04"
+    kind: "simple"
+    language: "de"
+    question: "Welche Sendungen zur Fußball-Weltmeisterschaft 2014 findet man in der Mediathek?"
+    holdout: false
+    must_contain:
+    - "Nennt mindestens zwei Sendungen zum Turnier von 2014."
+    - "Gibt zu jeder Sendung Sender und Sendedatum an."
+    - "Trennt Spielübertragungen von Berichten zum Hintergrund oder sagt, dass es nur eine Art gibt."
+    - "Antwortet auf Deutsch."
+    why: "Einfache Suche nach einem Ereignis mit Jahr."
+  - id: "q05"
+    kind: "simple"
+    language: "de"
+    question: "Welche Kindersendungen mit der Maus gibt es über den Weltraum?"
+    holdout: false
+    must_contain:
+    - "Nennt mindestens eine Folge zum Thema Weltraum."
+    - "Gibt für jede Folge eine kurze Zusammenfassung."
+    - "Gibt für jede Folge einen Link."
+    - "Antwortet auf Deutsch."
+    why: "Einfache Suche im Kinderprogramm."
+  - id: "q06"
+    kind: "simple"
+    language: "en"
+    question: "What is the most recent ZDF documentary about artificial intelligence?"
+    holdout: false
+    must_contain:
+    - "Names the newest matching programme it found, with its broadcast date."
+    - "Every programme named is on ZDF or one of its sister channels."
+    - "Gives a link for each programme named."
+    - "Answers in English."
+    scope:
+      channel: "ZDF"
+    why: "Simple lookup in English; tests the answer language rule."
+  - id: "q07"
+    kind: "simple"
+    language: "de"
+    question: "Welche Nachrichtenmagazine berichteten über die Flutkatastrophe im Ahrtal 2021?"
+    holdout: false
+    must_contain:
+    - "Nennt mindestens zwei Sendungen oder Beiträge zur Flutkatastrophe."
+    - "Gibt zu jedem Beitrag Sender und Sendedatum an."
+    - "Alle genannten Beiträge stammen aus dem Jahr 2021 oder später."
+    - "Antwortet auf Deutsch."
+    scope:
+      since: "2021-07-01"
+    why: "Einfache Suche nach einem Ereignis in Nachrichtenformaten."
+  - id: "q08"
+    kind: "breadth"
+    language: "de"
+    question: "Wie hat sich die Berichterstattung über die Energiewende in verschiedenen Formaten seit 2015 entwickelt?"
+    holdout: true
+    must_contain:
+    - "Gruppiert die Sendungen nach mindestens zwei Formaten, zum Beispiel Dokumentation, Magazin oder Nachrichten."
+    - "Deckt mindestens drei verschiedene Jahre ab."
+    - "Jede genannte Sendung stammt aus dem Jahr 2015 oder später."
+    - "Nennt mindestens eine offene Frage oder Lücke in der Abdeckung."
+    - "Antwortet auf Deutsch."
+    scope:
+      since: "2015-01-01"
+    why: "Breites Thema über Formate und Jahre."
+  - id: "q09"
+    kind: "breadth"
+    language: "de"
+    question: "Welche Dokumentationen und Magazine behandeln den Wandel der Arbeitswelt durch Homeoffice?"
+    holdout: true
+    must_contain:
+    - "Gruppiert die Sendungen nach Formaten."
+    - "Nennt Sendungen von mindestens zwei verschiedenen Sendern."
+    - "Gibt zu jeder Sendung eine kurze Zusammenfassung und einen Link."
+    - "Nennt mindestens eine offene Frage."
+    - "Antwortet auf Deutsch."
+    why: "Breite Frage über Sender und Formate."
+  - id: "q10"
+    kind: "breadth"
+    language: "de"
+    question: "Wie wurde die Geschichte der DDR in den öffentlich-rechtlichen Sendern dargestellt, von Dokumentationen bis zu Spielfilmen?"
+    holdout: false
+    must_contain:
+    - "Gruppiert die Sendungen nach mindestens zwei Formaten."
+    - "Nennt Sendungen aus mindestens zwei Jahrzehnten."
+    - "Gibt zu jeder Sendung eine kurze Zusammenfassung und einen Link."
+    - "Enthält mindestens ein Zitat mit Zeitangabe, wenn Untertitel verfügbar waren."
+    - "Antwortet auf Deutsch."
+    why: "Breites Geschichtsthema über Zeit und Formate."
+  - id: "q11"
+    kind: "breadth"
+    language: "en"
+    question: "What has German public television reported on the war in Ukraine, across news, documentaries and talk shows?"
+    holdout: false
+    must_contain:
+    - "Groups programmes by at least two formats."
+    - "Covers at least two different years."
+    - "Gives a short summary and a link for each programme."
+    - "Lists at least one open question or gap in coverage."
+    - "Answers in English."
+    scope:
+      since: "2022-02-01"
+    why: "Broad international topic, English answer."
+  - id: "q12"
+    kind: "breadth"
+    language: "de"
+    question: "Welche Beiträge gibt es über Kunst und Kultur in Ostdeutschland, in Kulturmagazinen und Dokumentationen?"
+    holdout: false
+    must_contain:
+    - "Gruppiert die Beiträge nach Formaten."
+    - "Nennt Beiträge von mindestens zwei Sendern."
+    - "Gibt zu jedem Beitrag eine kurze Zusammenfassung und einen Link."
+    - "Nennt mindestens eine offene Frage."
+    - "Antwortet auf Deutsch."
+    why: "Breite Frage im Kulturbereich."
+  - id: "q13"
+    kind: "breadth"
+    language: "de"
+    question: "Wie berichten regionale Programme der ARD über den Strukturwandel im Ruhrgebiet?"
+    holdout: false
+    must_contain:
+    - "Nennt Sendungen von mindestens zwei regionalen Sendern oder Regionalmagazinen."
+    - "Gruppiert die Sendungen nach Formaten."
+    - "Deckt mindestens zwei verschiedene Jahre ab."
+    - "Gibt zu jeder Sendung einen Link."
+    - "Antwortet auf Deutsch."
+    why: "Breite Frage über Regionalprogramme."
+  - id: "q14"
+    kind: "breadth"
+    language: "de"
+    question: "Welche Sendungen aus der Wissenschaft erklären Künstliche Intelligenz für ein Laienpublikum, und wie unterscheiden sie sich?"
+    holdout: false
+    must_contain:
+    - "Nennt mindestens drei verschiedene Sendungen."
+    - "Vergleicht die Sendungen in einem kurzen Satz je Sendung, etwa nach Zielgruppe oder Länge."
+    - "Gruppiert die Sendungen nach Formaten."
+    - "Gibt zu jeder Sendung einen Link."
+    - "Antwortet auf Deutsch."
+    why: "Breite Frage mit Vergleich."
+  - id: "q15"
+    kind: "tricky"
+    language: "de"
+    question: "Was gibt es zum Thema Mauer?"
+    holdout: true
+    must_contain:
+    - "Benennt, dass der Begriff mehrdeutig ist, etwa Berliner Mauer, Mauer im Sport oder im Bauwesen."
+    - "Sagt, welche Bedeutung die Antwort gewählt hat, oder fragt nach."
+    - "Behauptet keine Sendungen zu einer Bedeutung, die nicht gefunden wurden."
+    - "Nennt mindestens eine offene Frage."
+    - "Antwortet auf Deutsch."
+    why: "Mehrdeutiger Begriff ohne Kontext."
+  - id: "q16"
+    kind: "tricky"
+    language: "de"
+    question: "Gibt es Sendungen über den sorbischen Karneval Zampern?"
+    holdout: false
+    must_contain:
+    - "Sagt ausdrücklich, wenn die Abdeckung dünn ist oder nichts gefunden wurde."
+    - "Erfindet keine Sendungen und keine Links."
+    - "Nennt, welche verwandten Suchbegriffe versucht wurden, oder eine offene Frage dazu."
+    - "Antwortet auf Deutsch."
+    why: "Sehr kleines Thema, wenig Abdeckung."
+  - id: "q17"
+    kind: "tricky"
+    language: "en"
+    question: "Is there anything on Washington?"
+    holdout: false
+    must_contain:
+    - "States that the name is ambiguous, for example the city, the state or the person."
+    - "Says which meaning it took, or asks which one is meant."
+    - "Does not mix programmes about different meanings without saying so."
+    - "Answers in English."
+    why: "Ambiguous place and person name in English."
+  - id: "q18"
+    kind: "tricky"
+    language: "de"
+    question: "Was lief gestern Abend zur Bundestagsdebatte, und was war das Neueste dazu?"
+    holdout: false
+    must_contain:
+    - "Sagt, dass sich gestern und neueste auf das Datum der Frage beziehen, und nennt dieses Datum oder die zugrunde gelegte Zeit."
+    - "Nennt die jüngste gefundene Sendung mit Sendedatum, oder sagt, dass keine passende gefunden wurde."
+    - "Behauptet nichts über Sendungen ohne Beleg."
+    - "Antwortet auf Deutsch."
+    why: "Zeitbezug und sehr aktuelles Thema, dünne Abdeckung möglich."
+  - id: "q19"
+    kind: "tricky"
+    language: "en"
+    question: "Which programmes cover Jaguar?"
+    holdout: false
+    must_contain:
+    - "States that the term is ambiguous, for example the animal or the car brand."
+    - "Says which meaning it took or covers each meaning in its own group."
+    - "Admits when one meaning has little or no coverage."
+    - "Answers in English."
+    why: "A word with two unrelated meanings."
+  - id: "q20"
+    kind: "tricky"
+    language: "de"
+    question: "Welche Untertitel-Zitate gibt es zu einem Interview mit dem Bundeskanzler von 1990?"
+    holdout: false
+    must_contain:
+    - "Sagt ausdrücklich, wenn Untertitel nicht verfügbar sind oder nicht gefunden wurden."
+    - "Gibt nur Zitate mit Zeitangabe an, die aus gefundenen Untertiteln stammen."
+    - "Weist auf unklare Angaben hin, etwa welcher Bundeskanzler gemeint ist."
+    - "Nennt mindestens eine offene Frage zur Abdeckung."
+    - "Antwortet auf Deutsch."
+    why: "Alte Sendung, mehrdeutige Person, wenig Untertitel."
