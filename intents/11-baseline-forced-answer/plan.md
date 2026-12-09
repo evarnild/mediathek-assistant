@@ -147,3 +147,11 @@ Re-read on `main` at `831a732`.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-09 - build
+
+- Commits: failing tests (ImportError: no `bind_for_call`), then the fix. Both listed in the final report with hashes.
+- Shipped: `bind_for_call(model, tools, *, forced)` in `baseline.py`, used by `call_model`; the library's `_supports_forced_tool_choice` imported once. Non-forceable model plus forced: only `answer` bound, no `tool_choice`. Forceable and unforced calls unchanged. The payload test now builds its binding through `bind_for_call`; two new loop tests (valid answer, text-only reply) with the fake named `claude-sonnet-5-5`.
+- Tests: pytest 651 passed (verify exit 0).
+- Mutants (all killed): always forced -> `test_happy_path` and the payload test; all tools on last call -> payload `[True-strong]`; forcing dropped -> `test_step_limit_forces_the_answer_on_the_last_call`; only `answer` always -> `test_happy_path`; name passed as `""` -> payload `[True-strong]`; rule negated -> `test_step_limit_forces_the_answer_on_the_last_call`; `temperature` bound on the result of `bind_tools` -> the library refuses it on sonnet (ValueError in the loop and payload tests). A first temperature mutant, `model.bind(temperature=0)` before `bind_tools`, survived: it was a no-op (`bind_tools` on a binding discards it), so it was equivalent, not a test gap.
+- Divergences: none from the plan. Note: the first commit's tests held a mangled section sign (Windows default encoding in my edit script); the fix commit repairs it.
