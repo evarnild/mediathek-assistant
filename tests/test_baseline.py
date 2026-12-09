@@ -537,6 +537,24 @@ def test_make_model_builds_the_configured_chat_model(which: Any, name: str) -> N
     assert model.max_retries == 2
 
 
+@pytest.mark.parametrize("which", ["strong", "cheap"])
+@pytest.mark.parametrize("forced", [False, True])
+def test_the_request_payload_is_accepted_and_carries_no_sampling_parameter(
+    which: Any, forced: bool
+) -> None:
+    # Offline guard: the library refuses some sampling settings per model (§4 live check, §7).
+    # `_get_request_payload` is private, but it is where langchain-anthropic runs that check.
+    model = make_model(Settings(anthropic_api_key="sk-sentinel-0123456789"), which)
+    tools = make_tools(RunState(), cast(Any, None), Settings())
+    kwargs: dict[str, Any] = {}
+    if forced:
+        bound = cast(Any, model.bind_tools(list(tools.values()), tool_choice="answer"))
+        kwargs = bound.kwargs
+    payload = cast(Any, model)._get_request_payload([HumanMessage("hi")], **kwargs)
+    assert {"temperature", "top_p", "top_k"}.isdisjoint(payload)
+    assert {"temperature", "top_p", "top_k"}.isdisjoint(payload.get("extra_body") or {})
+
+
 # -- one trace (AC8) -----------------------------------------------------------------------
 
 

@@ -178,9 +178,14 @@ Each pass reports `pass`, `findings`, or `not run` with the reason.
    intent's `plan.md` saying why. No secret, token or user data is
    committed, including in fixtures and logs. No user- or model-supplied
    text reaches a shell, `eval`, SQL, or HTML unescaped.
-9. **Repository-specific footguns.** This list starts empty and grows from
-   findings: when a class of bug recurs, name it here so every later review
-   looks for it.
+9. **Repository-specific footguns.** This list grows from findings: when a
+   class of bug recurs, name it here so every later review looks for it.
+   - *Provider libraries restrict sampling parameters per model.*
+     langchain-anthropic refuses a non-default `temperature`, `top_p` or
+     `top_k` for `claude-sonnet-5-5`, and the anthropic SDK 2.18.0 has no
+     `temperature` parameter at all. A change to model settings or a model
+     name needs a test that builds the request payload offline (found in
+     §4's live check and §6 round 4).
 10. **Architecture** (`docs/architecture.md`). Judge the principles marked
     *Judged* there against the plan's "Where this goes" section and the
     diff. Don't restate the principles; cite them by number. The dependency

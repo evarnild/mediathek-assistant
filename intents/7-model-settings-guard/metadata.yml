@@ -2,7 +2,7 @@
 id: 7
 slug: model-settings-guard
 type: adjustment         # feature | fix | refactor | adjustment | experiment
-status: accepted          # draft | accepted | in-progress | in-review | done | abandoned | deferred
+status: in-review         # draft | accepted | in-progress | in-review | done | abandoned | deferred
 title: Guard the model settings against the provider library's per-model rules
 review_tier: reviewed    # edits REVIEW-POLICY.md (Reviewed by path)
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
