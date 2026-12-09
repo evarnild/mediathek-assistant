@@ -1,0 +1,345 @@
+<!-- generated-by: mediathek-assistant/review@0.3.0 -->
+# §5 review — The eval question set: 20 research questions with what a good answer must contain
+
+verdict: rework
+tier: reviewed
+reviewed-commit: 57b1774f03a276c079abfeae8c57d8fca9bebe2f
+round: 1
+sampled: no
+run: auto
+live-check: owed
+
+**Why this tier.** By the path table alone this would be Attested:
+`src/mediathek/evalset.py`, tests, data and docs, and `metadata.yml` leaves
+`review_tier` empty. The HIGH findings below raise it to Reviewed.
+
+**Why this verdict.** Rework. Every finding that needs rework is mechanical
+("Needs rework:"): the spec or a test settles the fix. None needs a decision.
+
+**Sampling.** `npm run sdlc:scan -- --sample-due auto --exclude 5` printed
+`nth attested auto change = 1, every 3, sampled: no`.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass (the diff is bigger than the plan estimated; finding 9) |
+| 2 | Type check | pass |
+| 3 | Behaviour against the spec | findings (1, 7) |
+| 4 | Tests prove the behaviour | findings (2, 3, 4, 5): 9 real surviving mutants |
+| 5 | Conventions (`CLAUDE.md`) | pass |
+| 6 | Numbers in prose | findings (6, 9) |
+| 7 | Documentation | pass, with one planned staleness (finding 10) |
+| 8 | Guardrails and hygiene | pass |
+| 9 | Repository-specific footguns | pass (the list is empty) |
+| 10 | Architecture | finding 8 |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: PASS (intent 5, feature)
+  note:  12 file(s), 1068 line(s) changed outside intents/.
+exit: 0
+```
+
+## Findings
+
+### HIGH
+
+1. **An unquoted date that doesn't exist crashes with a raw `ValueError`**
+   (`src/mediathek/evalset.py:157-161`). This breaks B7 ("never raises a raw
+   traceback type") and AC3 ("a bad `since`" is rejected with
+   `EvalSetError`).
+   - **Cause:** `_read` catches only `yaml.YAMLError`. PyYAML's `SafeLoader`
+     turns an unquoted `YYYY-MM-DD` into a date while parsing, and raises a
+     plain `ValueError` when the date doesn't exist.
+   - **Seen:** `as_of: 2026-02-30`, `since: 2021-13-01` and
+     `approved: 2026-02-30` each give `RAW ValueError`. 2000 nested `[`
+     give a raw `RecursionError`.
+   - **Why it matters:** the plan's AC3 example is `since: 2025-13-01`; the
+     test passes only because `yaml.safe_dump` quotes it. `approved:` is
+     unquoted in the file, so the owner will likely type an unquoted date at
+     AC10.
+   - **Needs rework:**
+     - in `_read`, also catch `ValueError` and `RecursionError` around
+       `yaml.safe_load`, and raise
+       `EvalSetError([f"{path.name}: not valid YAML ({reason})"])`;
+     - add tests that write unquoted `since: 2025-13-01` and unquoted
+       `approved: 2026-02-30` as raw text (not through `safe_dump`) and
+       expect `EvalSetError`.
+
+2. **The tests don't prove `safe_load` (AC8)** (`evalset.py:158`).
+   - S8, `yaml.safe_load(text)` → `yaml.full_load(text)`, **survives**:
+     `test_yaml_tags_are_never_run` uses `!!python/object/apply:os.mkdir`,
+     which PyYAML 6's `FullLoader` refuses too.
+     `yaml.full_load('a: !!python/tuple [1,2]')` returns `{'a': (1, 2)}`,
+     while `safe_load` raises.
+   - Progress (`plan.md:619`) says the `safe_load` mutant was killed. That
+     holds only against `UnsafeLoader`.
+   - **Needs rework:** add a test where a file containing
+     `x: !!python/tuple [1, 2]` raises `EvalSetError`.
+
+3. **The tests don't prove the id pattern's anchors (B2)** (`evalset.py:35`).
+   Pydantic's `pattern` searches, so each anchor matters.
+   - S1, without `^`, **survives** and accepts `xq05`.
+   - S2, without `$`, **survives** and accepts `q050` and `q05x`.
+   - **Needs rework:** add `("id", "xq05")` and `("id", "q050")` to
+     `test_each_schema_rule_is_rejected`.
+
+### MEDIUM
+
+4. **The date guards are unproven.** Each mutant **survives**:
+   - S3, `:37` `_ISO_DATE` without anchors: accepts
+     `as_of: "2025-01-31T00:00:00"`;
+   - S4, `:55` without the `_ISO_DATE` match: accepts `"1735603200"` as
+     2024-12-31 (pydantic reads a Unix timestamp);
+   - S5, `:51-52` without the `datetime` guard in `_iso_date`: accepts an
+     unquoted `as_of: 2026-12-09 00:00:00`;
+   - S6, `:57` `raise` → `return value`: accepts `since: 86400` as
+     1970-01-02;
+   - S7, `:67-68` without the `datetime` guard in `_approved`: accepts
+     `approved: 2026-12-10 10:00:00`, stored as `"2026-12-10T10:00:00"`.
+
+   **Needs rework:** add negative fixtures: `as_of: "2025-01-31T00:00:00"`,
+   `as_of: "1735603200"`, `since: 86400`, an unquoted midnight datetime for
+   `as_of`, and an unquoted `approved: 2026-12-10 10:00:00`.
+
+5. **"`questions` must be a list" passes for the wrong reason**
+   (`evalset.py:200-201`). S9, deleting
+   `problems.append("questions: expected a list")`, **survives**:
+   `test_questions_must_be_a_list` loads strictly, so the count error
+   `questions: expected 20, found 0` also matches `startswith("questions:")`.
+   With the mutant, `questions: "none"` under `strict=False` loads as an
+   empty set. **Needs rework:** load with `strict=False` in that test, or
+   assert on `"expected a list"`.
+
+6. **Progress gives the wrong English count.** `plan.md:618` says "5
+   English"; the set has **4** (`q06`, `q11`, `q17`, `q19`). 4 is B3's lower
+   bound, so swapping out any English question for a German candidate fails
+   the strict check. **Needs rework:** correct the Progress line to 4.
+   Adding a fifth is the owner's call at AC10 (see Live check).
+
+### LOW
+
+7. **`version: true` and `version: 1.0` load as version 1**
+   (`evalset.py:126`): pydantic's lax `Literal[1]`. B1 says `version: 1`.
+   **Needs rework:** reject `bool` and `float` before the literal check (a
+   `mode="before"` validator or a strict field), and add `True` and `1.0` to
+   the bad-version test.
+
+8. **The id-rule reading has no comment** (`evalset.py:35`; principle 11).
+   `[qc]` covers both files, so strict mode doesn't require `q`. This
+   matches the spec: B2 says `q01`–`q20`, B5 says candidates use B2's schema
+   with `c` ids, and `test_the_committed_set_is_valid`
+   (`tests/test_evalset.py:397`) pins the committed file to `q01..q20`.
+   **Needs rework:** add a one-line comment at `ID_PATTERN` saying that `c`
+   ids are for `candidates.yaml` (B5), and that the set's `q01`–`q20` order
+   is pinned by that test.
+
+9. **The diff is bigger than the plan estimated:** "about 8 files and under
+   about 700 lines" against 12 files and 1068 lines outside `intents/`. The
+   test file alone is 426 lines. It is an estimate, not a gate. Worth a look.
+
+10. **`CLAUDE.md` is now partly stale, as the plan intended.** "Today only
+    `config`, `tracing`, … exist" leaves out `evalset`, and "`pyproject.toml`
+    installs only what the code already imports (today pydantic, …)" leaves
+    out pyyaml and types-pyyaml. §4 edits both lines, so whoever merges
+    second updates both sentences. Worth a look.
+
+Nit: `_mix_problems`'s `HOLDOUT_TOTAL` check (`:174`) is redundant with the
+split check. A whitespace-only criterion (`"   "`) and a question containing
+U+2028 both pass.
+
+## Judgement calls the implementer reported
+
+- **`^[qc](01..20)$` against B2's "q01 to q20":** matches the spec read with
+  B5; only the comment is missing (finding 8).
+- **`holdout` as a strict bool:** matches B2 and the plan's `holdout: "yes"`
+  fixture. An unquoted `yes` becomes a real bool under YAML 1.1 and is
+  accepted, which is correct.
+- **The error format `<id>: <field>: <msg>`:** matches B7 and AC3 (for
+  example `q05: must_contain: Input should be a valid tuple`). Header errors
+  name only the field. Mix errors are suppressed while any schema error
+  exists (`:227`); the mutant `strict and not problems` → `strict` survives,
+  so this is not pinned. A defensible reading of "every problem listed".
+  Worth a look.
+- **The tricky-question criterion left to the owner:** matches AC5. All six
+  tricky questions (q15–q20) and the tricky candidates (c08–c10) have a
+  criterion on their difficulty.
+
+## Mutation results (`src/mediathek/evalset.py`, full suite per mutant, 117 mutants)
+
+**Real survivors** (a rework is expected to kill each):
+
+| Mutant | Line | Old → new | Accepts |
+| --- | --- | --- | --- |
+| S1 | `:35` | `r"^[qc](0[1-9]\|1[0-9]\|20)$"` → `r"[qc](0[1-9]\|1[0-9]\|20)$"` | `xq05` |
+| S2 | `:35` | `r"^[qc](0[1-9]\|1[0-9]\|20)$"` → `r"^[qc](0[1-9]\|1[0-9]\|20)"` | `q050` |
+| S3 | `:37` | `r"^\d{4}-\d{2}-\d{2}$"` → `r"\d{4}-\d{2}-\d{2}"` | `"2025-01-31T00:00:00"` |
+| S4 | `:55` | `if isinstance(value, str) and _ISO_DATE.match(value.strip()):` → `if isinstance(value, str):` | `"1735603200"` |
+| S5 | `:51-52` | the `datetime` guard in `_iso_date` → removed | a midnight datetime for `as_of` |
+| S6 | `:57` | `raise ValueError("expected an ISO date (YYYY-MM-DD)")` → `return value` | `since: 86400` |
+| S7 | `:67-68` | the `datetime` guard in `_approved` → removed | `approved: 2026-12-10 10:00:00` |
+| S8 | `:158` | `return yaml.safe_load(text)` → `return yaml.full_load(text)` | `!!python/tuple` |
+| S9 | `:201` | `problems.append("questions: expected a list")` → removed | `questions: "none"` under `strict=False` |
+
+The new tests for finding 1 (raw `ValueError`, `RecursionError`) and finding
+7 (`version: true`) should fail before the fix and pass after it.
+
+**Equivalent or redundant survivors** (no action):
+- `:37` `\d{2}` → `\d{1,2}`: pydantic rejects `2025-1-31` anyway.
+- `:38` `_APPROVED` without `^`: `re.match` anchors at the start.
+- `:56` `value.strip()` → `value`: pydantic rejects a padded date.
+- `:71` `_APPROVED.match(str(value).strip())`: `str(5)` and `str(True)`
+  don't match either.
+- `:174` `HOLDOUT_TOTAL` check → `if False:`: the split check covers it.
+- `:209-211` the non-mapping check removed: pydantic gives the same
+  `question 1:` error.
+- `:227` `strict and not problems` → `strict`: not pinned (judgement calls).
+
+**Killed** (the first failing test for each, in brief):
+- **Count constants:** `QUESTION_COUNT`, every `KIND_COUNTS` and
+  `HOLDOUT_COUNTS` ±1 and `HOLDOUT_TOTAL`: `test_a_valid_set_loads`;
+  `ENGLISH_MIN` and `ENGLISH_MAX` ±1: the English boundary tests.
+- **Limits:** `QUESTION_MIN`/`MAX`, `CRITERIA_MIN`/`MAX` and `CRITERION_MAX`
+  ±1: the reject and boundary cases of `test_each_schema_rule_is_rejected`
+  and `test_the_boundaries_pass`.
+- **Id pattern:** `[qc]`→`[a-z]`, `[qc]`→`q`, `0[1-9]`→`0[0-9]`,
+  `20`→`2[0-9]`, `\d\d`, `id: str`.
+- **`_APPROVED`:** without ` by-agent`, `by-\w+`, without `$`.
+- **`_iso_date` and `_approved`:** the date branch, empty-string handling,
+  `isoformat`, the `fromisoformat` check, `group(1)`.
+- **Models:** every `extra=ignore`, `frozen` removed, loosened field types,
+  criterion `min_length` 0, the one-line `\r`/`\n` checks.
+- **Views:** `holdout()` and `tuning()` inverted, unfiltered or reordered.
+- **Error wrapping:** `_format`'s label and field, `loc[0]` only, the
+  `OSError`, `UnicodeDecodeError` and `YAMLError` wraps, latin-1,
+  `UnsafeLoader`, the top-level mapping check, the duplicate check, the
+  header problems, `if problems or result is None`.
+- **Strict branch and mix checks:** each check turned off; English counted
+  as `de`; every question counted as holdout.
+
+## Data files against B1–B5, AC1, AC2, AC5
+
+- **The set:** 20 questions, 7 simple (q01–q07), 7 breadth (q08–q14), 6
+  tricky (q15–q20). Holdout q01, q02, q08, q09, q15 (2/2/1). 4 English
+  (the lower bound; Progress says 5). `as_of` 2026-12-09, `approved` empty.
+- **The candidates:** 10 (c01–c10), 3/4/3, 3 English: 30 proposals with the
+  set, as B9 asks. All B9 subjects covered.
+- **Criteria:** none names a hit id or URL (tested, and read). The longest
+  question and criterion are each 124 characters. `c02`'s "Alle genannten
+  Ausgaben stammen aus dem heute-journal" names a series the question
+  itself restricts, not a hit's title: the owner's call.
+- **No near-duplicate content,** nothing ZDF-internal, no personal data;
+  public figures appear only as roles.
+- **For the owner** (not findings):
+  - q20's "welcher Bundeskanzler" is ambiguous: in 1990, Kohl (Germany) or
+    Vranitzky (Austria), and ORF is in the film list.
+  - q04 (WM 2014) and q07 (Ahrtal 2021) may be depublished.
+  - q01 and q06 scope `channel: ZDF`, while the criterion allows "sister
+    channels".
+  - No English question is in the holdout.
+
+## Dependencies
+
+`pyproject.toml`: `pyyaml>=6.0.4` (runtime) and `types-pyyaml>=6.0` (dev),
+both justified in the plan. `uv.lock`: the only new package is
+`types-pyyaml` 6.0.12.20261206; `pyyaml` was already locked through
+`langchain-core`.
+
+## Docs
+
+`evals/README.md` covers B11: the purpose, the holdout rule, that criteria
+judge the answer, and how to swap a candidate. The adapters rows in
+`CLAUDE.md` and `docs/architecture.md` add `evalset` and `yaml`.
+`docs/specs/README.md` row 1.4 links §5. `PROGRESS.md` has one line.
+
+## Merge overlap
+
+- `git merge-tree --write-tree main HEAD`: exit 0, no conflict with main at
+  0ae79c6.
+- `git merge-tree --write-tree feat/4-single-agent-baseline HEAD` (§4 at
+  f2af152): exit 1, **conflicts in `PROGRESS.md` and
+  `docs/specs/README.md`**.
+  - `docs/specs/README.md`: keep §4's row 1.3 and §5's row 1.4.
+  - `PROGRESS.md`: keep §5's `eval set:` line and §4's `next:` line, or
+    update it.
+  - `CLAUDE.md`, `pyproject.toml` and `uv.lock` merge cleanly as text; run
+    `uv lock --check` and `npm run verify` after the second merge.
+  - The plan predicted this overlap. The owner decides the order.
+
+## Not checked
+
+- **Coverage on the live film list** (q16, q20 thin? q04, q07 depublished?):
+  needs live MediathekViewWeb, the owner's AC10 check (rule 3).
+- **Whether criteria are ones the owner would judge by,** and each tricky
+  question's difficulty criterion: the owner's content (AC10).
+- **Scope channel spellings** (`ZDF`, `ARTE.DE`) against live data.
+- **How the 3.3 judge will read German criteria:** not assessable yet.
+- **Test files and YAML data were not mutated,** only `evalset.py`.
+- **The merged §4+§5 tree** was computed with merge-tree, not built.
+
+## Live check
+
+- **Owed** under AC10 and B10: the owner's approval of the set is this
+  intent's live check. Rule 3 also applies (coverage on the real film list).
+- **When:** after the rework of this round's findings, on the final reviewed
+  commit.
+- **Steps**, in `C:/Users/eric/src/mediathek-assistant-wt/5-eval-questions`:
+  1. Read `evals/questions.yaml` and `evals/candidates.yaml` in full.
+  2. Optionally check coverage with `uv run mediathek search "<terms>"`, for
+     example `"Zampern"`, `"WM 2014"`, `"Ahrtal"`, `"Terra X Ägypten"`,
+     `"Mauer"`, `"Jaguar"`. Look especially at q04 and q07 (possibly
+     depublished), q16 and q20 (meant to be thin), q01 and q06 (scope `ZDF`
+     against "sister channels").
+  3. Edit, rewrite or swap until every question is one you would ask and
+     every criterion one you would judge by. To swap, copy a candidate into
+     `questions.yaml` with the replaced question's id, keeping 7/7/6, the
+     holdout at 2/2/1 and 4–6 English. The set has **4** English today:
+     replacing one with a German candidate fails the check, your decision 3a
+     said about 5, and you may want one English question in the holdout.
+  4. Decide whether `c02`'s "heute-journal" criterion is acceptable under B4.
+  5. Set `approved: <YYYY-MM-DD>` (or `<YYYY-MM-DD> by-agent` if an agent
+     writes it on your request).
+  6. Run `npm run verify`.
+- **You should see:** `npm run verify` exits 0, and
+  `uv run python -c "from mediathek.evalset import load_eval_set; s=load_eval_set('evals/questions.yaml'); print(s.approved, len(s.holdout()), len(s.tuning()))"`
+  prints your date, then `5 15`.
+- **Then** record `live_checked: <date>` with the approval, and commit both
+  on the branch.
+
+## Verified myself vs. taken on trust
+
+**Coordinator, re-run** (in the worktree at 57b1774):
+- `npm run verify` exited 0: kit tests 375/375, ruff "All checks passed!",
+  "73 files already formatted", mypy "no issues found in 21 source files",
+  pytest 369 passed. This matches.
+- `npm run check:intent`: PASS (intent 5, feature), 12 files and 1068 lines.
+  This matches.
+- **S1–S9** each re-applied by byte replacement, run against the full
+  `uv run pytest -q -x`, and restored by copy: **all nine SURVIVED**, as
+  reported.
+- **Finding 1:** unquoted `as_of: 2026-02-30` and `approved: 2026-02-30`
+  give `RAW ValueError day is out of range for month`. This matches.
+- **Finding 7:** `version: true` and `version: 1.0` both load. This matches.
+- **Finding 6:** the loader lists English as `q06`, `q11`, `q17`, `q19`
+  (4). This matches.
+- `git status --short` was clean afterwards.
+
+**Reviewer, ran itself:**
+- `npm run verify` (369 passed), `check:intent` (PASS),
+  `uv run pytest tests/test_evalset.py` (75 passed);
+- 117 mutants of `evalset.py`, each against the full suite with
+  `git diff --quiet` asserted non-zero, restored by copy (CRLF matched);
+- throwaway probes for the edge cases above (`RecursionError`,
+  `full_load` against `safe_load`, pydantic date leniency);
+- the loader on the committed files; `git diff 3ceb222...HEAD`; both
+  merge-trees; `sdlc:scan` (`sampled: no`); final `git status --short`
+  empty.
+
+**Taken on trust:** that `uv lock` downloaded only types-pyyaml (the lock
+diff agrees); the channel spellings; the content's accuracy against the
+live film list.
