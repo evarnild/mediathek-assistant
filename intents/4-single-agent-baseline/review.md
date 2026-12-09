@@ -3,11 +3,276 @@
 
 verdict: escalate
 tier: reviewed
-reviewed-commit: 4edbd793d09585621cec577dc9c647e6f4da4b28
-round: 5
+reviewed-commit: 9945bdcc00177339bdd2694e4ebd34c214c50bcb
+round: 6
 sampled: no
 run: manual
 live-check: owed
+
+**Why this tier.** The path input sets it, and the other two inputs agree.
+- **Paths:** across the branch, `src/mediathek/prompts/baseline.md`,
+  `prompts/baseline_tools.md`, `config.py` and `.env.example` are Reviewed by
+  path. This round's own diff touches `baseline.py` (Attested by path, and a
+  runtime path) plus `spec.md` and `plan.md`.
+- **Metadata:** `review_tier: reviewed`.
+- **This round's findings:** none is CRITICAL or HIGH.
+
+**Why this verdict.**
+- No finding needs rework or a decision. The tier is Reviewed, so the
+  verdict is `escalate`, and the owner reads the diff.
+- **Scope (4edbd79..9945bdc):**
+  - c12a21a and b99d47c: KonMari tidy-ups, already checked in round 5.
+  - f2af152 and 1730a69: `konmari.md` and `review.md`.
+  - 986292b: spec B7 amended on the owner's yes ("yes to the B7
+    amendment"), plus a Progress note below the marker in `plan.md`.
+  - 9945bdc: `temperature=0` removed from `make_model`
+    (`src/mediathek/baseline.py:269-275`), and the test now asserts
+    `model.temperature is None` (`tests/test_baseline.py:534`).
+- **Why a new round was needed.** The owner's live check on 1730a69 failed at
+  its first question: langchain-anthropic refuses a non-default `temperature`
+  for `claude-sonnet-5-5`. 986292b and 9945bdc touch `spec.md`, `plan.md` and
+  `src/`, so under REVIEW-POLICY "Merging" rule 1 they would block a merge if
+  `reviewed-commit` stayed at 4edbd79. This round moves it to 9945bdc.
+- **The run.** The owner's by-hand continuation ("review 4"), so
+  `run: manual`. `auto_round: 3` and `auto_stopped` stay as history.
+
+**Sampling.** `npm run sdlc:scan -- --sample-due manual --exclude 4` printed
+`sample-due manual: nth attested manual change = 1, every 5, sampled: no`.
+
+**Status.** `metadata.yml` has `status: in-review`, which is correct, and
+`live_checked:` is empty.
+
+**Main.** main is at 0ae79c6. `git merge-tree --write-tree main HEAD` exited
+0, so the merge is clean.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. The code change is exactly the amended B7: one kwarg removed and one assertion changed. The Progress note records that the plan's `make_model` step is superseded. See L5. |
+| 2 | Type check | pass. It fails only on the owed live check, which is the owner's to clear. |
+| 3 | Behaviour against the spec | pass. `make_model` passes `model`, `max_tokens`, `timeout`, `max_retries` and `api_key`, and nothing else. The payload built offline for `strong` and `cheap`, plain and with `bind_tools(..., tool_choice="answer")`, has no `temperature`, top-level or in `extra_body`. |
+| 4 | Tests prove the behaviour | pass. All five temperature mutants are killed, and so are 2 re-checked KonMari mutants. See L6 for a gap outside the changed lines. |
+| 5 | Conventions | pass. No model call or network in tests, and no new config value. |
+| 6 | Numbers in prose | pass. "484 passed" reproduced. The Progress note quotes no numbers. |
+| 7 | Documentation | pass. Nothing in README, CLAUDE.md, docs, `.env.example` or `config.py` mentions temperature. |
+| 8 | Guardrails and hygiene | pass. ruff, format and mypy are green, with no new dependency and no secret in the diff. |
+| 9 | Repository-specific footguns | pass. L6 proposes a candidate entry. |
+| 10 | Architecture | pass. `size:baseline` prints `{}`, and `baseline.py` is 470 lines. The KonMari commits don't interact with the amendment. |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 4, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/4-single-agent-baseline/review.md → ## Live check, then set live_checked: <date> in intents/4-single-agent-baseline/metadata.yml.
+  note:  22 file(s), 3055 line(s) changed outside intents/.
+exit: 1
+```
+
+The only error is the owed live check (rule 3 exception), which is the
+owner's to clear.
+
+## Findings
+
+There are no CRITICAL, HIGH or MEDIUM findings.
+
+**Worth a look (none needs rework):**
+- **LOW L5** `plan.md:239` still says `ChatAnthropic(model=…, temperature=0,
+  …)`, and `:47` still frames temperature as a possible stop. Both are above
+  the Progress marker. The new Progress entry says explicitly that "The
+  `temperature=0` in the `make_model` step above is superseded", which is the
+  repo's established way of recording a divergence. An inline pointer at :239
+  would be an edit above the marker, so it is the owner's call.
+- **LOW L6** `tests/test_baseline.py:534` checks the `ChatAnthropic`
+  attribute, not the request the provider library builds.
+  - It kills every temperature mutant. But the class of bug the live check hit
+    is langchain-anthropic 1.9.0 rejecting a sampling parameter for
+    `claude-sonnet-5-5` (`chat_models.py:2102-2121`), which also covers
+    `top_p != 1`, any `top_k`, and `thinking={"type":"disabled"}`.
+  - Probe mutant X-topp (`model_kwargs={"top_p": 0.5}` added to `make_model`,
+    a line this diff doesn't change) survives the full suite.
+  - Suggested fix: one offline test that builds
+    `make_model(settings, "strong")._get_request_payload([HumanMessage("hi")])`
+    with the default `model_strong`, plain and through
+    `bind_tools(..., tool_choice="answer")`, and asserts no `ValueError` and no
+    `"temperature"`. That would have caught the live-check failure in the
+    suite. It could also become a pass-9 footgun entry; editing
+    REVIEW-POLICY.md is the owner's call.
+- **LOW L7, the owner should know:** the eval loses reproducibility. With no
+  temperature, both models sample at the API default (1.0). Before the
+  amendment, `claude-haiku-5-5` would have accepted 0: the library raises only
+  for the sonnet-5-5 and fable/mythos prefixes. The amendment says "for both"
+  deliberately. The baseline-vs-multi-agent comparison (§5's eval and later
+  intents) should plan for run-to-run variance (repeats per question). This is
+  not a defect in §4.
+- **Cross-intent, not §4:** branch `exp/6-tagger-distillation` sets
+  `temperature=0` in `experiments/tagger/label.py:136`. It fails the same way
+  only if its teacher is a `claude-sonnet-5-5`-prefixed model.
+
+**Carried from round 5 (the owner's, above the marker):** L3 stale size
+estimates (`baseline.py` is 470 lines against "under roughly 350"), L4
+bare-domain links, and the AC11 wording slip.
+
+**Mutants carried from rounds 4 and 5:** B-overflow, L02, G-pend and H-hdr
+survive but are equivalent; P10 (prompt prose) is for the diff read. None is
+on a line this round changed.
+
+## Mutants this round
+
+Each was applied by exact byte replacement (count asserted == 1) after a
+backup copy, the full suite ran (`uv run pytest -q -x -p no:cacheprovider`),
+and the file was restored by copy.
+
+| Name | Target | Mutation | Result | Killing test |
+| --- | --- | --- | --- | --- |
+| T0 | `baseline.py:271` (`make_model` kwargs) | `temperature=0,` re-added | KILLED | `test_make_model_builds_the_configured_chat_model[strong-claude-sonnet-5-5]` |
+| T00 | `baseline.py:271` | `temperature=0.0,` | KILLED | same |
+| T1 | `baseline.py:271` | `temperature=1,` (explicit default) | KILLED | same |
+| T05 | `baseline.py:271` | `temperature=0.5,` | KILLED | same |
+| TCHEAP | `baseline.py:271` | `temperature=None if which == "strong" else 0,` | KILLED | `test_make_model_builds_the_configured_chat_model[cheap-claude-haiku-5-5]` |
+| K-cut | `baseline.py:221` (`_client_error`) | `[:_ERROR_MAX]` dropped | KILLED | `test_long_tool_errors_are_cut` |
+| K-inv | `baseline.py:216` (`_invalid_arguments`) | `_problems(error)` → `str(error)` | KILLED | `test_the_loop_names_the_bad_field_in_an_invalid_arguments_error` |
+| X-topp (probe, unchanged line) | `baseline.py:271` | `model_kwargs={"top_p": 0.5},` added | SURVIVED (484 passed) | none; see L6 |
+
+No mutant on a changed line survived.
+
+## Not checked
+
+- **Whether the Anthropic API itself refuses temperature 0 for Sonnet 5.5.**
+  The owner's error is raised client-side by langchain-anthropic 1.9.0
+  (`chat_models.py:2116-2121`), before any request.
+- **Real `ChatAnthropic` behaviour on the live API:** the forced
+  `tool_choice="answer"` on `claude-sonnet-5-5` (the payload builds offline,
+  but the API's acceptance is unverified), `usage_metadata` keys, retries, and
+  tool_use/tool_result pairing.
+- **Answer quality and variance at the default temperature:** the unsupported
+  rate, the language, quotes from subtitles, run-to-run differences.
+- **The chars ÷ 3 token estimate on real German text.**
+- **Real Langfuse nesting, and the UTF-8 reconfigure on a real Windows pipe.**
+  Steps 2–4 of the live check never ran.
+- **The prompt files' wording and injection resistance:** for the owner's
+  diff read; this round did not change them.
+- **Not re-run:** the round-4 survivors, the N0x link set and B75n/m. No
+  source on their lines changed.
+
+## Live check
+
+- **Why it is owed:**
+  - Rule 1: `baseline.py` (changed this round) and `cli.py` are runtime paths.
+  - Rule 3: real `ChatAnthropic` acceptance of the request (the very thing
+    that failed on 1730a69), the token estimate, Langfuse nesting, and
+    redirected output on Windows.
+- **Run it in full, from Setup.** The run on 1730a69 failed at the first
+  question, so steps 2–4 never ran and none of it counts.
+- **When:** on 9945bdc, or on the head after this `review.md` is committed.
+  Only `review.md` and `metadata.yml` may change after 9945bdc. This
+  supersedes round 5's "The live check runs on f2af152".
+- **Setup:**
+  1. In `C:/Users/eric/src/mediathek-assistant-wt/4-single-agent-baseline`,
+     make sure `.env` holds `ANTHROPIC_API_KEY`, `LANGFUSE_PUBLIC_KEY` and
+     `LANGFUSE_SECRET_KEY`, and `LANGFUSE_HOST` if not the default.
+  2. Run `uv run mediathek config`. You should see `model_strong:
+     claude-sonnet-5-5`, `model_cheap: claude-haiku-5-5`,
+     `anthropic_api_key: set` and `tracing: on`.
+- **Step 1: three questions (AC12),** on the default (strong) model. Run
+  `uv run mediathek ask "<a simple lookup>"`, then a breadth question, then
+  one with little coverage. Use your own questions, not eval questions.
+  - **New with the amendment:** the first run must get past the first model
+    call. A `ValueError` naming `temperature`, `top_p`, `top_k` or `thinking`
+    means stop: the check failed again.
+  - You should see:
+    - the question, then `## <label>` groups (a bare `## ` means an empty
+      label);
+    - items as `- YYYY-MM-DD  CHANNEL  mm:ss  title — summary`, with a real
+      broadcaster link indented under each;
+    - a `[hh:mm:ss] "…"` quote under an item in at least one answer. A quote
+      without an item prints under `Other quotes:`, with its title and link;
+    - `Open questions:` only when there are any;
+    - then `complete` or `partial: <reason>`, the stats line, optionally
+      `n unsupported claims dropped`, and last `Prototype on public
+      film-list data (MediathekViewWeb); not a ZDF system.`;
+    - no traceback;
+    - `<in>+<out>` under 200,000;
+    - no link in a summary, a label or an open question.
+- **Step 1b (new with the amendment, which also changed the cheap model's
+  settings).** Run `uv run mediathek ask "<the simple lookup again>" --model
+  cheap`. You should see the same layout, the stats line naming
+  `claude-haiku-5-5`, and no traceback.
+- **Step 2: Langfuse.** You should see 4 traces named `mediathek-baseline`
+  (3 from step 1 and 1 from step 1b). Each has the question as input, with the
+  model and `search`/`subtitles` calls nested under it.
+- **Step 3: `--json` to a file.**
+  1. Run `uv run mediathek ask "<a question whose sources have umlauts>"
+     --json > out.json`.
+  2. Run `uv run python -c "import json; d=json.load(open('out.json',
+     encoding='utf-8')); print(sorted(d), d['answer']['complete'])"`.
+  3. You should see no `UnicodeEncodeError`, then `['answer', 'stats']`
+     followed by `True` or `False`.
+  4. Delete `out.json` afterwards.
+- **Step 4: the blank key.**
+  - In Git Bash: `ANTHROPIC_API_KEY= uv run mediathek ask "x"; echo "exit $?"`.
+  - In PowerShell: comment out the key in `.env`, run `uv run mediathek ask
+    "x"; echo "exit $LASTEXITCODE"`, then restore the key.
+  - You should see `ask failed: ANTHROPIC_API_KEY is not set (see
+    .env.example)`, then `exit 1`, and no new Langfuse trace.
+
+## Verified myself vs. taken on trust
+
+**Coordinator, re-run** (in the worktree at 9945bdc):
+- `npm run verify` exited 0 with pytest 484 passed. This matches.
+- `npm run check:intent`: FAIL only on the owed live check, with 22 files and
+  3055 lines. This matches.
+- Mutants, each applied by byte replacement after a backup copy, run against
+  the full `uv run pytest -q -x`, and restored by copy:
+  - T0 KILLED by `test_make_model_builds_the_configured_chat_model[strong-claude-sonnet-5-5]`;
+  - T1 KILLED by the same test;
+  - TCHEAP KILLED by `test_make_model_builds_the_configured_chat_model[cheap-claude-haiku-5-5]`;
+  - K-cut KILLED by `test_long_tool_errors_are_cut`;
+  - K-inv KILLED by `test_the_loop_names_the_bad_field_in_an_invalid_arguments_error`;
+  - X-topp SURVIVED (484 passed).
+
+  All match the reviewer.
+- Offline: `ChatAnthropic(model="claude-sonnet-5-5", …)` without a
+  temperature has `temperature None`, and its request payload has only
+  `max_tokens`, `messages` and `model`. This matches.
+- `git status --short` was clean afterwards.
+
+**Reviewer, ran itself (at 9945bdc):**
+- `verify`, `check:intent`, `git merge-tree --write-tree main HEAD` (exit 0),
+  `sdlc:scan` (`sampled: no`), `size:baseline` (`{}`);
+- a line-by-line read of `git diff 4edbd79..HEAD` on `src`, `tests`,
+  `spec.md` and `plan.md`;
+- a grep for `temperature` across the worktree: only `plan.md` (47, 239, 435,
+  and the new note), `review.md` history, `spec.md` (amended) and
+  `tests/test_baseline.py:534`;
+- an offline payload probe for both models, plain and with
+  `bind_tools(tool_choice="answer")`: no `temperature`. `temperature=0` on
+  `claude-sonnet-5-5` raises exactly the owner's `ValueError`, and on
+  `claude-haiku-5-5` it is moved into `extra_body` rather than refused;
+- all mutants in the table, each restore confirmed with `cmp`;
+- `uv run mediathek config` and `uv run mediathek ask --help`, with no
+  network or model call.
+
+**Taken on trust:**
+- that Anthropic's API (not just langchain-anthropic) rejects non-default
+  temperature for Sonnet 5.5;
+- that the owner's failure on 1730a69 happened as described (the library
+  code reproduces the message exactly);
+- round 5's KonMari read and the round-4 survivor classifications. No line
+  they target changed, except K-cut and K-inv, which were re-run.
+
+# Round 5 (history)
+
+- verdict: escalate
+- tier: reviewed
+- reviewed-commit: 4edbd793d09585621cec577dc9c647e6f4da4b28
+- round: 5
+- sampled: no
+- run: manual
+- live-check: owed
 
 **Why this tier.** The path input sets it, and the other two inputs agree:
 - **Paths:** the branch touches `src/mediathek/prompts/baseline.md` and
