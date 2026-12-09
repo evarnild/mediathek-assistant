@@ -1073,3 +1073,16 @@ def test_invalid_subtitles_arguments_are_framed_as_subtitles(
     message = str(model.calls[1].messages[-1].content)
     assert message.startswith('<tool_result tool="subtitles">error: invalid arguments (')
     assert "hit_id" in message
+
+
+def test_the_problems_in_an_invalid_answer_reply_are_cut_at_300_characters(
+    mock_client: MockClientFactory,
+) -> None:
+    draft = {"groups": [{"label": 1, "items": [{"hit_id": 1}]}] * 10}
+    model = scripted(reply(("answer", draft)), reply(ANSWER))
+    run(mock_client, model)
+    message = str(model.calls[1].messages[-1].content)
+    prefix, suffix = "error: invalid answer (", f"). {TEXTS['reminder']}"
+    assert message.startswith(prefix)
+    assert message.endswith(suffix)
+    assert len(message) - len(prefix) - len(suffix) == 300

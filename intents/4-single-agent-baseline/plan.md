@@ -552,3 +552,11 @@ by exact text replacement, run against the full suite, and restored by copy; all
 - **L2** The header comment of `prompts/baseline_tools.md` now lists `{problems}`, `{reminder}`,
   `{detail}` and `{count}` and which code fills each.
 - **L1:** the owner decided the tool-result layout stays in code; nothing moved.
+
+### 2026-12-09: round 4 rework (implementer)
+
+One test, no code change. Tests: 484 pass (483 before).
+- **L1** `test_the_problems_in_an_invalid_answer_reply_are_cut_at_300_characters` (an `answer` call with
+  10 invalid groups through the loop; the text inside `error: invalid answer (...)` is exactly 300
+  characters). Mutant B-probcut (`)[:_ERROR_MAX]` removed at the end of `_problems`) was re-applied,
+  killed by that test, and restored by copy.
