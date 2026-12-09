@@ -48,15 +48,10 @@ class EvalSetError(Exception):
         super().__init__("; ".join(problems))
 
 
-def _not_a_datetime(value: Any) -> None:
-    """A YAML `2025-01-31 10:00` loads as a datetime, which is also a `date`."""
-    if isinstance(value, datetime):
-        raise ValueError("expected a date, not a date and time")
-
-
 def _iso_date(value: Any) -> Any:
     """A parsed date, or an ISO `YYYY-MM-DD` string. Not a datetime, a number or other text."""
-    _not_a_datetime(value)
+    if isinstance(value, datetime):
+        raise ValueError("expected a date, not a date and time")
     if isinstance(value, date):
         return value
     if isinstance(value, str) and _ISO_DATE.match(value.strip()):
@@ -78,7 +73,8 @@ def _approved(value: Any) -> str | None:
     """Empty, or `YYYY-MM-DD` optionally followed by ` by-agent` (spec B1)."""
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
-    _not_a_datetime(value)
+    if isinstance(value, datetime):
+        raise ValueError("expected a date, not a date and time")
     if isinstance(value, date):
         return value.isoformat()
     match = _APPROVED.match(value.strip()) if isinstance(value, str) else None
