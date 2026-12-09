@@ -74,12 +74,17 @@ def test_teacher_prompt_treats_description_as_data() -> None:
     assert "history" in prompt
 
 
-def fake_teacher(replies: list[str], tokens: tuple[int, int] = (100, 20)) -> label.Teacher:
+def fake_teacher(
+    replies: list[str],
+    tokens: tuple[int, int] = (100, 20),
+    stop_reason: str | None = None,
+    blocks: tuple[str, ...] = (),
+) -> label.Teacher:
     calls = iter(replies)
 
     def call(system: str, user: str) -> label.Reply:
         assert "<programme>" in user
-        return label.Reply(next(calls), *tokens)
+        return label.Reply(next(calls), *tokens, stop_reason=stop_reason, blocks=blocks)
 
     return call
 
@@ -624,11 +629,150 @@ def test_anthropic_teacher_reads_key_through_settings(monkeypatch: pytest.Monkey
 
     monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=FakeAnthropic))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
-    reply = label.anthropic_teacher("some-model")("sys", "usr")
+    reply = label.anthropic_teacher("claude-haiku-5-5")("sys", "usr")
     assert seen["key"] == "test-key-not-real"
     assert seen["call"]["max_tokens"] == label.MAX_OUTPUT_TOKENS
-    assert seen["call"]["model"] == "some-model" and "temperature" not in seen["call"]
+    assert seen["call"]["model"] == "claude-haiku-5-5" and "temperature" not in seen["call"]
     assert (reply.text, reply.input_tokens, reply.output_tokens) == (GOOD, 7, 3)
+
+
+# --- a cut-off reply is not a schema failure (§12) -------------------------------------------
+
+
+def run_kwargs(tmp_path: Path) -> dict[str, Any]:
+    return {
+        "labels_path": tmp_path / "l.jsonl",
+        "dropped_path": tmp_path / "d.jsonl",
+        "model": "m",
+    }
+
+
+def test_cut_off_reply_is_told_apart_from_a_schema_failure(tmp_path: Path) -> None:
+    kwargs = run_kwargs(tmp_path)
+    cut = fake_teacher([""], (100, 120), stop_reason="max_tokens", blocks=("thinking",))
+    report = label.label_run([record(1)], cut, "s", token_budget=10_000, **kwargs)
+    assert report["cut_off"] == 1 and report["dropped_schema_failures"] == 0
+    assert report["labelled"] == 0
+    line = taxonomy.read_jsonl(kwargs["dropped_path"])[0]
+    assert line["cut_off"] is True and line["stop_reason"] == "max_tokens"
+    assert line["blocks"] == ["thinking"] and line["raw"] == ""
+
+    bad = fake_teacher(["oops"], stop_reason="end_turn", blocks=("text",))
+    report = label.label_run([record(2)], bad, "s", token_budget=10_000, **kwargs)
+    assert report["cut_off"] == 0 and report["dropped_schema_failures"] == 1
+    line = taxonomy.read_jsonl(kwargs["dropped_path"])[1]
+    assert line["cut_off"] is False and line["stop_reason"] == "end_turn"
+
+
+def test_labelled_records_carry_stop_reason_and_blocks(tmp_path: Path) -> None:
+    kwargs = run_kwargs(tmp_path)
+    teacher = fake_teacher([GOOD], stop_reason="end_turn", blocks=("text",))
+    label.label_run([record(1)], teacher, "s", token_budget=10_000, **kwargs)
+    kept = taxonomy.read_jsonl(kwargs["labels_path"])[0]
+    assert kept["stop_reason"] == "end_turn" and kept["blocks"] == ["text"]
+
+
+def test_rerun_retries_cut_off_and_legacy_but_not_schema_failures(tmp_path: Path) -> None:
+    kwargs = run_kwargs(tmp_path)
+    dropped = kwargs["dropped_path"]
+    legacy = {"id": "id1", "model": "m", "input_tokens": 100, "output_tokens": 120, "raw": ""}
+    taxonomy.write_jsonl(dropped, [legacy])
+    # id2 is cut off, id3 is a complete schema failure (end_turn), id4 is fine
+    replies = {
+        "id2": label.Reply("", 100, 120, "max_tokens", ("thinking",)),
+        "id3": label.Reply("oops", 100, 20, "end_turn", ("text",)),
+        "id4": label.Reply(GOOD, 100, 20, "end_turn", ("text",)),
+    }
+    asked: list[str] = []
+
+    def teacher(system: str, user: str) -> label.Reply:
+        record_id = next(i for i in replies if f"Title {i[2:]}" in user)
+        asked.append(record_id)
+        return replies[record_id]
+
+    records = [record(1), record(2), record(3), record(4)]
+    one = label.label_run(records[1:], teacher, "s", token_budget=100_000, **kwargs)
+    assert asked == ["id2", "id3", "id4"]
+    assert one["cut_off"] == 1 and one["dropped_schema_failures"] == 1
+    assert one["tokens_used"] == 220 + 220 + 120 + 120  # legacy line + three attempts
+
+    asked.clear()
+    good = label.Reply(GOOD, 50, 10, "end_turn", ("text",))
+    again = label.label_run(records, lambda s, u: good, "s", token_budget=100_000, **kwargs)
+    # id1 (legacy) and id2 (cut off) are retried; id3 (schema failure), id4 (labelled) are not
+    assert again["labelled"] == 2 and again["skipped_already_done"] == 2
+    assert again["tokens_used"] == one["tokens_used"] + 120
+    lines = taxonomy.read_jsonl(dropped)
+    assert [r["id"] for r in lines] == ["id1", "id2", "id3"]  # the old lines stay
+    assert {r["id"] for r in taxonomy.read_jsonl(kwargs["labels_path"])} == {"id4", "id1", "id2"}
+
+
+def test_a_legacy_line_below_the_cap_is_not_retried(tmp_path: Path) -> None:
+    kwargs = run_kwargs(tmp_path)
+    short = {"id": "id1", "model": "m", "input_tokens": 100, "output_tokens": 119, "raw": ""}
+    taxonomy.write_jsonl(kwargs["dropped_path"], [short])
+
+    def boom(system: str, user: str) -> label.Reply:
+        raise AssertionError("must not be called")
+
+    report = label.label_run([record(1)], boom, "s", token_budget=10_000, **kwargs)
+    assert report["skipped_already_done"] == 1
+
+
+def test_thinking_off_per_model() -> None:
+    assert label.thinking_off("claude-haiku-5-5") == {"type": "disabled"}
+    assert label.thinking_off("claude-sonnet-5-5") == {"type": "between_tools"}
+    with pytest.raises(ValueError, match="claude-opus-5-5"):
+        label.thinking_off("claude-opus-5-5")
+
+
+def test_run_refuses_a_model_without_a_thinking_switch_before_any_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class NoSdk:
+        def __init__(self, *a: Any, **k: Any) -> None:
+            raise AssertionError("no client may be built")
+
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=NoSdk))
+    src = tmp_path / "in.jsonl"
+    taxonomy.write_jsonl(src, [record(1)])
+    with pytest.raises(ValueError, match="claude-opus-5-5"):
+        label.main(
+            [
+                "run",
+                "--input",
+                str(src),
+                "--labels",
+                str(tmp_path / "l.jsonl"),
+                "--dropped",
+                str(tmp_path / "d.jsonl"),
+                "--model",
+                "claude-opus-5-5",
+            ]
+        )
+    assert not (tmp_path / "l.jsonl").exists()
+
+
+@pytest.mark.parametrize(
+    ("model", "switch"),
+    [("claude-haiku-5-5", {"type": "disabled"}), ("claude-sonnet-5-5", {"type": "between_tools"})],
+)
+def test_request_sends_thinking_and_no_sampling_params(model: str, switch: dict[str, str]) -> None:
+    seen: dict[str, Any] = {}
+
+    class FakeMessages:
+        def create(self, **kwargs: Any) -> Any:
+            seen.update(kwargs)
+            blocks = [types.SimpleNamespace(type="text", text=GOOD)]
+            usage = types.SimpleNamespace(input_tokens=7, output_tokens=3)
+            return types.SimpleNamespace(content=blocks, usage=usage, stop_reason="end_turn")
+
+    client = types.SimpleNamespace(messages=FakeMessages())
+    reply = label.anthropic_teacher(model, client=client)("sys", "usr")
+    assert seen["thinking"] == switch and seen["max_tokens"] == 120
+    for banned in ("temperature", "top_p", "top_k"):
+        assert banned not in seen
+    assert reply.stop_reason == "end_turn" and reply.blocks == ("text",)
 
 
 def test_split_raises_when_holdout_cannot_be_filled() -> None:
