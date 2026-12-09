@@ -115,3 +115,38 @@ Re-read on `main` at `158f824`.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-09 — build (implementer)
+
+Commits: `d3fefe6` (WIP, verify red: the first build found six tests the plan
+had not named; stopped and reported), then after the owner's amendment
+(`221f782`, subtask 3) `1cbc347` (the filter, `other_channel`, CLI clause and
+all test changes) and a follow-up commit adding three tests.
+
+Shipped: `search.parse_response` keeps only hits whose channel equals the
+query's channel after `casefold()`, counted in the new
+`SearchResult.other_channel` (default 0), checked before `since`; the CLI
+summary shows ", N on other channels". Tests: 774 before (2 new failing-first
+tests red on `main`), 777 after (774 + the two failing-first tests + three
+below, minus nothing). The existing tests changed exactly as the plan and its
+amendment say.
+
+Mutants (each run against the full suite, restored by copy, identical):
+casefold dropped on the hit side, `!=` to `==`, check removed, guard inverted:
+killed (`test_fetch_then_cache` first, and the failing-first test);
+guard removed: killed (`test_distinct_queries_have_distinct_files`);
+`other_channel` increment removed or `+= 2`: killed
+(`test_cached_result_applies_since_without_a_request`); CLI clause removed or
+reworded: killed (`test_search_prints_hits_and_summary`).
+Three survived the planned tests and got a test each (divergence from the
+plan's "killed by" claims): casefold dropped on the query side (the recorded
+query is already lower case) ->
+`test_channel_match_ignores_case_of_the_query`; default changed to 1
+(`parse_response` always passes the count) ->
+`test_other_channel_defaults_to_zero`; channel check moved after `since` (no
+hit in the earlier tests failed both) ->
+`test_hit_failing_channel_and_since_counts_once_as_other_channel`. All three
+now killed.
+
+Divergences: the amendment above, and the three added tests. The live check
+in the plan's Validation is still owed to the owner.

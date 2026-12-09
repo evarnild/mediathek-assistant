@@ -2,7 +2,7 @@
 id: 13
 slug: channel-filter-exact
 type: fix
-status: accepted
+status: in-review
 title: The channel filter also returns other channels whose name contains it (ZDF → ZDF-tivi)
 review_tier:             # empty = REVIEW-POLICY.md's path table decides; set only to raise it (attested | reviewed)
 intent_accepted: 2026-12-09 by-agent    # owner: "yes to 13 and 14"

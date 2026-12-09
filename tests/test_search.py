@@ -10,6 +10,7 @@ from mediathek.search import (
     MalformedResponse,
     MediathekError,
     SearchQuery,
+    SearchResult,
     ServiceError,
     build_request,
     cache_key,
@@ -295,4 +296,32 @@ def test_without_a_channel_every_channel_stays() -> None:
         from_cache=False,
     )
     assert len(result.hits) == 3
+    assert result.other_channel == 0
+
+
+def test_channel_match_ignores_case_of_the_query() -> None:
+    for spelling in ("ZDF", "Zdf"):
+        query = SearchQuery(terms="hitzewelle", channel=spelling)
+        result = parse_response(
+            fixture_response("hits_hitzewelle_zdf.json"), query, from_cache=False
+        )
+        assert len(result.hits) == 2
+        assert result.other_channel == 1
+
+
+def test_hit_failing_channel_and_since_counts_once_as_other_channel() -> None:
+    query = QUERY.model_copy(update={"since": date(2026, 12, 7)})
+    result = parse_response(fixture_response("hits_hitzewelle_zdf.json"), query, from_cache=False)
+    assert (len(result.hits), result.other_channel, result.filtered_out) == (0, 1, 2)
+
+
+def test_other_channel_defaults_to_zero() -> None:
+    result = SearchResult(
+        query=SearchQuery(terms="x"),
+        hits=(),
+        skipped=0,
+        filtered_out=0,
+        total=None,
+        from_cache=False,
+    )
     assert result.other_channel == 0
