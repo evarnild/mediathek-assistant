@@ -110,3 +110,19 @@ Re-read on `main` at `8b86313`.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-09 — build (subtasks 1-3)
+
+- Commits: failing tests, then the fix (see `git log fix/10-pre-1970-timestamps`).
+- Shipped: `_utc_from_timestamp` (epoch + timedelta, None on
+  OverflowError/ValueError) and private `_EPOCH` in `search.py`; `_parse_hit`
+  returns None for an unusable timestamp; docstring updated; `Hit` unchanged.
+  Tests: four new `test_type_guards` cases (pre-1970, nan, inf, 1e20), the
+  1950 date test, the float-equals-`fromtimestamp` test, and the mixed-response
+  test. Failing-first: 6 failed before the fix (1950 cases only on Windows).
+- Counts: `npm run verify` green, 649 pytest passed (53 in test_search.py).
+- Mutants: all six killed (fromtimestamp: 1950 cases; epoch +1 day and negated
+  delta: recorded-hits, since and date tests; except removed: nan/inf/huge and
+  mixed; `int()` truncation: float-equals test; whole-loop catch: the mixed test
+  only).
+- Divergences: none.
