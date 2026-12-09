@@ -1,13 +1,174 @@
 <!-- generated-by: mediathek-assistant/review@0.3.0 -->
 # §12 review: The tagger's teacher spends its output cap on something other than text
 
-verdict: rework
+verdict: escalate
 tier: reviewed
-reviewed-commit: dbe33a4a578ac29020a066384f14836a8410b03b
-round: 1
+reviewed-commit: 399bc41b27a03c24e00791462e22234148e11ac1
+round: 2
 sampled: no
 run: auto
 live-check: owed
+
+**Tier.** The path table gives attested (`experiments/**` is unlisted code,
+plus a tests change); `review_tier` is empty. Round 1's two HIGH findings
+raised it to **reviewed** (policy input 3), and nothing lowers a tier. No
+finding needs rework, so the verdict is `escalate`: the owner reads the diff.
+
+**Since round 1:** `git diff --stat dbe33a4 HEAD` changes only
+`tests/test_tagger_experiment.py` (+27), `plan.md` (Progress, below the
+marker), `metadata.yml` and `review.md`. `label.py`, README and HANDOVER are
+byte-for-byte as reviewed in round 1.
+
+## Passes
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. Subtasks 1–4; the new commit adds only the two tests round 1 asked for and a Progress entry. |
+| 2 | Type check | pass. The only error is the owed live check, the owner's to clear. |
+| 3 | Behaviour against the intent's reproduction | pass |
+| 4 | Tests prove the behaviour | pass. 23 mutants, 22 killed; S18 survives, equivalent on every reachable call. M14 and M20 now killed. |
+| 5 | Conventions | pass. Every model call faked; no network. |
+| 6 | Numbers in prose | pass. Progress says 660 tests; 660 passed. The owner's probe numbers taken on trust. |
+| 7 | Documentation | pass. README step 3 and open point 2 and the HANDOVER line match the code. |
+| 8 | Guardrails and hygiene | pass. No new dependency, no secret (`test-key-not-real` only), no model text to a shell, SQL or HTML, no lint cap changed. |
+| 9 | Repository footguns | pass. `test_request_sends_thinking_and_no_sampling_params` asserts `thinking`, `max_tokens=120` and no `temperature`/`top_p`/`top_k` for both models. |
+| 10 | Architecture | pass. Contained in `experiments/tagger/`. Round 1's nit (duplicated `append_jsonl`) stands. |
+
+## Type check
+```
+type-check: FAIL (intent 12, fix)
+  error: A live check is owed and not recorded. Do the steps in intents/12-tagger-teacher-truncation/review.md → ## Live check, then set live_checked: <date> in intents/12-tagger-teacher-truncation/metadata.yml.
+  note:  4 file(s), 294 line(s) changed outside intents/.
+exit: 1
+```
+The only error is the owed live check, not a rework finding.
+
+## Findings
+- **HIGH (round 1) `label.py:144`, M14: RESOLVED.**
+  `test_a_valid_label_at_max_tokens_is_labelled_not_cut_off` asserts
+  `labelled == 1`, `cut_off == 0`, `cut_off is False` on the record and an
+  empty dropped file; M14 killed (1 failed, exactly that test).
+- **HIGH (round 1) `label.py:84`, M20: RESOLVED.**
+  `test_a_legacy_line_with_text_at_the_cap_is_not_retried` (legacy line,
+  `output_tokens` 120, `raw` `{"topics": [`, teacher raises if called) asserts
+  `skipped_already_done == 1`; M20 killed (1 failed, exactly that test).
+- **LOW (round 1) `label.py:63-71`:** `main` raises ValueError for an
+  unknown model; unchanged, acceptable, pinned by
+  `test_run_refuses_a_model_without_a_thinking_switch_before_any_call`.
+- **LOW (round 1) `label.py:83`, M21 equivalent:** unchanged, no action.
+- **LOW (new) `label.py:126`:** S18 (`is_cut_off(r, MAX_OUTPUT_TOKENS)`
+  instead of the `max_output_tokens` argument) survives, equivalent on every
+  reachable call: the parameter predates §12, its only caller (`main`,
+  `:297`) never passes it, and no test passes a non-default value. Worth a
+  look; no rework.
+
+## Mutants
+One exact byte replacement each (asserted once, `git diff --quiet` non-zero),
+full suite (660), restored by copy and asserted byte-identical.
+
+| Mutant | Line | Result | Killing tests |
+| --- | --- | --- | --- |
+| **M14** cut_off ignores parse | :144 | **killed** | test_a_valid_label_at_max_tokens_is_labelled_not_cut_off |
+| **M20** legacy empty-raw condition removed | :84 | **killed** | test_a_legacy_line_with_text_at_the_cap_is_not_retried |
+| S1 explicit cut_off read as False | :81 | killed | test_repeated_cut_offs_all_count_and_the_latest_line_decides, test_rerun_retries_cut_off_and_legacy_but_not_schema_failures |
+| S2 `>=` to `>` on the cap | :85 | killed | test_rerun_retries… |
+| S3 first dropped line decides | :125 | killed | test_repeated_cut_offs… |
+| S4 no retry | :127 | killed | test_repeated_cut_offs…, test_rerun_retries… |
+| S5 `used` sums labels only | :128 | killed | test_budget_is_cumulative_across_reruns, … |
+| S6 was_cut always False | :144 | killed | test_cut_off_reply_is_told_apart_from_a_schema_failure, … |
+| S7 stop_reason not written | :151 | killed | test_labelled_records_carry_stop_reason_and_blocks, … |
+| S8 blocks not written | :152 | killed | test_labelled_records_carry_stop_reason_and_blocks, … |
+| S9 cut_off counter not incremented | :156 | killed | test_cut_off_reply…, … |
+| S10 cut-off line without raw | :157 | killed | test_cut_off_reply… |
+| S11 report cut_off always 0 | :171 | killed | test_cut_off_reply…, … |
+| S12 thinking not sent | :195 | killed | test_request_sends_thinking_and_no_sampling_params[haiku, sonnet] |
+| S13 Haiku gets between_tools | :58 | killed | test_thinking_off_per_model, … |
+| S21 Sonnet gets disabled | :59 | killed | test_thinking_off_per_model, … |
+| S14 unknown-model guard off | :65 | killed | test_run_refuses_a_model_without_a_thinking_switch_before_any_call |
+| S15 silent default (`THINKING_OFF.get`) | :185 | killed | test_run_refuses_a_model_without_a_thinking_switch_before_any_call |
+| S16 block types empty | :199 | killed | test_request_sends_thinking… |
+| S17 stop_reason not read | :205 | killed | test_request_sends_thinking… |
+| S19 cut-off branch skipped | :155 | killed | test_cut_off_reply…, … |
+| S20 cut_off field always False | :153 | killed | test_cut_off_reply…, … |
+| S18 retry cap a constant | :126 | survived, equivalent | none (LOW above) |
+
+**For a rework to kill:** none.
+
+## Not checked
+- Whether the API accepts `{"type": "disabled"}` on claude-haiku-5-5 and
+  `{"type": "between_tools"}` on claude-sonnet-5-5, and whether replies then
+  arrive as text within 120 tokens. Live only.
+- The owner's probe numbers; the real `dropped.jsonl` lines (judged from the
+  code that wrote them in round 1).
+- Main's `label.py` against the branch tests not re-run (round 1: 12 failed).
+- The branch is behind `main` by §11 (`efc7ab3`), which touched only
+  `baseline.py`, `tests/test_baseline.py` and `intents/11-*`; no overlap,
+  verify not run on the merged result.
+
+## Live check
+- **Why it is owed:** rule 3, real model and API behaviour: whether each
+  model accepts its thinking switch and replies then arrive as text within
+  the cap.
+- **CLI:** `run` takes `--input`, `--labels`, `--dropped`, `--token-budget`
+  and `--model`; `label_report.json` is written next to `--labels`; the
+  worktree has no `.env`, so the steps source the main checkout's.
+- **Before you start:** read `tokens_used` in
+  `C:/Users/eric/src/mediathek-assistant/data/tagger/label_report.json`
+  (about 19,179). Call it T.
+- **Step 1 (Haiku, on the probe's own files):**
+  ```
+  cd /c/Users/eric/src/mediathek-assistant-wt/12-tagger-teacher-truncation && set -a && . /c/Users/eric/src/mediathek-assistant/.env && set +a && uv run --with anthropic python -m experiments.tagger.label run --input C:/Users/eric/src/mediathek-assistant/data/tagger/descriptions.jsonl --labels C:/Users/eric/src/mediathek-assistant/data/tagger/labels.jsonl --dropped C:/Users/eric/src/mediathek-assistant/data/tagger/dropped.jsonl --token-budget <T+20000> --model claude-haiku-5-5
+  ```
+  Expect: no 400; `cut_off` 0 or near it and `labelled` well above 38 % of
+  the calls made; new lines with `stop_reason` "end_turn" and `blocks`
+  ["text"] (no "thinking" block, or one with text after it); the probe's old
+  dropped lines still present; each of the 8 old cut-off ids labelled or
+  dropped again with a new line. Overwrites the main checkout's
+  `data/tagger/label_report.json`.
+- **Step 2 (Sonnet, scratch output files):**
+  ```
+  cd /c/Users/eric/src/mediathek-assistant-wt/12-tagger-teacher-truncation && set -a && . /c/Users/eric/src/mediathek-assistant/.env && set +a && uv run --with anthropic python -m experiments.tagger.label run --input C:/Users/eric/src/mediathek-assistant/data/tagger/descriptions.jsonl --labels C:/Users/eric/src/mediathek-assistant/data/tagger/check12/labels.jsonl --dropped C:/Users/eric/src/mediathek-assistant/data/tagger/check12/dropped.jsonl --token-budget 5000 --model claude-sonnet-5-5
+  ```
+  About 3 calls. Expect no 400 for `between_tools`, text replies with
+  `stop_reason` "end_turn".
+- **Step 3 (unknown model, free):** step 1's command with `--model
+  claude-opus-5-5`. Expect exit code 1, last line `ValueError: no known way
+  to turn thinking off for claude-opus-5-5; teachers that work:
+  claude-haiku-5-5, claude-sonnet-5-5 (…)`, and no new lines in either file.
+- **If step 1 or 2 returns a 400,** the THINKING_OFF table is wrong: stop
+  and re-plan.
+
+## Verified myself vs. taken on trust
+- **Verified myself (reviewer, round 2), at 399bc41:** `npm run verify` exit
+  0, 660 passed; `npm run check:intent` exit 1, only the owed live check;
+  `sdlc:scan --sample-due auto --exclude 12` → `sampled: no`; `git diff
+  --stat dbe33a4 HEAD`; the 23-mutant harness; the callers of
+  `max_output_tokens` and `is_cut_off`; `main`'s CLI arguments and
+  `append_jsonl`'s `mkdir(parents=True)`; nothing pushed; `git status
+  --short` empty at the end.
+- **Coordinator, re-run:** `npm run verify` exit 0 at 399bc41: ruff all
+  checks passed, mypy no issues in 35 source files, 660 passed. Matches.
+- **Coordinator, re-run:** `npm run check:intent`: only the owed live check
+  (4 files, 294 lines). Matches.
+- **Coordinator, re-run mutants** (full suite, restored by copy, asserted
+  byte-identical, `git status --short` clean after): M14 KILLED (1 failed)
+  by test_a_valid_label_at_max_tokens_is_labelled_not_cut_off; M20 KILLED
+  (1 failed) by test_a_legacy_line_with_text_at_the_cap_is_not_retried; S18
+  SURVIVED (660 passed). Matches.
+- **Taken on trust:** the claude-api reference's per-model thinking facts;
+  the owner's probe numbers; round 1's pre-fix run.
+
+Nit, carried: `label.py:157` and `:160` repeat `append_jsonl(dropped_path,
+{**meta, "raw": reply.text})`.
+
+# Round 1 (history)
+
+- verdict: rework
+- tier: reviewed
+- reviewed-commit: dbe33a4a578ac29020a066384f14836a8410b03b
+- round: 1
+- sampled: no
+- run: auto
+- live-check: owed
 
 **Tier.** The path table gives attested (`experiments/**` is not listed:
 unlisted code plus a tests change); `review_tier` is empty. The two HIGH
