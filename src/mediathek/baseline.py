@@ -158,7 +158,7 @@ def _search(state: RunState, client: MediathekClient, args: SearchArgs) -> str:
         since = None if args.since is None else date.fromisoformat(args.since.strip())
         query = SearchQuery(terms=args.terms, channel=args.channel, since=since, size=args.size)
     except ValidationError as error:  # before ValueError: pydantic's error is a ValueError
-        return TEXTS["invalid_arguments"].format(problems=_problems(error))
+        return _invalid_arguments(error)
     except (ValueError, OverflowError):
         return TEXTS["bad_date"]
     state.searches += 1
@@ -209,6 +209,11 @@ def _problems(error: ValidationError) -> str:
     return "; ".join(
         f"{'.'.join(str(part) for part in item['loc'])}: {item['msg']}" for item in error.errors()
     )[:_ERROR_MAX]
+
+
+def _invalid_arguments(error: ValidationError) -> str:
+    """The reply to a tool call whose arguments do not validate (spec B4)."""
+    return TEXTS["invalid_arguments"].format(problems=_problems(error))
 
 
 def make_tools(
@@ -383,7 +388,7 @@ class _Loop:
         try:
             return str(tool.invoke(call["args"], config))
         except ValidationError as error:
-            return wrap_result(name, TEXTS["invalid_arguments"].format(problems=_problems(error)))
+            return wrap_result(name, _invalid_arguments(error))
 
     def add(self, messages: list[BaseMessage], new: Sequence[BaseMessage]) -> None:
         """Append messages for the next call, and count their characters for the estimate."""
