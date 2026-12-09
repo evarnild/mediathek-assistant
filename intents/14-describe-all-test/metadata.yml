@@ -13,7 +13,7 @@ merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-09 by-agent    # owner: "yes to 13 and 14 /auto 13 /auto 14"
 auto_round: 1
-auto_stopped:            # /auto only: why it stopped, written without ` #`; cleared on resume
+auto_stopped: ready for /deliver
 follows_up:              # fix only: id of the intent whose change caused this defect, if known
 links:
   - intents/8-graph-state-and-planner    round 4 finding: C-describe-all-sep and C-describe-all-first survive
