@@ -10,12 +10,12 @@ review_tier:             # empty = REVIEW-POLICY.md's path table decides; set on
 intent_accepted: 2026-12-09 by-agent    # owner: "yes /auto 12"
 spec_accepted:           # feature only
 plan_approved: 2026-12-09 by-agent    # auto: owner "yes /auto 12" (auto_authorized 2026-12-09)
-live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
+live_checked: 2026-12-09 by-agent    # owner: "12 live checked"
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-09 by-agent    # owner: "/auto 12" (after the escalate stop: diff read)
 auto_round: 2            # /auto only: the review round a stopped run is in, 1 to 3
-auto_stopped: live check owed
+auto_stopped:
 follows_up: 6            # fix only: id of the intent whose change caused this defect, if known
 links:
   - intents/6-tagger-distillation    the teacher call, the 120-token cap and the cumulative budget
