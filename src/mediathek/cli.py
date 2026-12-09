@@ -41,6 +41,10 @@ def _describe(item: ErrorDetails) -> str:
     return f"{field}: {item['msg']}"
 
 
+def _describe_all(error: ValidationError) -> str:
+    return "; ".join(_describe(item) for item in error.errors())
+
+
 def _report_invalid_settings(error: ValidationError) -> None:
     for item in error.errors():
         print(f"invalid setting {_describe(item)}", file=sys.stderr)
@@ -106,7 +110,7 @@ def _search(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     try:
         query = SearchQuery(terms=args.terms, channel=args.channel, since=args.since, **options)
     except ValidationError as error:
-        parser.error("; ".join(_describe(item) for item in error.errors()))
+        parser.error(_describe_all(error))
     try:
         with _make_client(settings) as client:
             result = client.search(query, refresh=args.refresh)
@@ -216,7 +220,7 @@ def _ask(args: argparse.Namespace) -> int:
     try:
         settings = load_settings()
     except ValidationError as error:
-        return _ask_failed("invalid setting " + "; ".join(_describe(i) for i in error.errors()))
+        return _ask_failed("invalid setting " + _describe_all(error))
     try:
         model = baseline.make_model(settings, args.model)  # a missing key stops here, no request
         with _make_client(settings) as client:
@@ -286,7 +290,7 @@ def _plan(args: argparse.Namespace) -> int:
     try:
         settings = load_settings()
     except ValidationError as error:
-        return _plan_failed("invalid setting " + "; ".join(_describe(i) for i in error.errors()))
+        return _plan_failed("invalid setting " + _describe_all(error))
     try:
         model = nodes.planner_model(settings)  # a missing key stops here, no request
     except baseline.BaselineError as error:
@@ -296,7 +300,7 @@ def _plan(args: argparse.Namespace) -> int:
     try:
         state = graph.run_graph(args.question, settings, model, today=_today())
     except ValidationError as error:  # the question is checked by GraphState: empty or too long
-        return _plan_failed("; ".join(_describe(i) for i in error.errors()))
+        return _plan_failed(_describe_all(error))
     stats = _plan_stats(state, name, time.monotonic() - started)
     if not state.plan:
         return _plan_failed("; ".join(state.plan_gaps), stats)
