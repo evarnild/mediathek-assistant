@@ -150,13 +150,11 @@ class EvalSet(BaseModel):
         return tuple(q for q in self.questions if not q.holdout)
 
 
-def _format(error: ValidationError, label: str | None = None) -> list[str]:
-    """Each error as `[<label>: ]<field>: <msg>`, the field left out when pydantic gives none."""
+def _format(label: str, error: ValidationError) -> list[str]:
     out = []
     for item in error.errors():
         field = ".".join(str(part) for part in item["loc"])
-        text = f"{field}: {item['msg']}" if field else item["msg"]
-        out.append(f"{label}: {text}" if label else text)
+        out.append(f"{label}: {field}: {item['msg']}" if field else f"{label}: {item['msg']}")
     return out
 
 
@@ -227,7 +225,7 @@ def load_eval_set(path: str | Path, *, strict: bool = True) -> EvalSet:
         try:
             question = EvalQuestion.model_validate(raw)
         except ValidationError as exc:
-            problems.extend(_format(exc, label))
+            problems.extend(_format(label, exc))
             continue
         if question.id in seen:
             problems.append(f"{question.id}: duplicate id")
@@ -237,10 +235,14 @@ def load_eval_set(path: str | Path, *, strict: bool = True) -> EvalSet:
     try:
         result = EvalSet.model_validate({**data, "questions": questions})
     except ValidationError as exc:
-        problems.extend(_format(exc))
+        problems.extend(_header_problems(exc))
         result = None
     if strict and not problems:
         problems.extend(_mix_problems(tuple(questions)))
     if problems or result is None:
         raise EvalSetError(problems)
     return result
+
+
+def _header_problems(error: ValidationError) -> list[str]:
+    return [f"{'.'.join(str(p) for p in item['loc'])}: {item['msg']}" for item in error.errors()]
