@@ -12,7 +12,7 @@ for heraklios) and the Python product under `src/mediathek/`. The confirmed
 stack is Python 3.12 with uv, LangGraph, langchain-anthropic, Pydantic,
 httpx, pytest, langgraph-checkpoint-sqlite and Langfuse. `pyproject.toml`
 installs only what the code already imports (today pydantic,
-pydantic-settings, langfuse, langchain-core, httpx, langchain-anthropic, pyyaml; dev: ruff, mypy, pytest, types-pyyaml). The
+pydantic-settings, langfuse, langchain-core, httpx, langchain-anthropic, pyyaml, langgraph; dev: ruff, mypy, pytest, types-pyyaml). The
 rest arrives with the intent that first imports it.
 
 **Every session starts by reading `OUTLINE.md` and `PROGRESS.md`.**
@@ -22,7 +22,7 @@ rest arrives with the intent that first imports it.
 ```
 npm run setup:worktree  # uv sync --locked: the Python environment (spawn runs it in a new worktree)
 npm run verify        # THE check before a change is done: kit tests, ruff check, ruff format --check, mypy, pytest
-uv run mediathek ask "<question>"   # the CLI: ask answers with the single-agent baseline (needs ANTHROPIC_API_KEY); uv run mediathek config shows the settings
+uv run mediathek ask "<question>"   # the CLI: ask answers with the single-agent baseline, plan shows the planner's search briefs (both need ANTHROPIC_API_KEY); uv run mediathek config shows the settings
 npm run check:intent  # does this branch's change match its intent? (intents/README.md)
 npm run size:baseline  # measure the size budget; --write rewrites scripts/size-baseline.json (a shrinking change runs it)
 npm run sdlc:scan     # the evidence behind docs/sdlc-grid.md
@@ -159,7 +159,7 @@ and a new module must be added to it):
 | agents | `nodes`, `graph`, `baseline` | the multi-agent graph and the single-agent baseline |
 | entry | `cli` | the `mediathek` command; wires and presents only |
 
-Today only `config`, `tracing`, `search`, `api`, `subtitles`, `state`, `baseline`, `evalset` and `cli` exist; the rest arrive with the
+Today only `config`, `tracing`, `search`, `api`, `subtitles`, `state`, `baseline`, `evalset`, `nodes`, `graph` and `cli` exist; the rest arrive with the
 outline's steps.
 
 - **Pure vs I/O.** Logic that can be a pure function lives in the core and is

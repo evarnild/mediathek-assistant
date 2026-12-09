@@ -226,3 +226,113 @@ The CLI tests inject a scripted model the way `ask`'s tests do (read
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-09 — build (subtasks 1-8, one phase)
+
+Commits: `a67ed7b` (langgraph), `3664e24` (core models), `35ba798`, `e3a05d0`, `f63d086`
+(settings), `5a2023a` (planner), `13d26cd` (graph), `beff682` (`plan` command), `8b7d9df`
+(docs), plus the final test-hardening and bookkeeping commit.
+
+- **Shipped.** `langgraph` added: the owner chose a real graph now (spec 1a, B11). `state.py`:
+  `Brief` (with `queries()`), `Plan`, `Tally`, `add_tallies`, `GraphState`, `validate_plan`.
+  `config.py`: `planner_channels` (the spec's default list, `DEFAULT_CHANNELS`) and
+  `planner_max_output_tokens`; `.env.example`. `baseline.make_model` gained `max_tokens`.
+  `nodes.py` (`make_planner`, `planner_model`, `load_planner_prompt`), `prompts/planner.md`,
+  `graph.py` (`build_graph`, `run_graph`, run `mediathek-graph`), `mediathek plan [--json]`.
+  Docs: `CLAUDE.md`, `docs/specs/README.md`, `PROGRESS.md`.
+- **Tests.** 642 before, 734 after (`npm run verify` green; `check:intent` PASS). New files
+  `tests/test_nodes.py`, `tests/test_graph.py`; additions to `test_state`, `test_config`,
+  `test_cli`. Every mutant the plan's Tests table names was applied by hand-run script
+  (backup copy, full suite, restore by copy): all killed except two equivalent ones (below).
+- **Structured-output finding (subtask 4).** `FakeChatModel.bind_tools` accepts what
+  `with_structured_output` passes (`tool_choice`, `ls_structured_output_format` via `**kwargs`),
+  and `with_structured_output(Plan, include_raw=True)` works on it, returning `raw` (the
+  scripted `AIMessage`) and `parsed`. So the planner uses `with_structured_output` for the real
+  model and the fake alike, ignores `parsed`, and validates the raw reply's `Plan` tool-call
+  args with B5's `validate_plan` (usage comes from `raw`). **Divergence from B6's "forced tool
+  call":** langchain-anthropic 1.9.0 does not force the tool on `claude-sonnet-5-5`
+  (`_supports_forced_tool_choice` is false for it): it binds the tool without `tool_choice`,
+  warns, and raises `OutputParserException` if the model calls no tool. Other models (checked
+  offline on `claude-haiku-5-5`) get `tool_choice={"type": "tool", "name": "Plan"}`. The node
+  treats that exception as "a reply without a plan" (retry, then partial) and silences that one
+  library warning. The prompt says to call `Plan` exactly once. Whether the unforced default
+  model reliably calls the tool is for the live check (AC12) to show.
+- **AC7's test** runs the node's own binding on a real `ChatAnthropic` with `ChatAnthropic._create`
+  patched to capture the payload (no network), for the default model (unforced) and for a model
+  with the forced binding; it asserts no `temperature`, `top_p`, `top_k` or `thinking`, top
+  level or in `extra_body`.
+- **Divergences.** (1) The forced-tool point above. (2) `make_planner(model, settings)` is a
+  factory returning the node (the plan allowed this). (3) `planner_channels` in the environment
+  is a JSON list (pydantic-settings' rule for tuples); noted in `.env.example`. (4) Duplicate
+  briefs: "identical `queries()`" is exact, so two briefs differing only in case are not
+  duplicates (spec B2 says identical). (5) The retry puts the invalid reply and the problems in
+  one extra human message (an assistant tool call would need a tool result). (6) A failed model
+  call counts as a model call in the tally, with no tokens. (7) Two intermediate commits
+  (`35ba798`, `e3a05d0`) were made with ruff red: a `verify` piped to `tail` hid the exit code;
+  `f63d086` is green. Not rewritten, since history changes are not mine to make.
+- **Mutants not killed, both equivalent.** `run_name` dropped from the config in `run_graph`
+  (the parent `RunnableLambda` is already named `mediathek-graph`, and the root-name assertion
+  still holds); the config not passed on to `graph.invoke` (LangChain passes the parent run's
+  callbacks to children through its context in a synchronous run, so the trace is the same).
+- **Observation, not changed.** `baseline.py`'s forced `answer` tool call (`tool_choice`) would
+  hit the same library rule on `claude-sonnet-5-5`; out of scope here (§4's live check).
+
+### Round 1 rework (2026-12-09)
+
+Commits: `0892a45` (planner binding and its tests), `ef110bf` (CLI question validation, cleaning
+tests), `86b570d` (state tests), `279ce66` (README, PROGRESS), plus this entry. `npm run verify`
+exit 0 on each code commit; final run 751 passed (734 before the rework, +17).
+
+- **Owner's 1a.** `nodes._bound` is `model.bind_tools([Plan])`, not forced. The raw reply is
+  always kept, so `_usage(raw)` counts on every reply, tool call or not. A reply without a `Plan`
+  call is NO_PLAN, then B7's one retry, then B9's partial gap. The `OutputParserException` path,
+  the warnings filter and the `with_structured_output` call are gone. `tests/fakes.py`'s
+  `FakeChatModel.bind_tools` takes the same path (it already recorded `tool_choice`; it now also
+  names a class by `__name__`, and `reply()` takes a `stop_reason`), and a test asserts the fake
+  sees `Plan` unforced.
+- **Owner's b9.** A reply with `response_metadata["stop_reason"] == "refusal"` ends at once with
+  `planner: model call failed: refusal` (`: <text>` when it has text), the whole `refusal: <text>`
+  part cut at 300 characters like the other gaps; its tokens count.
+- **Findings fixed.** 1 and 2: tests for the no-tool path (two calls, NO_PLAN in the correction,
+  the exact gap, tokens 24+12), also through a real `ChatAnthropic` for `claude-sonnet-5-5` with
+  `_create` patched to return a stub whose `parse()` gives a text-only `anthropic` `Message`.
+  3: refusal tests on the fake (with text, without, cut) and the real class. 4: AC7's payload test
+  is now the unforced `Plan` binding on `claude-sonnet-5-5` only (no `tool_choice`, no sampling
+  keys top level or in `extra_body`, one `Plan` tool, `max_tokens` 2048, warnings as errors). 5:
+  `mediathek plan` catches `ValidationError` from `run_graph` and prints `plan failed: question:
+  <msg>`, exit 1; tests for `""` and 2,001 characters. 6: control characters in `terms_en` and
+  `expected`. 7: `loop_count=-1` and each negative `Tally` field. 8: extra brief key at
+  `briefs.1.mood`. 9: the prompt's 1-brief and 3-to-max rules. 10, 11: README and PROGRESS.
+- **Divergences.** The haiku-5-5 (forced) payload case of the old AC7 test is dropped: the node
+  no longer forces. Commits were checked by exit code, not through a pipe.
+- **Mutants** (one change, full suite with `-x`, restored by copy; `git status` clean after):
+  - N16 (`[]` for no-plan): KILLED, `test_a_reply_without_a_tool_call_is_retried_with_no_plan_in_the_correction`.
+  - N23 (`problems = checked`): KILLED, same test.
+  - N16b: no equivalent, the exception path no longer exists.
+  - No-tool reply treated as success: KILLED, `test_a_reply_without_a_plan_is_retried`.
+  - No-tool reply treated as a model error: KILLED, `test_a_reply_without_a_plan_is_retried`.
+  - Usage not added: KILLED, `test_cli.py::test_plan_prints_the_briefs` (first with `-x`; the
+    node token tests also assert it).
+  - Refusal retried (guard off): KILLED, `test_a_refusal_ends_at_once_with_its_text_and_counts_tokens`.
+  - Refusal text not cut: KILLED, `test_a_refusal_text_is_cut_at_300_characters`.
+  - C03c (`expected` not cleaned): KILLED, `test_plan_cleans_model_text`.
+  - C03f (`terms_en` not cleaned): KILLED, `test_plan_cleans_model_text`.
+  - S27 (`loop_count` ge removed): KILLED, `test_loop_count_cannot_be_negative`.
+  - S29 (`Tally` ge removed): KILLED, `test_a_tally_field_cannot_be_negative[model_calls]`.
+  - S10 (`Brief` extra ignored): KILLED, `test_a_brief_with_an_extra_key_is_a_problem_at_that_key`.
+  - P04 (3-to-max rule; 1-brief rule): both KILLED, `test_the_prompt_carries_the_brief_count_rules`.
+  - Question-validation catch removed: KILLED, `test_plan_with_a_bad_question_fails_cleanly[empty]`.
+  - `temperature=0` on the binding: KILLED, `test_a_text_only_reply_from_the_real_model_class`
+    (warnings as errors; the sampling-parameter test also guards it).
+  - `temperature=0` on the model: KILLED, `test_the_planner_model_is_the_strong_model_with_its_own_limit`.
+
+
+### Round-2 rework (2026-12-09)
+
+Tests only, no production or prompt change. `test_the_prompt_carries_the_brief_count_rules` now also
+asserts the "call the `Plan` tool exactly once" sentence and "Name a channel only when the question
+asks for one."; new `test_a_refusal_text_is_trimmed_and_blank_text_is_just_refusal` pins the
+refusal `.strip()`. pytest: 752 passed. Mutants (one change, full suite, restored by copy):
+- P-call-plan-once: KILLED, `test_the_prompt_carries_the_brief_count_rules`.
+- P-channel-only-when-asked: KILLED, `test_the_prompt_carries_the_brief_count_rules`.
+- N-refusal-strip: KILLED, `test_a_refusal_text_is_trimmed_and_blank_text_is_just_refusal`.

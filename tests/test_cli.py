@@ -15,10 +15,17 @@ from mediathek.baseline import BaselineError, BaselineRun, RunStats
 from mediathek.cli import HONESTY_LINE, main
 from mediathek.config import Settings
 from mediathek.search import MediathekError
-from mediathek.state import Answer
+from mediathek.state import Answer, GraphState
 from mediathek.subtitles import Cue, SubtitleError, Subtitles, SubtitlesUnavailable
 
 SENTINEL = "sk-sentinel-0123456789"
+
+
+def test_config_shows_the_planner_settings(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["config"]) == 0
+    out = capsys.readouterr().out
+    assert "planner_max_output_tokens: 2048" in out
+    assert "planner_channels: ('ARD', 'ZDF', '3Sat'" in out
 
 
 def test_config_output(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -870,3 +877,221 @@ def test_main_writes_utf8_to_redirected_errors(monkeypatch: pytest.MonkeyPatch) 
 
 def test_ask_baseline_error_class_is_exported() -> None:
     assert issubclass(BaselineError, MediathekError)
+
+
+# -- mediathek plan (§8: B13, B14, AC9) ----------------------------------------------------
+
+PLAN_BRIEFS: list[dict[str, Any]] = [
+    {
+        "goal": "Find documentaries about lighthouses",
+        "terms_de": "Leuchtturm Dokumentation",
+        "terms_en": "lighthouse documentary",
+        "channel": "NDR",
+        "since": "2020-01-01",
+        "expected": "Programmes with dates",
+    },
+    {
+        "goal": "Find reports",
+        "terms_de": "Leuchtturm Reportage",
+        "terms_en": "lighthouse report",
+        "channel": None,
+        "since": None,
+        "expected": "News items",
+    },
+]
+
+
+@pytest.fixture
+def planning(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Swap the planner's model factory for a scripted fake, as `asking` does for `ask`."""
+
+    def setup(model: FakeChatModel | None = None) -> list[Any]:
+        factory_calls: list[Any] = []
+
+        def planner_model(settings: Settings) -> FakeChatModel:
+            factory_calls.append(settings)
+            return model or scripted(reply(("Plan", {"briefs": PLAN_BRIEFS}), tokens=(120, 30)))
+
+        monkeypatch.setattr("mediathek.nodes.planner_model", planner_model)
+        return factory_calls
+
+    return setup
+
+
+def test_plan_prints_the_briefs(planning: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    planning()
+    assert main(["plan", "Gibt es etwas über Leuchttürme?"]) == 0
+    out = capsys.readouterr()
+    lines = out.out.splitlines()
+    assert lines[:13] == [
+        "Gibt es etwas über Leuchttürme?",
+        "1. Find documentaries about lighthouses",
+        "   de: Leuchtturm Dokumentation",
+        "   en: lighthouse documentary",
+        "   channel: NDR",
+        "   since: 2020-01-01",
+        "   expect: Programmes with dates",
+        "2. Find reports",
+        "   de: Leuchtturm Reportage",
+        "   en: lighthouse report",
+        "   channel: any",
+        "   since: any",
+        "   expect: News items",
+    ]
+    assert re.fullmatch(r"fake-model: 1 model calls, 120\+30 tokens, \d+\.\d s", lines[13])
+    assert lines[14:] == [HONESTY_LINE]
+    assert out.err == ""
+
+
+def test_plan_failed_prints_the_last_problems(
+    planning: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model = scripted(
+        reply(("Plan", {"briefs": PLAN_BRIEFS[:1] * 2})), reply(("Plan", {"briefs": []}))
+    )
+    planning(model)
+    assert main(["plan", "q"]) == 1
+    out = capsys.readouterr()
+    assert out.out == ""
+    lines = out.err.splitlines()
+    assert lines[0] == (
+        "plan failed: planner: no valid plan after 2 attempts: briefs: at least 1 brief is required"
+    )
+    assert re.fullmatch(r"fake-model: 2 model calls, 200\+40 tokens, \d+\.\d s", lines[1])
+    assert "Traceback" not in out.err
+
+
+def test_an_empty_plan_exits_1_with_the_gap(
+    planning: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    planning(scripted(TimeoutError("slow")))
+    assert main(["plan", "q"]) == 1
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert out.err.splitlines()[0] == "plan failed: planner: model call failed: TimeoutError: slow"
+
+
+def test_plan_without_a_key(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["plan", "q"]) == 1
+    out = capsys.readouterr()
+    assert out.err == "plan failed: ANTHROPIC_API_KEY is not set (see .env.example)\n"
+    assert out.out == ""
+
+
+def test_plan_invalid_settings_exit_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEDIATHEK_PLANNER_MAX_OUTPUT_TOKENS", "1")
+    assert main(["plan", "q"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("plan failed: invalid setting planner_max_output_tokens")
+    assert "Traceback" not in err
+
+
+def test_plan_json(planning: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    planning()
+    assert main(["plan", "q", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert set(data) == {"plan", "gaps", "stats"}
+    assert data["plan"] == PLAN_BRIEFS
+    assert data["gaps"] == []
+    assert data["stats"]["model"] == "fake-model"
+    assert (data["stats"]["model_calls"], data["stats"]["input_tokens"]) == (1, 120)
+    assert data["stats"]["output_tokens"] == 30
+    assert data["stats"]["latency_s"] >= 0
+
+
+def test_plan_json_of_an_empty_plan_still_exits_1(
+    planning: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    planning(scripted(TimeoutError("slow")))
+    assert main(["plan", "q", "--json"]) == 1
+    assert "planner: model call failed" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("question", ["", "x" * 2001], ids=["empty", "too-long"])
+def test_plan_with_a_bad_question_fails_cleanly(
+    planning: Any, capsys: pytest.CaptureFixture[str], question: str
+) -> None:
+    planning(scripted())
+    assert main(["plan", question]) == 1
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert out.err.startswith("plan failed: question: ")
+    assert out.err.count("\n") == 1  # one line, no traceback
+    assert "Traceback" not in out.err
+
+
+def test_plan_cleans_model_text(planning: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    dirty = {
+        **PLAN_BRIEFS[0],
+        "goal": f"Goal{ESC}[2J",
+        "terms_de": f"Hitze{CSI}x",
+        "terms_en": f"heat{ESC}[2Jwave",
+        "expected": f"Expect{CSI}ed",
+    }
+    planning(scripted(reply(("Plan", {"briefs": [dirty]}))))
+    assert main(["plan", f"Frage{ESC}[2J"]) == 0
+    out = capsys.readouterr().out
+    assert ESC not in out
+    assert CSI not in out
+    assert "en: heat[2Jwave" in out
+    assert "expect: Expected" in out
+    planning(scripted(reply(("Plan", {"briefs": [dirty]}))))
+    assert main(["plan", f"Frage{ESC}[2J", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)  # json.dumps escapes controls; check the values
+    assert data["plan"][0]["goal"] == "Goal[2J"
+    assert data["plan"][0]["terms_de"] == "Hitzex"
+    assert data["plan"][0]["terms_en"] == "heat[2Jwave"
+    assert data["plan"][0]["expected"] == "Expected"
+
+
+def test_plan_reaches_the_factory_with_the_settings(planning: Any) -> None:
+    calls = planning()
+    main(["plan", "q"])
+    assert len(calls) == 1
+    assert isinstance(calls[0], Settings)
+
+
+def test_plan_tells_the_planner_todays_date(planning: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import date
+
+    model = scripted(reply(("Plan", {"briefs": PLAN_BRIEFS})))
+    planning(model)
+    monkeypatch.setattr("mediathek.cli._today", lambda: date(2031, 2, 3))
+    main(["plan", "q"])
+    assert "2031-02-03" in str(model.calls[0].messages[0].content)
+
+
+def test_plan_without_a_question_is_a_usage_error() -> None:
+    with pytest.raises(SystemExit) as info:
+        main(["plan"])
+    assert info.value.code == 2
+
+
+def test_plan_lines_show_gaps_under_a_heading() -> None:
+    from datetime import date
+
+    from mediathek.cli import _plan_lines
+    from mediathek.state import Brief
+
+    state = GraphState(
+        question="q",
+        today=date(2026, 12, 9),
+        plan=(Brief.model_validate(PLAN_BRIEFS[1]),),
+        plan_gaps=(f"planner: cut{ESC}[2J",),
+    )
+    stats: dict[str, object] = {
+        "model": "m",
+        "model_calls": 2,
+        "input_tokens": 3,
+        "output_tokens": 4,
+        "latency_s": 0.5,
+    }
+    lines = _plan_lines(state, stats)
+    assert lines[-4:] == [
+        "Gaps:",
+        "- planner: cut[2J",
+        "m: 2 model calls, 3+4 tokens, 0.5 s",
+        HONESTY_LINE,
+    ]

@@ -8,6 +8,30 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from mediathek import __version__
 
+# MediathekView channel names as the film list spells them (§8 spec, Assumptions); confirmed
+# live for `ZDF` and `ZDF-tivi` only.
+DEFAULT_CHANNELS = (
+    "ARD",
+    "ZDF",
+    "3Sat",
+    "ARTE.DE",
+    "BR",
+    "HR",
+    "MDR",
+    "NDR",
+    "RBB",
+    "SR",
+    "SWR",
+    "WDR",
+    "PHOENIX",
+    "KiKA",
+    "ZDF-tivi",
+    "DW",
+    "Funk.net",
+    "ORF",
+    "SRF",
+)
+
 
 class Settings(BaseSettings):
     """Settings from the environment and a `.env` file; the environment wins."""
@@ -39,6 +63,11 @@ class Settings(BaseSettings):
     baseline_max_steps: int = Field(default=12, ge=2, le=30)
     baseline_subtitle_chars: int = Field(default=12_000, ge=1_000, le=50_000)
     baseline_max_output_tokens: int = Field(default=4_096, ge=256, le=16_384)
+
+    # The planner (§8, spec B4, B6): the channel names a brief may use, spelled as the film
+    # list spells them (matched exactly, case-sensitively), and output tokens per call.
+    planner_channels: tuple[str, ...] = Field(default=DEFAULT_CHANNELS, min_length=1)
+    planner_max_output_tokens: int = Field(default=2_048, ge=256, le=8_192)
 
     # Provider credentials keep the providers' standard names (no prefix).
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")

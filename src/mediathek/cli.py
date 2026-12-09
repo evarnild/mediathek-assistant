@@ -3,12 +3,13 @@
 import argparse
 import json
 import sys
+import time
 from datetime import date
 
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
-from mediathek import baseline
+from mediathek import baseline, graph, nodes
 from mediathek.api import MediathekClient
 from mediathek.config import Settings, load_settings
 from mediathek.search import (
@@ -18,7 +19,7 @@ from mediathek.search import (
     SearchResult,
     format_duration,
 )
-from mediathek.state import Item, Quote
+from mediathek.state import GraphState, Item, Quote
 from mediathek.subtitles import Cue, SubtitlesUnavailable, format_timestamp
 from mediathek.tracing import tracing_enabled
 
@@ -38,6 +39,10 @@ def _show_settings(settings: Settings) -> None:
 def _describe(item: ErrorDetails) -> str:
     field = ".".join(str(part) for part in item["loc"])
     return f"{field}: {item['msg']}"
+
+
+def _describe_all(error: ValidationError) -> str:
+    return "; ".join(_describe(item) for item in error.errors())
 
 
 def _report_invalid_settings(error: ValidationError) -> None:
@@ -105,7 +110,7 @@ def _search(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     try:
         query = SearchQuery(terms=args.terms, channel=args.channel, since=args.since, **options)
     except ValidationError as error:
-        parser.error("; ".join(_describe(item) for item in error.errors()))
+        parser.error(_describe_all(error))
     try:
         with _make_client(settings) as client:
             result = client.search(query, refresh=args.refresh)
@@ -215,7 +220,7 @@ def _ask(args: argparse.Namespace) -> int:
     try:
         settings = load_settings()
     except ValidationError as error:
-        return _ask_failed("invalid setting " + "; ".join(_describe(i) for i in error.errors()))
+        return _ask_failed("invalid setting " + _describe_all(error))
     try:
         model = baseline.make_model(settings, args.model)  # a missing key stops here, no request
         with _make_client(settings) as client:
@@ -229,6 +234,85 @@ def _ask(args: argparse.Namespace) -> int:
         print(json.dumps(_cleaned(data), ensure_ascii=False))
     else:
         print(chr(10).join(_answer_lines(run)))
+    return 0
+
+
+def _today() -> date:
+    """The one place the CLI reads the clock for the planner, so tests can fix the date."""
+    return date.today()
+
+
+def _plan_stats(state: GraphState, model: str, latency_s: float) -> dict[str, object]:
+    return {
+        "model": model,
+        "model_calls": state.tally.model_calls,
+        "input_tokens": state.tally.input_tokens,
+        "output_tokens": state.tally.output_tokens,
+        "latency_s": round(latency_s, 1),
+    }
+
+
+def _plan_stats_line(stats: dict[str, object]) -> str:
+    return (
+        f"{_clean(str(stats['model']))}: {stats['model_calls']} model calls, "
+        f"{stats['input_tokens']}+{stats['output_tokens']} tokens, {stats['latency_s']:.1f} s"
+    )
+
+
+def _plan_lines(state: GraphState, stats: dict[str, object]) -> list[str]:
+    lines = [_clean(state.question)]
+    for number, brief in enumerate(state.plan, start=1):
+        channel = brief.channel if brief.channel is not None else "any"
+        since = brief.since.isoformat() if brief.since is not None else "any"
+        lines += [
+            f"{number}. {_clean(brief.goal)}",
+            f"   de: {_clean(brief.terms_de)}",
+            f"   en: {_clean(brief.terms_en)}",
+            f"   channel: {_clean(channel)}",
+            f"   since: {since}",
+            f"   expect: {_clean(brief.expected)}",
+        ]
+    if state.plan_gaps:
+        lines.append("Gaps:")
+        lines.extend(f"- {_clean(gap)}" for gap in state.plan_gaps)
+    lines += [_plan_stats_line(stats), HONESTY_LINE]
+    return lines
+
+
+def _plan_failed(reason: str, stats: dict[str, object] | None = None) -> int:
+    print(f"plan failed: {_clean(reason)}", file=sys.stderr)
+    if stats is not None:
+        print(_plan_stats_line(stats), file=sys.stderr)
+    return 1
+
+
+def _plan(args: argparse.Namespace) -> int:
+    try:
+        settings = load_settings()
+    except ValidationError as error:
+        return _plan_failed("invalid setting " + _describe_all(error))
+    try:
+        model = nodes.planner_model(settings)  # a missing key stops here, no request
+    except baseline.BaselineError as error:
+        return _plan_failed(str(error))
+    name = str(getattr(model, "model", None) or settings.model_strong)
+    started = time.monotonic()
+    try:
+        state = graph.run_graph(args.question, settings, model, today=_today())
+    except ValidationError as error:  # the question is checked by GraphState: empty or too long
+        return _plan_failed(_describe_all(error))
+    stats = _plan_stats(state, name, time.monotonic() - started)
+    if not state.plan:
+        return _plan_failed("; ".join(state.plan_gaps), stats)
+    if args.json:
+        data = {
+            "plan": [brief.model_dump(mode="json") for brief in state.plan],
+            "gaps": list(state.plan_gaps),
+            "stats": stats,
+        }
+        print(json.dumps(_cleaned(data), ensure_ascii=False))
+    else:
+        print(chr(10).join(_plan_lines(state, stats)))
     return 0
 
 
@@ -248,6 +332,11 @@ def main(argv: list[str] | None = None) -> int:
         "--model", choices=("strong", "cheap"), default="strong", help="which configured model"
     )
     ask.add_argument("--json", action="store_true", help="print one JSON object, not text")
+    plan = commands.add_parser(
+        "plan", help="show the search briefs the planner makes of a question (calls a model)"
+    )
+    plan.add_argument("question")
+    plan.add_argument("--json", action="store_true", help="print one JSON object, not text")
     search = commands.add_parser("search", help="search MediathekViewWeb (cached, rate limited)")
     search.add_argument("terms")
     search.add_argument("--channel")
@@ -265,6 +354,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "ask":
         return _ask(args)
+    if args.command == "plan":
+        return _plan(args)
     if args.command == "search":
         return _search(args, parser)
     if args.command == "subtitles":

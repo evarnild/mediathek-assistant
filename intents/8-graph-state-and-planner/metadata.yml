@@ -2,7 +2,7 @@
 id: 8
 slug: graph-state-and-planner
 type: feature            # feature | fix | refactor | adjustment | experiment
-status: accepted         # draft | accepted | in-progress | in-review | done | abandoned | deferred
+status: in-review         # draft | accepted | in-progress | in-review | done | abandoned | deferred
 title: The graph's state and its planner: a question becomes 1–5 search briefs
 review_tier: reviewed    # ships a model prompt (prompts/**); its query terms go to MediathekViewWeb next step
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
@@ -10,12 +10,12 @@ review_tier: reviewed    # ships a model prompt (prompts/**); its query terms go
 intent_accepted: 2026-12-09 by-agent    # owner: "yes to 8 /auto 8"
 spec_accepted: 2026-12-09 by-agent    # owner: "yes /auto 8"
 plan_approved: 2026-12-09 by-agent    # auto: owner "yes /auto 8" (auto_authorized 2026-12-09)
-live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
+live_checked: 2026-12-09 by-agent    # owner: "8 live checked"
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
-auto_authorized: 2026-12-09 by-agent    # owner: "yes /auto 8"
-auto_round:              # /auto only: the review round a stopped run is in, 1 to 3
-auto_stopped:            # /auto only: why it stopped, written without ` #`; cleared on resume
+auto_authorized: 2026-12-09 by-agent    # owner: "/auto 8" (after the escalate stop: diff read)
+auto_round: 3            # /auto only: the review round a stopped run is in, 1 to 3
+auto_stopped: escalate, owner reads the diff
 follows_up:              # fix only: id of the intent whose change caused this defect, if known
 links:
   - intents/4-single-agent-baseline    state.Answer and the draft models; the model and sampling rules (B7)

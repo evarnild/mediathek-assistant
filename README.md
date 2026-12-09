@@ -17,6 +17,7 @@ npm run verify        # the one check before a change is done
 npm run check:intent  # does this branch match its intent?
 npm run queue         # every intent by status, generated from metadata.yml
 uv run mediathek ask "<question>"  # the single-agent baseline: needs ANTHROPIC_API_KEY (--model cheap, --json)
+uv run mediathek plan "<question>" [--json]  # the planner's search briefs for a question: needs ANTHROPIC_API_KEY
 uv run mediathek config            # the effective settings, secrets hidden
 uv run mediathek search "<terms>" [--channel C] [--since YYYY-MM-DD] [--size N] [--refresh]
 uv run mediathek subtitles <https url> [--refresh]  # a subtitle file as [hh:mm:ss] lines, cached

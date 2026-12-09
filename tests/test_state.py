@@ -1,13 +1,22 @@
 """The answer schema and the citation check (spec B1, B2, AC1). Pure: no I/O."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
 from mediathek.search import Hit
-from mediathek.state import Draft, build_answer
+from mediathek.state import (
+    Brief,
+    Draft,
+    GraphState,
+    Plan,
+    Tally,
+    add_tallies,
+    build_answer,
+    validate_plan,
+)
 from mediathek.subtitles import Cue
 
 HIT = Hit(
@@ -325,3 +334,215 @@ def test_the_list_caps_apply_to_items_and_quotes() -> None:
     draft(quotes=[one] * 50)
     with pytest.raises(ValidationError):
         draft(groups=[{"label": "x", "items": []}] * 51)
+
+
+# -- the brief, the plan, the tally and the graph state (§8: AC1-AC3) ---------------------
+
+CHANNELS = ("ARD", "ZDF", "ZDF-tivi", "ARTE.DE")
+
+
+def brief_data(**parts: Any) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "goal": "Find documentaries about heat waves",
+        "terms_de": "Hitzewelle Dokumentation",
+        "terms_en": "heat wave documentary",
+        "channel": None,
+        "since": None,
+        "expected": "A list of programmes with dates",
+    }
+    return {**data, **parts}
+
+
+def plan_data(*briefs: dict[str, Any]) -> dict[str, Any]:
+    return {"briefs": list(briefs)}
+
+
+def distinct_briefs(count: int) -> list[dict[str, Any]]:
+    return [brief_data(terms_de=f"Begriff {n}", terms_en=f"term {n}") for n in range(count)]
+
+
+@pytest.mark.parametrize("field", ["terms_de", "terms_en"])
+@pytest.mark.parametrize(("length", "valid"), [(0, False), (1, True), (200, True), (201, False)])
+def test_brief_term_limits(field: str, length: int, valid: bool) -> None:
+    data = brief_data(**{field: "a" * length})
+    if valid:
+        assert Brief.model_validate(data)
+    else:
+        with pytest.raises(ValidationError):
+            Brief.model_validate(data)
+
+
+@pytest.mark.parametrize("field", ["goal", "expected"])
+@pytest.mark.parametrize(("length", "valid"), [(0, False), (1, True), (300, True), (301, False)])
+def test_brief_text_limits(field: str, length: int, valid: bool) -> None:
+    data = brief_data(**{field: "a" * length})
+    if valid:
+        assert Brief.model_validate(data)
+    else:
+        with pytest.raises(ValidationError):
+            Brief.model_validate(data)
+
+
+def test_brief_terms_are_trimmed_and_blank_terms_rejected() -> None:
+    assert Brief.model_validate(brief_data(terms_de="  Hitze  ")).terms_de == "Hitze"
+    with pytest.raises(ValidationError):
+        Brief.model_validate(brief_data(terms_en="   "))
+
+
+def test_a_brief_becomes_two_queries() -> None:
+    brief = Brief.model_validate(brief_data(channel="ZDF", since="2020-01-01"))
+    de, en = brief.queries()
+    assert (de.terms, en.terms) == ("Hitzewelle Dokumentation", "heat wave documentary")
+    assert (de.channel, en.channel) == ("ZDF", "ZDF")
+    assert (de.since, en.since) == (date(2020, 1, 1), date(2020, 1, 1))
+
+
+def test_a_brief_becomes_one_query_when_the_terms_match() -> None:
+    brief = Brief.model_validate(brief_data(terms_de="Tatort", terms_en="  tatort "))
+    assert [q.terms for q in brief.queries()] == ["Tatort"]
+
+
+def test_plan_size() -> None:
+    for count in (1, 3):
+        result = validate_plan(plan_data(*distinct_briefs(count)), max_briefs=3, channels=CHANNELS)
+        assert isinstance(result, Plan)
+        assert len(result.briefs) == count
+    for count in (0, 4):
+        result = validate_plan(plan_data(*distinct_briefs(count)), max_briefs=3, channels=CHANNELS)
+        assert isinstance(result, list)
+        assert result[0].startswith("briefs: ")
+
+
+def test_a_plan_keeps_the_models_order() -> None:
+    result = validate_plan(plan_data(*distinct_briefs(3)), max_briefs=5, channels=CHANNELS)
+    assert isinstance(result, Plan)
+    assert [b.terms_de for b in result.briefs] == ["Begriff 0", "Begriff 1", "Begriff 2"]
+
+
+def test_duplicate_briefs_are_invalid() -> None:
+    same = brief_data()
+    other_goal = brief_data(goal="another goal", terms_de="  Hitzewelle Dokumentation ")
+    result = validate_plan(plan_data(same, other_goal), max_briefs=5, channels=CHANNELS)
+    assert result == ["briefs.1: searches the same as briefs.0"]
+    differing = brief_data(channel="ZDF")
+    assert isinstance(
+        validate_plan(plan_data(same, differing), max_briefs=5, channels=CHANNELS), Plan
+    )
+
+
+@pytest.mark.parametrize("channel", ["zdf", "ARTE", "ZDF-Tivi", "Das Erste", ""])
+def test_a_channel_outside_the_list_is_named(channel: str) -> None:
+    result = validate_plan(plan_data(brief_data(channel=channel)), max_briefs=5, channels=CHANNELS)
+    assert isinstance(result, list)
+    assert len(result) == 1
+    assert result[0].startswith("briefs.0.channel: ")
+    assert f'"{channel}"' in result[0]
+    assert "ARD, ZDF, ZDF-tivi, ARTE.DE" in result[0]
+
+
+def test_a_listed_channel_is_exact() -> None:
+    result = validate_plan(
+        plan_data(brief_data(channel="ZDF-tivi")), max_briefs=5, channels=CHANNELS
+    )
+    assert isinstance(result, Plan)
+    narrower = validate_plan(
+        plan_data(brief_data(channel="ZDF-tivi")), max_briefs=5, channels=("ZDF",)
+    )
+    assert isinstance(narrower, list)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        "x",
+        [],
+        42,
+        {},
+        {"briefs": "x"},
+        {"briefs": None},
+        {"briefs": [None]},
+        {"briefs": ["x", 3, [1]]},
+        {"briefs": [{"goal": {"a": [1, {"b": None}]}, "channel": [1], "since": {}}]},
+        {"briefs": [brief_data(since="not a date")]},
+        {"briefs": [{"goal": "g"}]},
+        {"briefs": [brief_data(), None]},
+    ],
+)
+def test_validate_plan_never_raises(raw: Any) -> None:
+    result = validate_plan(raw, max_briefs=5, channels=CHANNELS)
+    assert isinstance(result, list)
+    assert result
+    assert all(isinstance(line, str) and ": " in line for line in result)
+
+
+def test_problems_name_their_path() -> None:
+    data = plan_data(brief_data(), brief_data(terms_de="x", goal=""), brief_data(since="soon"))
+    del data["briefs"][0]["expected"]
+    problems = validate_plan(data, max_briefs=5, channels=CHANNELS)
+    assert isinstance(problems, list)
+    paths = [line.split(": ")[0] for line in problems]
+    assert paths == ["briefs.0.expected", "briefs.1.goal", "briefs.2.since"]
+
+
+def test_a_non_object_plan_is_a_problem_at_the_top() -> None:
+    assert validate_plan("x", max_briefs=5, channels=CHANNELS) == [
+        "plan: expected an object with a list of briefs"
+    ]
+    assert validate_plan({"briefs": "x"}, max_briefs=5, channels=CHANNELS) == [
+        "briefs: expected a list of briefs"
+    ]
+
+
+def test_tallies_add() -> None:
+    total = add_tallies(
+        Tally(model_calls=1, input_tokens=100, output_tokens=20),
+        Tally(model_calls=2, input_tokens=5, output_tokens=7),
+    )
+    assert total == Tally(model_calls=3, input_tokens=105, output_tokens=27)
+    assert total.total_tokens == 132
+
+
+def test_graph_state_defaults() -> None:
+    state = GraphState(question="Wer?", today=date(2026, 12, 9))
+    assert state.plan == ()
+    assert state.plan_gaps == ()
+    assert state.quotes == ()
+    assert state.answer is None
+    assert state.verifier_findings == ()
+    assert state.loop_count == 0
+    assert state.approval == "pending"
+    assert state.tally == Tally(model_calls=0, input_tokens=0, output_tokens=0)
+
+
+def test_question_limit() -> None:
+    assert GraphState(question="a" * 2000, today=date(2026, 12, 9))
+    with pytest.raises(ValidationError):
+        GraphState(question="a" * 2001, today=date(2026, 12, 9))
+    with pytest.raises(ValidationError):
+        GraphState(question="", today=date(2026, 12, 9))
+
+
+def test_approval_is_one_of_three() -> None:
+    with pytest.raises(ValidationError):
+        GraphState(question="q", today=date(2026, 12, 9), approval="maybe")
+
+
+def test_loop_count_cannot_be_negative() -> None:
+    assert GraphState(question="q", today=date(2026, 12, 9), loop_count=0)
+    with pytest.raises(ValidationError):
+        GraphState(question="q", today=date(2026, 12, 9), loop_count=-1)
+
+
+@pytest.mark.parametrize("field", ["model_calls", "input_tokens", "output_tokens"])
+def test_a_tally_field_cannot_be_negative(field: str) -> None:
+    assert Tally(**{field: 0}).model_dump()[field] == 0
+    with pytest.raises(ValidationError):
+        Tally(**{field: -1})
+
+
+def test_a_brief_with_an_extra_key_is_a_problem_at_that_key() -> None:
+    data = plan_data(brief_data(), brief_data(mood="happy"))
+    problems = validate_plan(data, max_briefs=5, channels=CHANNELS)
+    assert isinstance(problems, list)
+    assert [line.split(": ")[0] for line in problems] == ["briefs.1.mood"]
