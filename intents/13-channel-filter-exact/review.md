@@ -2,12 +2,144 @@
 # §13 review — The channel filter also returns other channels whose name contains it
 
 verdict: rework
-tier: attested
-reviewed-commit: cb947ac306d39c66f69254af282b9b5135c6ae96
-round: 1
+tier: reviewed
+reviewed-commit: 72adacf1d3fe65cdc3eda273f2b9eb158a4ec1a8
+round: 2
 sampled: no
 run: auto
 live-check: owed
+
+**Summary.** Round 1's decision (the owner's "b") and both mechanical items are resolved: the baseline's search tool now lists the channel spellings from `settings.planner_channels`, and the CLI summary test kills M18 and M20. One mechanical finding remains: mutant B8 (the override's `channel` type without `None`) survives. No decision, CRITICAL or HIGH finding. `verify` is green (780 passed); `check:intent` fails only on the owed live check, which is the owner's.
+
+## Passes
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass |
+| 2 | Type check | pass (FAIL only on the owed live check, the owner's to clear) |
+| 3 | Behaviour against the spec (fix reproduction) | pass |
+| 4 | Tests prove the behaviour, not only pass | findings (1) |
+| 5 | Conventions | pass |
+| 6 | Numbers in prose | pass |
+| 7 | Documentation | pass |
+| 8 | Guardrails and hygiene | pass |
+| 9 | Repository-specific footguns | pass |
+| 10 | Architecture | pass (one Worth a look) |
+
+**Tier: reviewed.** Set by the path table (`src/mediathek/prompts/baseline_tools.md`, a prompt; `src/mediathek/config.py`) and by `review_tier: reviewed` in metadata.yml, raised for decision "b". Round 1's `attested` is superseded; the tier was raised, never lowered.
+
+**Pass 1.** Since round 1 (`cb947ac..72adacf`): `1170e75` (subtask 7), `5ecd2bf` (subtask 8), `2a19e5a` (Progress), `a81d19e` (a reflow of `1170e75`'s own three statements), `72adacf` (metadata). Subtask 7 matches the amended plan: the `## search.channel` text is word for word; the header comment lists `{channels}`; `make_tools` builds a `create_model` subclass of `SearchArgs` from `settings.planner_channels`, joined with `", "`; `SearchArgs` still validates in `search()`; the `config.py:67-69` comment is updated; two tests in `tests/test_baseline.py`. `a81d19e` changes no behaviour: the same `create_model` arguments (type, default, description, base, model name), on lines the branch itself added, keeping `baseline.py` at 494 lines, under the size budget.
+
+**Pass 3.** `search.py` is unchanged since round 1; the exact, casefolded filter at `search.py:205` still covers the CLI and the baseline tool (M4 re-run: killed). The model-facing schema carries the list: the real `ChatAnthropic` payload built offline with `_get_request_payload` (strong/cheap × forced/unforced, through `bind_for_call`) has, wherever `search` is offered, `input_schema.properties.channel.description` = "Restrict the search to one channel. Spell it exactly as one of these: ARD, ZDF, 3Sat, ARTE.DE, BR, HR, MDR, NDR, RBB, SR, SWR, WDR, PHOENIX, KiKA, ZDF-tivi, DW, Funk.net, ORF, SRF." `required: ["terms"]`, `size` 1–25 and `since` are unchanged. Through the bound schema, `size` 0 and 26, a missing `terms` and `channel: 5` are rejected; `channel: None` reaches the client as `None`, `"ARTE.DE"` verbatim.
+
+## Type check
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 13, fix)
+  error: A live check is owed and not recorded. Do the steps in intents/13-channel-filter-exact/review.md → ## Live check, then set live_checked: <date> in intents/13-channel-filter-exact/metadata.yml.
+  note:  9 file(s), 136 line(s) changed outside intents/.
+exit: 1
+```
+The only error is the owed live check, set by round 1: the owner's to clear (review skill, step 1), not rework.
+
+## Findings
+- **MEDIUM** `src/mediathek/baseline.py:233`: the override restates `channel`'s type (`(str | None, Field(...))`) instead of taking it from `SearchArgs`. Mutant B8 (`(str | None,` → `(str,`) survives the full suite (780 passed). Under B8 the model-facing schema drops `null` for `channel`, and a model that sends `"channel": null` gets "error: invalid arguments (channel: …)" instead of an unscoped search. Today that call works (`invoke({"terms": "van Gogh", "channel": None})` reaches the client with `channel=None`), but no test sends `channel: None` through the bound tool. Needs rework: add a test in `tests/test_baseline.py` that `make_tools(...)["search"].invoke({"terms": …, "channel": None})` succeeds and reaches the client with `query.channel is None`; optionally also assert the bound schema's `channel` allows `null`. That kills B8. Deriving the annotation from `SearchArgs.model_fields["channel"].annotation` is optional.
+- **LOW** `src/mediathek/baseline.py:116`: `SearchArgs.channel`'s own description is still the raw template "…one of these: {channels}." Harmless today (only the subclass reaches the model, verified in the payload); a future use of `SearchArgs` as a tool schema would show a literal placeholder. `tests/test_baseline.py:925` pins the raw text. Worth a look.
+- **LOW** `src/mediathek/baseline.py:232` with `src/mediathek/nodes.py:47` (principle 4): both repeat `.replace("{channels}", ", ".join(settings.planner_channels))`. The value has one home (`Settings.planner_channels`) and the approved plan prescribes "the same setting and join the planner uses", so not rework. Worth a look if a third user appears.
+- **LOW** `tests/test_baseline.py:543-565`: the payload test passes but does not assert the channel list is in the payload; the new tests check `args_schema.model_json_schema()`. Worth a look: one assertion on `payload["tools"][0]["input_schema"]["properties"]["channel"]["description"]` would pin the library conversion too.
+
+## Round-1 findings, resolution
+| # | Round-1 finding | Resolution | Evidence (round 2) |
+| --- | --- | --- | --- |
+| 1 | MEDIUM: the baseline has no channel spellings, so `ARTE` is dropped entirely (Needs decision) | **Resolved** by the owner's decision "b": plan subtask 7, `1170e75`, `a81d19e` | Offline payload carries all 19 spellings; B1–B5 and B9 killed. The effect on model behaviour is owed to the live check (step 6) |
+| 2 | MEDIUM: M18 and M20 survive (Needs rework) | **Resolved** by `5ecd2bf`, `test_search_summary_names_every_kind_of_drop_in_order` | M18 and M20 re-run: both killed by that test |
+| 3 | LOW: Progress test counts wrong (Needs rework) | **Resolved**: 772 before, 777 after | 777 at `cb947ac`; 780 now = 777 + 2 + 1 |
+| 4 | LOW: plan Validation step 2 says `(cached)` for another spelling (Worth a look) | Unchanged (above the Progress marker); the live check below stays corrected | `plan.md` Validation step 2 |
+| 5 | LOW: M14 `lower()` equivalent (Worth a look) | Accepted equivalent | Re-run: survives |
+| 6 | LOW: red WIP commit `d3fefe6` in history (Worth a look) | Accepted, unchanged | — |
+| 7 | LOW: whitespace around the channel not stripped (Worth a look) | Open as Worth a look; decision "b" chose to list spellings, not to loosen the match | `search.py:205` |
+
+## Not checked
+- **Rule 3 (model output on real input):** how the real baseline model now picks a channel, e.g. whether it passes `ARTE.DE` for "bei ARTE". The prompt's meaning is not provable by tests: B10 ("Spell it exactly as one of these:" → "For example one of these:") survives by design. No model call was made.
+- **Rule 3 (third-party API):** whether the service spells the listed channels this way. `config.py:11-12` says the list is "confirmed live for `ZDF` and `ZDF-tivi` only". The prompt now says "Spell it exactly as one of these", so a wrong spelling in the list would steer the baseline into `no hits` under the exact filter, where the substring match used to rescue it.
+- What the real service returns for a channel-scoped query, including its case handling (carried from round 1).
+- No test has an empty-channel hit under a channel filter; read from the code only.
+- The planner path end to end: nothing searches briefs yet.
+- `verify` at the intermediate commits `1170e75`, `5ecd2bf`, `2a19e5a` was not run; only at HEAD.
+- `main` has moved (`e896c94`, §14 appended to `tests/test_cli.py`). `git merge-tree --write-tree main HEAD` is clean; the suite was not run on the merged tree (`deliver` runs verify on it).
+
+## Live check
+- **Owed under** rule 1 (`src/mediathek/baseline.py`, `src/mediathek/cli.py`) and rule 3 (model behaviour on real input; the service's real channel spellings and matching).
+- **Setup:** in `C:/Users/eric/src/mediathek-assistant-wt/13-channel-filter-exact`, network on. Steps 1–5 need no key. Step 6 needs the main checkout's keys, loaded without copying them: prefix it with `set -a && . /c/Users/eric/src/mediathek-assistant/.env && set +a && `.
+- **Steps:**
+  1. `uv run mediathek search Wärmepumpe --channel ZDF --refresh`
+  2. `uv run mediathek search Wärmepumpe --channel ZDF`
+  3. `uv run mediathek search Wärmepumpe --channel zdf`
+  4. `uv run mediathek search Wärmepumpe`
+  5. `uv run mediathek search "van Gogh" --channel ARTE`, then `uv run mediathek search "van Gogh" --channel ARTE.DE --refresh`
+  6. `uv run mediathek ask "Gibt es bei ARTE eine Dokumentation über Vincent van Gogh?"` (eval question q03; expected scope channel `ARTE.DE`)
+- **You should see:**
+  1. Every hit shows channel `ZDF` (no `ZDF-tivi` or `ZDFneo`); the summary reads `N hits (fetched)`, plus `, K on other channels` if the service returned any.
+  2. The same hits and summary, now `(cached)`.
+  3. The same ZDF-only hits, but `(fetched)`: a different spelling is a different cache entry.
+  4. Hits from several channels, and no "on other channels" note.
+  5. `--channel ARTE` gives `0 hits (fetched), K on other channels` with K > 0; `--channel ARTE.DE` lists hits whose channel column reads `ARTE.DE`. If the service spells it differently, the prompt's list is wrong: stop and report it.
+  6. The answer lists at least one van Gogh programme, each item's channel `ARTE.DE`, then `complete` and the stats line, not an empty overview or "nothing found on ARTE". With `--json`, every item's `channel` is `ARTE.DE`. With Langfuse on, the trace's `search` calls show `channel` as `"ARTE.DE"` or null, never `"ARTE"`. A `no hits` reply to a channel-scoped search in the trace is the defect this change meant to fix.
+
+## Verified myself vs. taken on trust
+- **Reviewer:**
+  - HEAD `72adacf…` on `fix/13-channel-filter-exact` in its own worktree; merge-base with `main` `cbac44a`; `main` at `e896c94`, untouched; not pushed; `git status --short` empty at start and end.
+  - `npm run verify` exit 0: kit 375/375, `All checks passed!`, `129 files already formatted`, `Success: no issues found in 39 source files`, `780 passed`.
+  - `npm run check:intent` exit 1: the single owed-live-check error (pasted above).
+  - `npm run sdlc:scan -- --sample-due auto --exclude 13`: `sampled: yes`; not set, because the verdict is not `attest`. If a later round attests, a post-merge full read is due.
+  - Offline payload (throwaway script outside the repo, fake key, no network): as in pass 3.
+  - Bound-tool validation with a stub client: as in pass 3.
+  - `a81d19e`: diff read; same `create_model` arguments.
+  - `git merge-tree --write-tree main HEAD`: exit 0.
+  - Mutants (per-mutant byte backup, clean tree asserted before, `git diff --quiet` non-zero, full `uv run pytest`, restore by copy, `cmp`, clean tree after):
+
+    | Mutant | Target | Result | Killed by |
+    | --- | --- | --- | --- |
+    | B1 placeholder left unfilled | `baseline.py:232` | killed (2) | `test_search_tool_lists_every_configured_channel`, `test_search_tool_lists_exactly_the_overridden_channels` |
+    | B2 `Settings()` instead of `settings` | `baseline.py:232` | killed (1) | `test_search_tool_lists_exactly_the_overridden_channels` |
+    | B3 first name only | `baseline.py:232` | killed (2) | both new tests |
+    | B4 plain `SearchArgs` as args_schema | `baseline.py:250` | killed (2) | both new tests |
+    | B5 separator `","` | `baseline.py:232` | killed (2) | both new tests |
+    | B6 `create_model` without `__base__` | `baseline.py:234` | killed (53) | `test_baseline` suite |
+    | B7 channel default `"ZDF"` | `baseline.py:233` | killed (32) | `test_search_lines_have_the_fields_and_no_url` and others |
+    | **B8 type `str` instead of `str \| None`** | `baseline.py:233` | **survived** | to be killed by the rework |
+    | B9 prompt `{channels}` replaced by a literal | `baseline_tools.md:15` | killed (2) | both new tests |
+    | **B10 prompt reworded ("for example")** | `baseline_tools.md:15` | **survived** | accepted: prompt meaning, the owner's diff read |
+    | M18 CLI `other_channel + skipped` | `cli.py:96` | killed (1) | `test_search_summary_names_every_kind_of_drop_in_order` |
+    | M20 CLI clause after the `before` note | `cli.py:95-98` | killed (1) | same |
+    | M4 channel check removed | `search.py:205` | killed (11) | `test_fetch_then_cache` and others |
+    | **M14 `lower()`** | `search.py:205` | **survived** | accepted equivalent |
+
+  - **Harness incident (reviewer):** its first mutant batch used a backup path that was an existing directory, so `cp` failed and mutants B1, B4 and B6 stacked up in `baseline.py`. It restored the file byte-exactly from `HEAD` (the tree was clean before), discarded those results and re-ran every mutant with a hardened harness. The coordinator confirmed afterwards: `git status --short` and `git diff --stat HEAD` empty at `72adacf`.
+- **Coordinator, re-run** (in the worktree at `72adacf`):
+  - `npm run verify`: `All checks passed!`, `780 passed`. Matches.
+  - `npm run check:intent`: FAIL with only the owed-live-check error; 9 files, 136 lines. Matches.
+  - B8-str-only: SURVIVED (780 passed). Matches.
+  - B10-for-example: SURVIVED (780 passed). Matches.
+  - M14-lower: SURVIVED (780 passed). Matches.
+  - B2-Settings: KILLED by `test_search_tool_lists_exactly_the_overridden_channels` only. Matches.
+  - M18-plus-skipped: KILLED by `test_search_summary_names_every_kind_of_drop_in_order`. Matches.
+  - M20-after-before: KILLED by the same test. Matches.
+  - Each restored by copy and asserted identical; `git status --short` clean afterwards.
+- **Taken on trust:** the owner's decision "b" and the plan amendments (`221f782`, `4d8047d`), as recorded in the commits and in `plan.md`.
+
+**Mutants a rework is expected to kill:** B8 (`src/mediathek/baseline.py:233`). **Accepted survivors:** B10 (prompt wording) and M14 (equivalent).
+
+# Round 1 (history)
+
+- verdict: rework
+- tier: attested
+- reviewed-commit: cb947ac306d39c66f69254af282b9b5135c6ae96
+- round: 1
+- sampled: no
+- run: auto
+- live-check: owed
 
 ## Passes
 | # | Pass | Result |
