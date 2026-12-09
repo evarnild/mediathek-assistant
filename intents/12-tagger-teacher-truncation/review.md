@@ -160,6 +160,32 @@ full suite (660), restored by copy and asserted byte-identical.
 Nit, carried: `label.py:157` and `:160` repeat `append_jsonl(dropped_path,
 {**meta, "raw": reply.text})`.
 
+## KonMari check
+
+KonMari base `5ab18bb`; record `fcd199b`, `outcome: kept`. Tidied: `f13ea99`
+(the cut-off and schema-failure branches share one `if label is None:` with
+one dropped-line write).
+
+- **Coordinator, re-run:** `npm run verify` exit 0 at `fcd199b`: ruff all
+  checks passed, mypy no issues in 35 source files, 660 passed (same as the
+  review).
+- **Coordinator, re-run:** `npm run check:intent`: only the owed live check.
+- **Coordinator, re-run mutants on the moved lines** (full suite each,
+  restored by copy, `git status --short` clean after): M24 (dropped line
+  without `raw`) KILLED by test_label_run_drops_failures_and_counts and
+  test_cut_off_reply_is_told_apart_from_a_schema_failure; S9 (`cut_off` not
+  raised) KILLED (3 failed); S19 (`if False:` for the cut-off branch) KILLED
+  (3 failed); M25 (cut-off also counted as dropped) KILLED (2 failed). All
+  still killed.
+- **Coordinator, re-run:** `git merge-tree --write-tree main HEAD` exit 0:
+  merges cleanly with `main` (`efc7ab3`).
+- **Reviewer's read** of `5ab18bb..HEAD`: keep. Within reach (label_run's
+  branch only); no behaviour change (`was_cut` implies `label is None`, so
+  counters, the single write and its contents are unchanged, and a
+  max_tokens reply that parses is still labelled); no test, dependency or
+  suppression change; serves principle 5; `konmari.md` lists exactly
+  `f13ea99`.
+
 # Round 1 (history)
 
 - verdict: rework
