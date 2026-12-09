@@ -526,3 +526,23 @@ def test_question_limit() -> None:
 def test_approval_is_one_of_three() -> None:
     with pytest.raises(ValidationError):
         GraphState(question="q", today=date(2026, 12, 9), approval="maybe")
+
+
+def test_loop_count_cannot_be_negative() -> None:
+    assert GraphState(question="q", today=date(2026, 12, 9), loop_count=0)
+    with pytest.raises(ValidationError):
+        GraphState(question="q", today=date(2026, 12, 9), loop_count=-1)
+
+
+@pytest.mark.parametrize("field", ["model_calls", "input_tokens", "output_tokens"])
+def test_a_tally_field_cannot_be_negative(field: str) -> None:
+    assert Tally(**{field: 0}).model_dump()[field] == 0
+    with pytest.raises(ValidationError):
+        Tally(**{field: -1})
+
+
+def test_a_brief_with_an_extra_key_is_a_problem_at_that_key() -> None:
+    data = plan_data(brief_data(), brief_data(mood="happy"))
+    problems = validate_plan(data, max_briefs=5, channels=CHANNELS)
+    assert isinstance(problems, list)
+    assert [line.split(": ")[0] for line in problems] == ["briefs.1.mood"]
