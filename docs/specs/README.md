@@ -12,7 +12,7 @@ of the § that builds the outline step, or says "not started".
 | 1.3 | `baseline.py` and `cli.py` | [§4](../../intents/4-single-agent-baseline/spec.md) |
 | 1.4 | `evals/questions.yaml` | [§5](../../intents/5-eval-questions/spec.md) |
 | 2.1 | `state.py` and planner | [§8](../../intents/8-graph-state-and-planner/spec.md) |
-| 2.2 | `search_worker` with `Send` fan-out | not started |
+| 2.2 | `search_worker` with `Send` fan-out | [§9](../../intents/9-search-workers/spec.md) |
 | 2.3 | `subtitle_reader` and `synthesiser` | not started |
 | 2.4 | Langfuse tracing per node, cost tally | not started |
 | 3.1 | Verifier with loop limit | not started |
