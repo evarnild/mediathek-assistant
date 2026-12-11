@@ -3,11 +3,86 @@
 
 verdict: escalate
 tier: reviewed
-reviewed-commit: 1d17d67a417eafae827f0e893e1f690805ae74ef
-round: 3
+reviewed-commit: 7f00a4c965eee089fafc63d8ca8a2dae08f06116
+round: 4
 sampled: no
-run: auto
+run: manual
 live-check: owed
+
+**Summary.** A re-review after a rebase, nothing else. The coordinator rebased the branch onto `main` at `e896c94` after round 3, which took round 3's `reviewed-commit` (`1d17d67`) off the branch, so `deliver` asked for a new round. `git range-diff` shows commits 1–20 unchanged (`=`). The branch's diff in `src/`, `tests/` and `docs/` is identical to round 3's, except for hunk offsets in `tests/test_cli.py` (§14's tests on `main`). `verify` is green (782 passed: round 3's 781 plus §14's test). The whole round-3 mutant table was re-run on the rebased HEAD, with the same result for every mutant. There is no new finding, and round 3's three LOWs carry over. The tier is Reviewed, so the verdict is **escalate**. The owner reads the diff and runs the live check, records `live_checked:`, then `/deliver 13`.
+
+## Passes
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass (no change since round 3 apart from the rebase) |
+| 2 | Type check | pass (FAIL only on the owed live check, the owner's to clear) |
+| 3 | Behaviour against the spec (fix reproduction) | pass (M4 re-run: 11 tests fail without the filter) |
+| 4 | Tests prove the behaviour, not only pass | pass (9 mutants re-run, same results) |
+| 5 | Conventions | pass (unchanged code) |
+| 6 | Numbers in prose | pass |
+| 7 | Documentation | pass |
+| 8 | Guardrails and hygiene | pass (round 3's Worth a look carried) |
+| 9 | Repository-specific footguns | pass (no model settings touched) |
+| 10 | Architecture | pass (round 3's Worth a look carried) |
+
+**Tier: reviewed.** The path table (`src/mediathek/prompts/baseline_tools.md`, `src/mediathek/config.py`) and `review_tier: reviewed` in `metadata.yml`. Nothing lowers it.
+
+**Pass 1, the rebase.** Old merge-base `cbac44a`, new `e896c94`. Of the 24 commits, the first 20 are identical in `git range-diff`. The last four are round 3's bookkeeping: `ec6e791` review round 3, `8d5aee6` the KonMari record, `06c4219` the KonMari check, `7f00a4c` the auto stop. KonMari tidied nothing (`outcome: nothing to tidy`), so no code commit follows the review. Comparing `git diff <merge-base> <tip> -- src tests docs` before and after the rebase: the only difference is two hunk headers in `tests/test_cli.py`.
+
+## Type check
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 13, fix)
+  error: A live check is owed and not recorded. Do the steps in intents/13-channel-filter-exact/review.md → ## Live check, then set live_checked: <date> in intents/13-channel-filter-exact/metadata.yml.
+  note:  9 file(s), 155 line(s) changed outside intents/.
+```
+The only error is the owed live check (the review skill, step 1), which is the owner's to clear. It is not rework. 9 files and 155 lines, as in round 3.
+
+## Findings
+- No new finding.
+- Round 3's three LOWs carry over unchanged, each Worth a look: the vacuous `startswith("error")` assertion (`tests/test_baseline.py`, the null-channel test); the red intermediate commit (now `65772fa`, fixed by `bdd9a67`); and the raw `{channels}` template with the repeated join (`baseline.py`, `nodes.py`).
+
+## Not checked
+- Everything in round 3's Not-checked list still holds: the real model's channel choice (B10 survives by design), the service's real channel spellings, an empty-channel hit under a filter, the planner path end to end, and `verify` at intermediate commits.
+- `main` is 6 commits ahead of the branch: §9's intent artefacts, `intents/` and `docs/specs/README.md` only, with no `src/` change. `git merge-tree --write-tree main HEAD` exits 0. The suite was not run on the merged tree; `deliver` runs `verify` there.
+
+## Live check
+Unchanged from round 3: the steps in `# Round 3 (history)` → `## Live check`. They are owed under rule 1 (`baseline.py`, `cli.py`) and rule 3 (model behaviour on real input, and the service's channel spellings). The rebase changed no behaviour, so a live check the owner ran on the round-3 code covers this round.
+
+## Verified myself vs. taken on trust
+- **Coordinator, re-run** (in the worktree at `7f00a4c`):
+  - `npm run verify` exit 0: kit 375/375; `All checks passed!`; `131 files already formatted`; `Success: no issues found in 39 source files`; `782 passed`.
+  - `npm run check:intent`: FAIL with only the owed-live-check error; 9 files, 155 lines.
+  - `git range-diff cbac44a..1d17d67 e896c94..HEAD`: 20 commits `=`, and 4 new bookkeeping commits.
+  - The `src`/`tests`/`docs` diff before and after the rebase: identical except two hunk headers in `tests/test_cli.py`.
+  - `git merge-tree --write-tree main HEAD`: exit 0.
+  - `npm run sdlc:scan -- --sample-due manual --exclude 13`: `sampled: no` (the 1st attested manual change).
+  - Mutants: backup by copy to a temp file, pattern count exactly 1, full `uv run pytest`, restore by copy, `git status --short` clean before and after:
+
+    | Mutant | Result | Killed by | Round 3 |
+    | --- | --- | --- | --- |
+    | B8 `str` instead of `str \| None` | killed (1 failed) | `test_search_accepts_a_null_channel_and_sends_no_channel_query` | same |
+    | B10 "For example one of these:" | survived (782 passed) | accepted: prompt wording | same |
+    | M14 `lower()` | survived (782 passed) | accepted equivalent | same |
+    | B1 placeholder unfilled | killed (2) | both channel-list tests | same |
+    | B2 `Settings()` | killed (1) | `test_search_tool_lists_exactly_the_overridden_channels` | same |
+    | B4 plain `SearchArgs` | killed (2) | both channel-list tests | same |
+    | M4 channel check removed | killed (11) | `test_fetch_then_cache` and 10 others | same |
+    | M18 `other_channel + skipped` | killed (1) | `test_search_summary_names_every_kind_of_drop_in_order` | same |
+    | M20 clause order | killed (1) | same test | same |
+- **Taken on trust:** round 3's passes 5–10 on the unchanged code; the owner's decision "b" and the plan amendments, as recorded.
+
+# Round 3 (history)
+
+- verdict: escalate
+- tier: reviewed
+- reviewed-commit: 1d17d67a417eafae827f0e893e1f690805ae74ef
+- round: 3
+- sampled: no
+- run: auto
+- live-check: owed
 
 **Summary.** Round 2's only finding is resolved: mutant B8 is now killed, and only by the new test `test_search_accepts_a_null_channel_and_sends_no_channel_query`. No finding needs rework or a decision; no CRITICAL or HIGH finding. The tier is Reviewed, so the verdict is **escalate**: the owner reads the diff, does the live check, records `live_checked:`, then `/deliver 13`. `verify` is green (781 passed); `check:intent` fails only on the owed live check, the owner's to clear. Every mutant on a changed behavioural line is killed except two accepted survivors: B10 (prompt wording) and M14 (`lower()`, equivalent).
 
