@@ -9,7 +9,7 @@ review_tier: reviewed    # likely ships a model prompt (prompts/**); sends queri
 # an agent recorded it on your request. Leave empty until passed.
 intent_accepted: 2026-12-09 by-agent    # owner: "yes to 9"
 spec_accepted: 2026-12-11 by-agent    # owner: "yes" to the spec stop — feature only
-plan_approved:           # feature, fix, refactor
+plan_approved: 2026-12-11 by-agent    # auto: owner "/auto 9" (auto_authorized 2026-12-11) — feature, fix, refactor
 live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
