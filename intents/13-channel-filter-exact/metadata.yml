@@ -2,14 +2,14 @@
 id: 13
 slug: channel-filter-exact
 type: fix
-status: in-review
+status: done
 title: The channel filter also returns other channels whose name contains it (ZDF → ZDF-tivi)
 review_tier: reviewed    # raised: the owner's decision (b) changes prompts/baseline_tools.md
 intent_accepted: 2026-12-09 by-agent    # owner: "yes to 13 and 14"
 spec_accepted:           # feature only
 plan_approved: 2026-12-09 by-agent    # auto: owner "/auto 13" (auto_authorized 2026-12-09)
 live_checked: 2026-12-12 by-agent    # owner: "13 live checked"
-merged:                  # merge commit hash
+merged: f1ec551    # 2026-12-12, merged by Claude on the owner's explicit request in chat
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-09 by-agent    # owner: "b /auto 13 /deliver 14" (decision b on the round-1 finding)
 auto_round: 3
