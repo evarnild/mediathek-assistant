@@ -385,7 +385,7 @@ class WorkerResult(_Frozen):
     gaps: tuple[str, ...] = ()  # each starts `worker <brief>: `
     searches: Annotated[int, Field(ge=0, le=2)] = 0  # queries sent
     candidates: Annotated[int, Field(ge=0)] = 0  # distinct hits returned
-    unsupported: Annotated[int, Field(ge=0)] = 0  # unknown ids, links removed
+    unsupported: Annotated[int, Field(ge=0)] = 0  # unknown ids, links, emptied why
 
     @model_validator(mode="after")
     def _no_id_twice(self) -> "WorkerResult":

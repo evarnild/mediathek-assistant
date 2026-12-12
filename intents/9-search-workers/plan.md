@@ -232,7 +232,7 @@ this line is the implementer's to edit. -->
 
 Commits: worker settings; condensed result models, reducer, candidates and result building;
 the search worker node, prompt and model; the `Send` fan-out; `mediathek research` (hashes in
-`git log feat/9-search-workers`). Tests: kit 375, pytest 842 (was 790; +52), ruff, format and
+`git log feat/9-search-workers`). Tests: kit 375, pytest 842 (was 782 at the merge-base 0d325da; +60), ruff, format and
 mypy clean; `check:intent` PASS.
 
 Divergences and choices the plan left open:
@@ -250,4 +250,16 @@ Divergences and choices the plan left open:
 - `research` prints a worker's gaps as `- <gap>` lines; stats line has no model name (two models).
 - Mutants run (all caught): reducer unsorted, dedupe last-wins, confidence not forced to low,
   budget `>=`, tally dropped from `Send`. Not run: a serial-graph mutant for the barrier test.
+
+### 2026-12-12 - review round 1 rework (implementer)
+
+Commit: see `git log` ("§9: review round 1 rework"). Tests: pytest 847 (was 842; +5 new tests, 5 existing tests extended), kit 375. Each finding, the test that kills its mutant (all re-run, each now fails the suite):
+- S19 (`subtitle_url` not copied): `test_worker_result_copies_every_field_from_the_hit` now uses a hit with a subtitle URL.
+- N12 (size override): `test_the_configured_search_size_reaches_the_client` (size 7).
+- N5c-N5f (brief lines): `test_the_message_holds_the_brief_...` (`any` lines) and `test_the_message_names_the_briefs_channel_and_since`.
+- S10 (`why` limit): `test_a_why_over_200_characters_is_an_invalid_reply_and_gets_the_retry`.
+- C6, C9 (plan gaps): `test_research_prints_the_plans_gaps_after_the_workers_and_before_the_stats`. No planner reply yields a plan plus a gap (an over-long plan is invalid, not cut), so the test adds the gap to the final state by wrapping `graph.run_graph`.
+- C1, C3, C4b (cleaning): `test_research_cleans_film_list_and_model_text` now has an ESC in the goal, the hit URL and a worker gap.
+- N29 (300-char cut): `test_the_no_valid_result_gap_is_cut_at_300_characters`.
+- README lists `research`; the `unsupported` field comment, the graph docstring wrap and the barrier test comment are fixed. `state.py` stays at 499 lines.
 

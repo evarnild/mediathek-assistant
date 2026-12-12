@@ -190,7 +190,7 @@ def test_the_workers_run_at_the_same_time() -> None:
     final = run_graph(
         QUESTION, Settings(), plan_model(*NAMES), today=TODAY, workers=(worker_model(), client)
     )
-    # A serial graph would break the barrier at its timeout and every search would fail.
+    # A serial graph fails earlier: the barrier times out and BrokenBarrierError propagates.
     assert [r.gaps for r in final.worker_results] == [(), (), ()]
     assert all(r.hits for r in final.worker_results)
 

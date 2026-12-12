@@ -68,8 +68,7 @@ def run_graph(
 
     Everything runs inside one parent run named `mediathek-graph`, with the question as its
     input, so a trace shows the planner, and with workers each `search_worker`, and their model
-    calls
-    nested under it (B11, B12).
+    calls nested under it (B11, B12).
     """
     graph = build_graph(model, settings, workers)
 

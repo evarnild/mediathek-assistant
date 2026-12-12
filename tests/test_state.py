@@ -648,7 +648,15 @@ def worker(pool: list[Hit], r: WorkerReply, gaps: tuple[str, ...] = ()) -> Worke
 
 
 def test_worker_result_copies_every_field_from_the_hit() -> None:
-    pool = [hit("a", title="Echt", channel="ZDF", duration_s=99, url_subtitle=None)]
+    pool = [
+        hit(
+            "a",
+            title="Echt",
+            channel="ZDF",
+            duration_s=99,
+            url_subtitle="https://example.invalid/s.xml",
+        )
+    ]
     r = WorkerReply.model_validate(
         {
             "hits": [{"id": "a", "why": "gut", "title": "FAKE", "url": "https://evil.example"}],
@@ -660,7 +668,7 @@ def test_worker_result_copies_every_field_from_the_hit() -> None:
     assert (only.title, only.channel, only.duration_s) == ("Echt", "ZDF", 99)
     assert only.broadcast_at == HIT.broadcast_at
     assert only.url == HIT.url_website
-    assert only.subtitle_url is None
+    assert only.subtitle_url == pool[0].url_subtitle == "https://example.invalid/s.xml"
     assert only.why == "gut"
     assert (built.brief, built.searches, built.candidates) == (2, 1, 1)
     assert built.gaps == ("worker 2: g",)

@@ -11,7 +11,8 @@ import pytest
 
 from fakes import FakeChatModel, KeyedChatModel, reply, scripted
 from harness import SUBTITLES, MockClientFactory, fixture_response
-from mediathek.api import MediathekClient
+from mediathek import graph
+from mediathek.api import MediathekClient, RequestFailed
 from mediathek.baseline import BaselineError, BaselineRun, RunStats
 from mediathek.cli import HONESTY_LINE, main
 from mediathek.config import Settings
@@ -1129,7 +1130,7 @@ def test_search_summary_names_every_kind_of_drop_in_order(
 # -- mediathek research (§9: B13-B15, AC8) ---------------------------------------------------
 
 
-def research_hit(hit_id: str, title: str = "Leuchtturm-Doku") -> Hit:
+def research_hit(hit_id: str, title: str = "Leuchtturm-Doku", url: str | None = None) -> Hit:
     return Hit(
         id=hit_id,
         channel="NDR",
@@ -1138,7 +1139,7 @@ def research_hit(hit_id: str, title: str = "Leuchtturm-Doku") -> Hit:
         description="d",
         broadcast_at=datetime(2024, 5, 6, 20, 15, tzinfo=UTC),
         duration_s=2700,
-        url_website=f"https://example.invalid/{hit_id}",
+        url_website=url or f"https://example.invalid/{hit_id}",
         url_subtitle=None,
     )
 
@@ -1289,13 +1290,18 @@ def test_research_cleans_film_list_and_model_text(
     researching: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     dirty_title = f"Titel{ESC}[2J{CSI}x"
+    dirty_url = f"https://example.invalid/u{ESC}[2J"
     answer = worker_answer("h-doku", f"Weil{ESC}[31m so{CSI}!")
+    brief = {**PLAN_BRIEFS[0], "goal": f"Ziel{ESC}[2J{CSI}y"}
 
     def setup() -> None:
-        client = researching(workers=KeyedChatModel(by_key={"goal:": answer}))
+        planner = scripted(reply(("Plan", {"briefs": [brief]})))
+        client = researching(planner, KeyedChatModel(by_key={"goal:": answer}))
 
         def search(query: SearchQuery) -> SearchResult:
-            hit = research_hit("h-doku", dirty_title)
+            if query.terms == brief["terms_en"]:
+                raise RequestFailed(1, f"down{ESC}[2J{CSI}z")
+            hit = research_hit("h-doku", dirty_title, dirty_url)
             return SearchResult(
                 query=query, hits=(hit,), skipped=0, filtered_out=0, total=None, from_cache=False
             )
@@ -1308,12 +1314,41 @@ def test_research_cleans_film_list_and_model_text(
     assert ESC not in out
     assert CSI not in out
     assert "Titel[2Jx" in out
+    assert "https://example.invalid/u[2J" in out
     assert "    Weil[31m so!" in out
+    assert "Worker 1: Ziel[2Jy" in out
+    assert "down[2Jz" in out
     setup()
     assert main(["research", "q", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["workers"][0]["hits"][0]["title"] == "Titel[2Jx"
     assert data["workers"][0]["hits"][0]["why"] == "Weil[31m so!"
+    assert data["workers"][0]["hits"][0]["url"] == "https://example.invalid/u[2J"
+    assert "down[2Jz" in data["workers"][0]["gaps"][0]
+    assert data["plan"][0]["goal"] == "Ziel[2Jy"
+
+
+def test_research_prints_the_plans_gaps_after_the_workers_and_before_the_stats(
+    researching: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # No planner reply yields both a plan and a gap today, so the gap is added to the final state.
+    gap = "planner: a made-up gap"
+    real = graph.run_graph
+    monkeypatch.setattr(
+        "mediathek.graph.run_graph",
+        lambda *a, **k: real(*a, **k).model_copy(update={"plan_gaps": (gap,)}),
+    )
+    researching()
+    assert main(["research", "q"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    at = lines.index("Gaps:")
+    assert lines[at + 1] == f"- {gap}"
+    assert lines.index("Worker 2: Find reports") < at
+    assert re.fullmatch(r"3 model calls.*", lines[at + 2])
+    assert lines[-1] == HONESTY_LINE
+    researching()
+    assert main(["research", "q", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["gaps"] == [gap]
 
 
 def test_plan_builds_no_client_and_no_worker_model(

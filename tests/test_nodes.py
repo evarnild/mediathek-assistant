@@ -490,11 +490,48 @@ def test_the_message_holds_the_brief_and_the_framed_candidates_not_the_question(
     text = texts(human)
     assert "goal: Hitze im Sommer" in text
     assert "expected: Expect 1" in text
+    assert "terms (German): Hitzewelle" in text
+    assert "terms (English): heatwave" in text
+    assert "channel: any" in text
+    assert "since: any" in text
     assert '<tool_result tool="search">' in text
     assert all(hit_id in text for hit_id in IDS)
     assert "Frage?" not in text
     assert model.calls[0].tools == ["WorkerReply"]
     assert model.calls[0].tool_choice is None
+
+
+def test_the_message_names_the_briefs_channel_and_since() -> None:
+    model = scripted(worker_reply((IDS[0], "x")))
+    work(model, worker_task=task(channel="ZDF", since=date(2020, 1, 31)))
+    text = texts(model.calls[0].messages[1])
+    assert "channel: ZDF" in text
+    assert "since: 2020-01-31" in text
+    assert "channel: any" not in text
+    assert "since: any" not in text
+
+
+def test_the_configured_search_size_reaches_the_client() -> None:
+    client = searcher()
+    work(scripted(worker_reply((IDS[0], "x"))), client, Settings(worker_search_size=7))
+    assert {q.size for q in client.queries} == {7}
+
+
+def test_a_why_over_200_characters_is_an_invalid_reply_and_gets_the_retry() -> None:
+    model = scripted(worker_reply((IDS[0], "w" * 201)), worker_reply((IDS[0], "w" * 200)))
+    (result,) = work(model)["worker_results"]
+    assert len(model.calls) == 2
+    assert "hits.0.why" in texts(model.calls[1].messages[-1])
+    assert len(result.hits[0].why) == 200
+    assert result.gaps == ()
+
+
+def test_the_no_valid_result_gap_is_cut_at_300_characters() -> None:
+    bad = {"hits": [{"id": "a", "why": 5}] * 50, "confidence": "high"}  # 50 problems
+    model = scripted(reply(("WorkerReply", bad)), reply(("WorkerReply", bad)))
+    (result,) = work(model)["worker_results"]
+    prefix = "worker 1: no valid result after 2 attempts: "
+    assert len(result.gaps[0]) == len(prefix) + 300
 
 
 def test_hit_fields_come_from_the_candidate_not_the_models_reply() -> None:
