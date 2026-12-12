@@ -3,18 +3,19 @@ import io
 import json
 import re
 import sys
+from datetime import UTC, datetime
 from typing import Any, Self
 
 import httpx
 import pytest
 
-from fakes import FakeChatModel, reply, scripted
+from fakes import FakeChatModel, KeyedChatModel, reply, scripted
 from harness import SUBTITLES, MockClientFactory, fixture_response
 from mediathek.api import MediathekClient
 from mediathek.baseline import BaselineError, BaselineRun, RunStats
 from mediathek.cli import HONESTY_LINE, main
 from mediathek.config import Settings
-from mediathek.search import MediathekError
+from mediathek.search import Hit, MediathekError, SearchQuery, SearchResult
 from mediathek.state import Answer, GraphState
 from mediathek.subtitles import Cue, SubtitleError, Subtitles, SubtitlesUnavailable
 
@@ -1123,3 +1124,205 @@ def test_search_summary_names_every_kind_of_drop_in_order(
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 2
     assert lines[-1] == "1 hits (fetched), 1 skipped, 1 on other channels, 1 before 2026-12-01"
+
+
+# -- mediathek research (§9: B13-B15, AC8) ---------------------------------------------------
+
+
+def research_hit(hit_id: str, title: str = "Leuchtturm-Doku") -> Hit:
+    return Hit(
+        id=hit_id,
+        channel="NDR",
+        topic="Küste",
+        title=title,
+        description="d",
+        broadcast_at=datetime(2024, 5, 6, 20, 15, tzinfo=UTC),
+        duration_s=2700,
+        url_website=f"https://example.invalid/{hit_id}",
+        url_subtitle=None,
+    )
+
+
+class ResearchClient:
+    """A stand-in for the client: a context manager answering every query with one hit."""
+
+    def __init__(self) -> None:
+        self.queries: list[SearchQuery] = []
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def search(self, query: SearchQuery) -> SearchResult:
+        self.queries.append(query)
+        hit = research_hit("h-doku" if "Dokumentation" in query.terms else "h-report")
+        return SearchResult(
+            query=query, hits=(hit,), skipped=0, filtered_out=0, total=None, from_cache=False
+        )
+
+
+def worker_answer(hit_id: str, why: str, tokens: tuple[int, int] = (200, 40)) -> Any:
+    hit = {"id": hit_id, "why": why}
+    return reply(("WorkerReply", {"hits": [hit], "confidence": "medium"}), tokens=tokens)
+
+
+@pytest.fixture
+def researching(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Swap the models and the client: a scripted planner, a keyed worker model, a fake client."""
+
+    def setup(
+        planner: FakeChatModel | None = None, workers: KeyedChatModel | None = None
+    ) -> ResearchClient:
+        client = ResearchClient()
+        keyed = workers or KeyedChatModel(
+            by_key={
+                "goal: Find documentaries": worker_answer("h-doku", "Eine Doku."),
+                "goal: Find reports": worker_answer("h-report", "Ein Bericht."),
+            }
+        )
+        plan = planner or scripted(reply(("Plan", {"briefs": PLAN_BRIEFS}), tokens=(120, 30)))
+        monkeypatch.setattr("mediathek.nodes.planner_model", lambda settings: plan)
+        monkeypatch.setattr("mediathek.nodes.worker_model", lambda settings: keyed)
+        monkeypatch.setattr("mediathek.cli._make_client", lambda settings: client)
+        return client
+
+    return setup
+
+
+def test_research_prints_the_plan_the_workers_the_stats_and_the_honesty_line(
+    researching: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = researching()
+    assert main(["research", "Gibt es etwas über Leuchttürme?"]) == 0
+    out = capsys.readouterr()
+    lines = out.out.splitlines()
+    assert lines[0] == "Gibt es etwas über Leuchttürme?"
+    assert lines[1] == "1. Find documentaries about lighthouses"
+    assert lines[12] == "   expect: News items"
+    assert lines[13:] == [
+        "Worker 1: Find documentaries about lighthouses",
+        "confidence: medium",
+        "2024-05-06 | NDR | 45:00 | Leuchtturm-Doku | https://example.invalid/h-doku",
+        "    Eine Doku.",
+        "Worker 2: Find reports",
+        "confidence: medium",
+        "2024-05-06 | NDR | 45:00 | Leuchtturm-Doku | https://example.invalid/h-report",
+        "    Ein Bericht.",
+        lines[21],
+        HONESTY_LINE,
+    ]
+    assert re.fullmatch(r"3 model calls, 520\+110 tokens, 4 searches, \d+\.\d s", lines[21])
+    assert out.err == ""
+    assert len(client.queries) == 4
+
+
+def test_research_prints_a_workers_gaps(
+    researching: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    keyed = KeyedChatModel(by_key={"": reply(text="prose")})
+    researching(workers=keyed)
+    assert main(["research", "q"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "confidence: low" in lines
+    assert any(line.startswith("- worker 1: no valid result after 2 attempts") for line in lines)
+
+
+def test_research_json(researching: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    researching()
+    assert main(["research", "q", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert set(data) == {"plan", "workers", "gaps", "stats"}
+    assert data["plan"] == PLAN_BRIEFS
+    assert [w["brief"] for w in data["workers"]] == [1, 2]
+    assert data["workers"][0]["hits"][0]["id"] == "h-doku"
+    assert data["gaps"] == []
+    assert data["stats"]["searches"] == 4
+    assert data["stats"]["model_calls"] == 3
+
+
+def test_research_with_an_empty_plan_exits_1(
+    researching: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    researching(scripted(TimeoutError("slow")))
+    assert main(["research", "q"]) == 1
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert (
+        out.err.splitlines()[0] == "research failed: planner: model call failed: TimeoutError: slow"
+    )
+    assert "Traceback" not in out.err
+
+
+def test_research_without_a_key_stops_before_the_client(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def forbidden(settings: Settings) -> Any:
+        raise AssertionError("no client may be built without a key")
+
+    monkeypatch.setattr("mediathek.cli._make_client", forbidden)
+    assert main(["research", "q"]) == 1
+    err = capsys.readouterr().err
+    assert err == "research failed: ANTHROPIC_API_KEY is not set (see .env.example)\n"
+
+
+def test_research_invalid_settings_exit_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEDIATHEK_WORKER_SEARCH_SIZE", "99")
+    assert main(["research", "q"]) == 1
+    assert capsys.readouterr().err.startswith("research failed: invalid setting worker_search_size")
+
+
+def test_research_with_a_bad_question_fails_cleanly(
+    researching: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    researching(scripted())
+    assert main(["research", ""]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("research failed: question: ")
+    assert "Traceback" not in err
+
+
+def test_research_cleans_film_list_and_model_text(
+    researching: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    dirty_title = f"Titel{ESC}[2J{CSI}x"
+    answer = worker_answer("h-doku", f"Weil{ESC}[31m so{CSI}!")
+
+    def setup() -> None:
+        client = researching(workers=KeyedChatModel(by_key={"goal:": answer}))
+
+        def search(query: SearchQuery) -> SearchResult:
+            hit = research_hit("h-doku", dirty_title)
+            return SearchResult(
+                query=query, hits=(hit,), skipped=0, filtered_out=0, total=None, from_cache=False
+            )
+
+        client.search = search
+
+    setup()
+    assert main(["research", "q"]) == 0
+    out = capsys.readouterr().out
+    assert ESC not in out
+    assert CSI not in out
+    assert "Titel[2Jx" in out
+    assert "    Weil[31m so!" in out
+    setup()
+    assert main(["research", "q", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["workers"][0]["hits"][0]["title"] == "Titel[2Jx"
+    assert data["workers"][0]["hits"][0]["why"] == "Weil[31m so!"
+
+
+def test_plan_builds_no_client_and_no_worker_model(
+    planning: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def forbidden(*args: Any) -> Any:
+        raise AssertionError("plan must not build a client or a worker model")
+
+    monkeypatch.setattr("mediathek.cli._make_client", forbidden)
+    monkeypatch.setattr("mediathek.nodes.worker_model", forbidden)
+    planning()
+    assert main(["plan", "q"]) == 0
