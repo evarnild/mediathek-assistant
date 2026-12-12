@@ -1,13 +1,143 @@
 <!-- generated-by: mediathek-assistant/review@0.3.0 -->
 # §9 review — Search workers: each brief runs in parallel and returns a condensed result
 
-verdict: rework
+verdict: escalate
 tier: reviewed
-reviewed-commit: 67b322a9ddb1414abed85364a6ce08b477e066b7
-round: 1
+reviewed-commit: 895f1d9eab9901b826e43bf293f891adc15da34a
+round: 2
 sampled: no
 run: auto
 live-check: owed
+
+**Summary.** The rework (`b57cd25`) resolves every round-1 finding, the nine that needed rework and the three "Worth a look" items:
+- Each of the 13 targeted mutants is now killed by the new or extended test the rework names, and so are 7 new mutants on the same lines.
+- Only round 1's accepted survivors remain.
+- `verify` is green (847 passed). `check:intent`'s only error is the owed live check, which is the owner's to clear.
+- No new finding needs rework or a decision. Two LOW items are Worth a look.
+
+The tier is Reviewed, so the verdict is **escalate**: the owner reads the diff, runs the live check, records `live_checked:`, then `/deliver 9`.
+
+**Tier: reviewed.** Set by input 1 (paths): `src/mediathek/prompts/search_worker.md`, `src/mediathek/config.py`, `.env.example`. Input 2 (`review_tier: reviewed`) agrees. Input 3 adds nothing, since there is no CRITICAL or HIGH finding this round. `sdlc:scan --sample-due auto --exclude 9` gives `sampled: no`, which is moot because the verdict is not attest.
+
+## Passes
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass: the rework touches only tests, README, two comments, one docstring and Progress |
+| 2 | Type check | pass (FAIL only on the owed live check, the owner's to clear) |
+| 3 | Behaviour against the spec | pass (1 Worth a look: B13 item 3 is unreachable today) |
+| 4 | Tests prove the behaviour | pass: 13 targeted mutants and 7 new ones killed; only accepted survivors remain |
+| 5 | Conventions | pass |
+| 6 | Numbers in prose | pass |
+| 7 | Documentation | pass: README lists `research` |
+| 8 | Guardrails and hygiene | pass |
+| 9 | Repository-specific footguns | pass (the payload test stands, unchanged) |
+| 10 | Architecture | pass (Worth a look: `state.py` at 499 lines) |
+
+## Type check
+```
+type-check: FAIL (intent 9, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/9-search-workers/review.md → ## Live check, then set live_checked: <date> in intents/9-search-workers/metadata.yml.
+  note:  16 file(s), 1438 line(s) changed outside intents/.
+```
+The only error is the owed live check, which round 1 set. It is the owner's to clear and is not rework (the review skill, step 1).
+
+## Round-1 findings: resolution
+| Round-1 finding | Resolved | Evidence | Mutant (full suite) |
+| --- | --- | --- | --- |
+| HIGH `subtitle_url` (`state.py:465`) | yes | `test_worker_result_copies_every_field_from_the_hit` gives the hit a `url_subtitle` and asserts it is copied | S19 killed |
+| HIGH `worker_search_size` (`nodes.py:248`) | yes | new `test_the_configured_search_size_reaches_the_client` (size 7) | N12, new N12b killed |
+| HIGH the brief's terms, channel and since (`nodes.py:200-203`) | yes | the message test asserts both terms lines, `channel: any`, `since: any`; new `test_the_message_names_the_briefs_channel_and_since` (`ZDF`, `2020-01-31`) | N5c, N5d killed (1); N5e, N5f killed (2); new N5g, N5h killed |
+| MEDIUM the 200-character `why` cap (`state.py:416`) | yes | new `test_a_why_over_200_characters_is_an_invalid_reply_and_gets_the_retry` | S10, new S10b killed |
+| MEDIUM plan gaps in `research` (`cli.py:401`, `:396`) | yes, on an injected state (Worth a look below) | new `test_research_prints_the_plans_gaps_after_the_workers_and_before_the_stats` | C6, C9, new C6b killed |
+| MEDIUM cleaning of URL, goal, worker gaps (`cli.py:332`, `:341`, `:344`) | yes | `test_research_cleans_film_list_and_model_text`, text and JSON | C3, C1, C4b killed |
+| LOW the 300-character cut of the final gap (`nodes.py:291`) | yes | new `test_the_no_valid_result_gap_is_cut_at_300_characters` | N29 killed |
+| LOW README | yes | `README.md:21` | n/a |
+| LOW Progress number | yes | "842 (was 782 at the merge-base 0d325da; +60)", plus a rework entry (847) | n/a |
+| Worth a look: the barrier comment, the `unsupported` comment, the docstring wrap | yes | all three fixed | n/a |
+
+**Finding 5's deviation, checked.** The implementer says no planner reply can yield a non-empty plan *with* a plan gap, so its test wraps `graph.run_graph` to inject `plan_gaps`. That is correct:
+- `make_planner` (`nodes.py:129-162`) returns `"plan_gaps": ()` on the only path that yields a plan, and every gap path returns `"plan": ()`.
+- §8 B2 makes an over-long plan invalid, not cut.
+- An empty plan in `research` goes to stderr (`cli.py:390-391`).
+
+The test proves what B13 asks of the CLI: placement, cleaning and the JSON key. B13 says "the plan's gaps, **if any**", which is a conditional the code meets, not a demand for unreachable behaviour.
+
+## Findings
+- **LOW** `src/mediathek/cli.py:401`, `src/mediathek/state.py:492`: no planner outcome today gives a non-empty plan with `plan_gaps`. So `research`'s `Gaps:` block and the JSON `gaps` key are empty in every real run, proven only on an injected state. The field comment "why a plan is missing or cut" (§8 B3) names a cut no code makes, and `mediathek plan` (§8) has the same dormant branch. Worth a look: a later intent may decide whether cut plans exist, or drop the wording.
+- **LOW** `src/mediathek/state.py` (499 of 500 lines): there is no headroom left, and §15 (on `main`, `blocked_by: 9`) extends `GraphState`. Carried from round 1. Worth a look: §15's plan needs a budget line or the new fields placed elsewhere, which its subtask 0 re-check must catch.
+
+**Accepted survivors, re-confirmed:**
+- S5 (`searches` le=2): an internal bound, because `Brief.queries()` gives at most 2.
+- S9 (`position` ge=1): an internal bound, because the graph enumerates from 1 and G3 is killed.
+- S12 (`hits` ≤ 50): it only narrows the retry trigger, and the core cuts to 8.
+- N7: the `NO_REPLY` wording only.
+- N25: the worker's call without `config`; the live trace is the check.
+- Equivalent: S11, N1b, G2, G4, G5.
+
+**Mutants a rework is expected to kill:** none.
+
+## Not checked
+- Real model output, which only the live check can show (rule 3): whether Haiku follows `search_worker.md`, the quality of the `why` lines, the calibration of the confidence, and injection resistance on a live model.
+- The live Langfuse layout. N25 shows that offline nesting does not prove `config` is passed.
+- Real MediathekViewWeb behaviour with parallel workers: the rate limit across threads, cache hits, and cold timing (about 10 s, per the spec).
+- The spec's token estimate (6,000–8,000 input tokens for 50 candidates) and the cost per run.
+- mypy on the mutants; only pytest ran per mutant.
+- `npm run size:baseline`; only `check:intent`'s size check ran.
+- Round 1's kills on lines the rework left untouched (about 60) were not re-run this round. The production change is two comments and a docstring.
+- No end-to-end suite exists.
+
+## Live check
+- **Owed:** under rule 1 (`cli.py`, `graph.py`, `nodes.py`, `baseline.py`) and rule 3 (real model output and the Langfuse trace, from Not checked).
+- **Steps:** in `C:/Users/eric/src/mediathek-assistant-wt/9-search-workers`, with the keys loaded (`set -a && . /c/Users/eric/src/mediathek-assistant/.env && set +a`):
+  1. `uv run mediathek research "Welche Dokumentationen und Reportagen gibt es über Leuchttürme an der Nord- und Ostsee?"` (breadth; not in `evals/questions.yaml`)
+  2. `uv run mediathek research "Welche ZDF-Sendungen gibt es über das Bienensterben?"` (names a channel; not in the eval set)
+  3. In Langfuse, open the newest `mediathek-graph` trace of run 1.
+  4. Run step 1 again, unchanged.
+  5. Optionally, run step 1 with `--json | python -m json.tool`.
+- **You should see:**
+  - **Run 1:**
+    - a plan of 3–5 briefs;
+    - one `Worker <n>: <goal>` block per brief, in order, each with `confidence: high|medium|low` and at most 8 lines `<date> | <channel> | <mm:ss> | <title> | <url>`;
+    - an indented `why` under each hit: sensible, drawn from the hit's own fields, with no links;
+    - worker gaps as `- worker <n>: …`;
+    - the stats line `<n> model calls, <in>+<out> tokens, <s> searches, <t> s`, then the disclaimer;
+    - exit code 0.
+  - **Run 2:** only `ZDF` in the channel column (no `ZDF-tivi`, `ZDFneo` or `ZDFinfo`).
+  - **Langfuse:** one trace with `planner` and n overlapping `search_worker` spans under it, each with one `claude-haiku-5-5` call (two on a retry).
+  - **The repeated run:** noticeably faster at the API (cached).
+  - **Throughout:** no sampling-parameter `ValueError` and no traceback.
+
+## Verified myself vs. taken on trust
+- **Reviewer**, in the worktree at `895f1d9`:
+  - `npm run verify` exit 0: kit 375/375; `All checks passed!`; `135 files already formatted`; `Success: no issues found in 39 source files`; `847 passed`.
+  - `npm run check:intent`: FAIL with only the live-check error; 16 files, 1438 lines.
+  - `sampled: no`.
+  - `state.py` 499 lines.
+  - The rework's diff (`48a1ff6..b57cd25`): no `spec.md` change; `plan.md` changes only below `## Progress`; the commits after it touch `metadata.yml` only.
+  - Not pushed.
+  - 31 mutants, the full suite each, with `git status --short` `''` after each batch.
+- **Coordinator, re-run**, in the worktree at `895f1d9`:
+  - `npm run verify` exit 0: kit `tests 375 / pass 375 / fail 0`; `All checks passed!`; `135 files already formatted`; `Success: no issues found in 39 source files`; `847 passed`. This matches the reviewer and the implementer.
+  - `npm run check:intent`: FAIL with only the owed-live-check error; 16 files, 1438 lines. This matches.
+  - All 31 of the reviewer's round-2 mutants, through its harness (`mutants3.json`, `mutants3b.json`, `mutants2.json N25-no-config`): the full suite each, `git diff --quiet` non-zero, a SHA-256-verified restore. Results:
+    - Killed, each by the test the reviewer named:
+      - S19, N12, N12b, N5c, N5d (1 each) and N5e, N5f (2 each);
+      - N5g, N5h, S10, S10b, N29;
+      - C6, C6b, C6c, C9, C11, C3, C1, C4b.
+    - Survived (847 passed): S5, S9, S12, N7, N25, S11, N1b, G2, G4, G5.
+    - No mismatch. `git status --short` is `''` after every batch.
+- **Taken on trust:** round 1's kills on untouched lines; the merge-base count of 782 (verified in round 1); §13's filter on `main`; the thread safety of `MediathekClient`.
+- No live MediathekViewWeb, Anthropic or Langfuse call was made.
+
+# Round 1 (history)
+
+- verdict: rework
+- tier: reviewed
+- reviewed-commit: 67b322a9ddb1414abed85364a6ce08b477e066b7
+- round: 1
+- sampled: no
+- run: auto
+- live-check: owed
 
 **Summary.** The code meets every spec item from B1 to B15. The tests do not yet prove all of it:
 - 13 non-equivalent mutants survive, behind 3 HIGH and 3 MEDIUM proof gaps: `subtitle_url`, `worker_search_size`, the brief's terms/channel/since in the message, the reply's `why` cap, the plan gaps in `research`, and part of the CLI cleaning;
