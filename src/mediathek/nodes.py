@@ -178,7 +178,7 @@ class Searcher(Protocol):
 class WorkerNode(Protocol):
     """A LangGraph node taking a `WorkerTask` (what `Send` carries) and the run's config."""
 
-    def __call__(self, task: WorkerTask, config: RunnableConfig) -> dict[str, Any]: ...
+    def __call__(self, state: WorkerTask, config: RunnableConfig) -> dict[str, Any]: ...
 
 
 def load_worker_prompt() -> str:
@@ -227,7 +227,8 @@ def make_search_worker(model: BaseChatModel, client: Searcher, settings: Setting
     """
     bound = model.bind_tools([WorkerReply])  # not forced, as the planner's (§8 B6)
 
-    def search_worker(task: WorkerTask, config: RunnableConfig) -> dict[str, Any]:
+    def search_worker(state: WorkerTask, config: RunnableConfig) -> dict[str, Any]:
+        task = state
         brief, n = task.brief, task.position
         tag = f"worker {n}: "
 

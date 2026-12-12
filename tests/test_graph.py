@@ -1,14 +1,17 @@
 """The graph (spec B11, AC6, AC8): `START -> planner -> END` on a scripted fake model."""
 
-from datetime import date
+import threading
+import time
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
 from langgraph.graph import END, START, StateGraph
 
-from fakes import Recorder, reply, scripted
+from fakes import KeyedChatModel, Recorder, reply, scripted
 from mediathek.config import Settings
 from mediathek.graph import RUN_NAME, build_graph, run_graph
+from mediathek.search import Hit, SearchQuery, SearchResult
 from mediathek.state import GraphState, Tally
 
 TODAY = date(2026, 12, 9)
@@ -96,3 +99,151 @@ def test_the_tally_reducer_adds_increments_through_the_graph() -> None:
 def test_the_graph_has_one_node() -> None:
     graph = build_graph(scripted(), Settings())
     assert set(graph.get_graph().nodes) == {"__start__", "planner", "__end__"}
+
+
+# --- the workers fanned out (§9: AC7) -----------------------------------------------------
+
+NAMES = ("alpha", "beta", "gamma")
+
+
+def named_brief(name: str) -> dict[str, Any]:
+    return {**BRIEF, "goal": f"goal {name}", "terms_de": name, "terms_en": name}
+
+
+def one_hit(name: str) -> SearchResult:
+    hit = Hit(
+        id=f"id-{name}",
+        channel="ZDF",
+        topic="t",
+        title=f"title {name}",
+        description="d",
+        broadcast_at=datetime(2025, 7, 1, 20, 15, tzinfo=UTC),
+        duration_s=60,
+        url_website=f"https://example.invalid/{name}",
+        url_subtitle=None,
+    )
+    return SearchResult(
+        query=SearchQuery(terms=name),
+        hits=(hit,),
+        skipped=0,
+        filtered_out=0,
+        total=None,
+        from_cache=False,
+    )
+
+
+class StubClient:
+    """A `Searcher` that records the terms it saw, optionally waiting on a barrier or a delay."""
+
+    def __init__(self, barrier: threading.Barrier | None = None, slow: str | None = None) -> None:
+        self.barrier, self.slow = barrier, slow
+        self.seen: list[str] = []
+        self.finished: list[str] = []
+
+    def search(self, query: SearchQuery) -> SearchResult:
+        self.seen.append(query.terms)
+        if self.barrier is not None:
+            self.barrier.wait()
+        if query.terms == self.slow:
+            time.sleep(0.3)  # the first brief finishes last
+        self.finished.append(query.terms)
+        return one_hit(query.terms)
+
+
+def worker_model() -> KeyedChatModel:
+    by_key = {
+        f"goal: goal {name}": reply(
+            (
+                "WorkerReply",
+                {"hits": [{"id": f"id-{name}", "why": f"why {name}"}], "confidence": "high"},
+            ),
+            tokens=(10, 5),
+        )
+        for name in NAMES
+    }
+    return KeyedChatModel(by_key=by_key)
+
+
+def plan_model(*names: str) -> Any:
+    briefs = [named_brief(name) for name in names]
+    return scripted(reply(("Plan", {"briefs": briefs}), tokens=(50, 10)))
+
+
+def test_three_briefs_give_three_results_in_brief_order() -> None:
+    client = StubClient(slow="alpha")
+    final = run_graph(
+        QUESTION,
+        Settings(),
+        plan_model(*NAMES),
+        today=TODAY,
+        workers=(worker_model(), client),
+    )
+    assert [r.brief for r in final.worker_results] == [1, 2, 3]
+    assert [r.hits[0].id for r in final.worker_results] == [f"id-{n}" for n in NAMES]
+    assert client.finished[-1] == "alpha"  # it really finished last
+    assert final.tally == Tally(model_calls=4, input_tokens=80, output_tokens=25)
+    assert final.plan_gaps == ()
+
+
+def test_the_workers_run_at_the_same_time() -> None:
+    client = StubClient(barrier=threading.Barrier(3, timeout=5))
+    final = run_graph(
+        QUESTION, Settings(), plan_model(*NAMES), today=TODAY, workers=(worker_model(), client)
+    )
+    # A serial graph would break the barrier at its timeout and every search would fail.
+    assert [r.gaps for r in final.worker_results] == [(), (), ()]
+    assert all(r.hits for r in final.worker_results)
+
+
+def test_a_worker_is_sent_the_tally_at_dispatch_and_stops_on_a_spent_budget() -> None:
+    model = worker_model()
+    settings = Settings(run_token_budget=40)  # the planner's 60 tokens already exceed it
+    final = run_graph(
+        QUESTION, settings, plan_model("alpha"), today=TODAY, workers=(model, StubClient())
+    )
+    assert model.messages_seen == []
+    assert final.worker_results[0].gaps == ("worker 1: token budget of 40 spent",)
+
+
+def test_an_empty_plan_dispatches_no_worker() -> None:
+    client = StubClient()
+    planner = scripted(TimeoutError("slow"))
+    final = run_graph(QUESTION, Settings(), planner, today=TODAY, workers=(worker_model(), client))
+    assert client.seen == []
+    assert final.worker_results == ()
+    assert final.plan_gaps == ("planner: model call failed: TimeoutError: slow",)
+
+
+def test_one_run_nests_each_worker_with_its_model_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    recorder = Recorder()
+    monkeypatch.setattr("mediathek.tracing._make_handler", lambda settings: recorder)
+    run_graph(
+        QUESTION,
+        Settings(**KEYS),
+        plan_model(*NAMES),
+        today=TODAY,
+        workers=(worker_model(), StubClient()),
+    )
+    root = recorder.root_of(recorder.events[0])
+    assert {recorder.root_of(e).run_id for e in recorder.events} == {root.run_id}
+    assert root.name == RUN_NAME
+    by_id = {e.run_id: e for e in recorder.events}
+    workers = [e for e in recorder.events if e.name == "search_worker"]
+    assert len(workers) == 3
+    chats = [e for e in recorder.events if e.kind == "chat_model"]
+    assert len(chats) == 4  # the planner's and one per worker
+    owners = []
+    for chat in chats:
+        parent = chat.parent_run_id
+        while parent is not None and by_id[parent].name != "search_worker":
+            parent = by_id[parent].parent_run_id
+        owners.append(parent)
+    assert sorted(str(o) for o in owners if o) == sorted(str(w.run_id) for w in workers)
+    assert all(w.parent_run_id is not None for w in workers)
+
+
+def test_the_planner_only_graph_has_one_node() -> None:
+    graph = build_graph(scripted(), Settings())
+    assert set(graph.get_graph().nodes) == {"__start__", "planner", "__end__"}
+    with_workers = build_graph(scripted(), Settings(), (worker_model(), StubClient()))
+    assert "search_worker" in with_workers.get_graph().nodes
