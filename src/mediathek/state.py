@@ -31,10 +31,12 @@ QUOTE_START_TOLERANCE_S = 1.0
 _LABEL_MAX, _SUMMARY_MAX, _QUOTE_MAX, _QUESTION_MAX, _LIST_MAX = 80, 600, 400, 300, 50
 
 
-class Item(BaseModel):
-    """One programme. Everything but `summary` is copied from the recorded hit."""
-
+class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True)
+
+
+class Item(_Frozen):
+    """One programme. Everything but `summary` is copied from the recorded hit."""
 
     hit_id: str
     title: str
@@ -45,19 +47,15 @@ class Item(BaseModel):
     summary: str
 
 
-class Group(BaseModel):
+class Group(_Frozen):
     """Programmes of one format or topic, such as "Dokumentation"."""
-
-    model_config = ConfigDict(frozen=True)
 
     label: str
     items: tuple[Item, ...]
 
 
-class Quote(BaseModel):
+class Quote(_Frozen):
     """A quote checked against a subtitle cue of the hit; `start_s` is that cue's start."""
-
-    model_config = ConfigDict(frozen=True)
 
     hit_id: str
     start_s: float
@@ -68,9 +66,7 @@ class Quote(BaseModel):
     url: str
 
 
-class Answer(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
+class Answer(_Frozen):
     question: str
     groups: tuple[Group, ...]
     quotes: tuple[Quote, ...]
@@ -323,15 +319,13 @@ def validate_plan(raw: object, *, max_briefs: int, channels: Sequence[str]) -> P
     return problems or Plan(briefs=tuple(briefs))
 
 
-class Tally(BaseModel):
+class Tally(_Frozen):
     """What the run has spent: model calls and tokens (spec B10).
 
     Interpretation (spec I6): several nodes spend, so each returns only its own increment
     and the graph adds it (`add_tallies` is the reducer); no node overwrites another's
     spend. Cost in money is computed from tokens at report time, not stored.
     """
-
-    model_config = ConfigDict(frozen=True)
 
     model_calls: int = Field(default=0, ge=0)
     input_tokens: int = Field(default=0, ge=0)
@@ -355,10 +349,6 @@ def add_tallies(left: Tally, right: Tally) -> Tally:
 WORKER_HITS_MAX = 8
 WHY_MAX = 200
 Confidence = Literal["high", "medium", "low"]
-
-
-class _Frozen(BaseModel):
-    model_config = ConfigDict(frozen=True)
 
 
 # Interpretation (spec I3): `subtitle_url` rides along for step 2.3's reader (the hit's own).
