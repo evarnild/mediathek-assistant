@@ -2,6 +2,7 @@
 fake model and a client on recorded fixtures. No network, no model."""
 
 import copy
+import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1144,3 +1145,43 @@ def test_the_problems_in_an_invalid_answer_reply_are_cut_at_300_characters(
     assert message.startswith(prefix)
     assert message.endswith(suffix)
     assert len(message) - len(prefix) - len(suffix) == 300
+
+
+def channel_description(**settings: Any) -> str:
+    tools = make_tools(RunState(), cast(Any, None), Settings(**settings))
+    schema = tools["search"].args_schema.model_json_schema()  # type: ignore[union-attr]
+    return str(schema["properties"]["channel"]["description"])
+
+
+def test_search_tool_lists_every_configured_channel() -> None:
+    description = channel_description()
+    assert "{channels}" not in description
+    for name in Settings().planner_channels:
+        assert name in description
+    assert description == TEXTS["search.channel"].replace(
+        "{channels}", ", ".join(Settings().planner_channels)
+    )
+
+
+def test_search_tool_lists_exactly_the_overridden_channels() -> None:
+    description = channel_description(planner_channels=("ZDF", "ARTE.DE"))
+    assert description.endswith("one of these: ZDF, ARTE.DE.")
+    assert "3Sat" not in description
+
+
+def test_search_accepts_a_null_channel_and_sends_no_channel_query(
+    mock_client: MockClientFactory,
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=HITS)
+
+    tools, _ = tools_for(mock_client, handler)
+    out = tools["search"].invoke({"terms": "hitze", "channel": None})
+    assert not str(out).startswith("error")
+    assert len(seen) == 1
+    assert all(q.get("fields") != ["channel"] for q in json.loads(seen[0].content)["queries"])
+    schema = tools["search"].args_schema.model_json_schema()
+    assert {"type": "null"} in schema["properties"]["channel"]["anyOf"]

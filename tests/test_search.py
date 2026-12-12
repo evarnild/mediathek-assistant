@@ -10,6 +10,7 @@ from mediathek.search import (
     MalformedResponse,
     MediathekError,
     SearchQuery,
+    SearchResult,
     ServiceError,
     build_request,
     cache_key,
@@ -85,7 +86,8 @@ def test_build_request_matches_recorded_request() -> None:
 
 
 def test_parse_recorded_hits() -> None:
-    result = parse_response(fixture_response("hits_hitzewelle_zdf.json"), QUERY, from_cache=False)
+    query = SearchQuery(terms="hitzewelle")
+    result = parse_response(fixture_response("hits_hitzewelle_zdf.json"), query, from_cache=False)
     assert [h.title for h in result.hits] == [
         "Versumpft (S01/E17)",
         "Hitzewelle (S07/E05)",
@@ -100,7 +102,7 @@ def test_parse_recorded_hits() -> None:
     assert third.url_subtitle is None
     assert result.total == 167
     assert (result.skipped, result.filtered_out, result.from_cache) == (0, 0, False)
-    assert result.query == QUERY
+    assert result.query == query
     assert not any("video" in name for name in Hit.model_fields)
     assert "url_video" not in result.model_dump_json()
 
@@ -275,3 +277,51 @@ def test_cache_key_ignores_since() -> None:
 )
 def test_format_duration(seconds: int | None, text: str) -> None:
     assert format_duration(seconds) == text
+
+
+def test_channel_filter_keeps_only_that_channel() -> None:
+    result = parse_response(fixture_response("hits_hitzewelle_zdf.json"), QUERY, from_cache=False)
+    assert [h.title for h in result.hits] == [
+        "Hitzewelle (S07/E05)",
+        "Hitzewelle (S07/E05) (Audiodeskription)",
+    ]
+    assert {h.channel for h in result.hits} == {"ZDF"}
+    assert result.other_channel == 1
+
+
+def test_without_a_channel_every_channel_stays() -> None:
+    result = parse_response(
+        fixture_response("hits_hitzewelle_zdf.json"),
+        SearchQuery(terms="hitzewelle"),
+        from_cache=False,
+    )
+    assert len(result.hits) == 3
+    assert result.other_channel == 0
+
+
+def test_channel_match_ignores_case_of_the_query() -> None:
+    for spelling in ("ZDF", "Zdf"):
+        query = SearchQuery(terms="hitzewelle", channel=spelling)
+        result = parse_response(
+            fixture_response("hits_hitzewelle_zdf.json"), query, from_cache=False
+        )
+        assert len(result.hits) == 2
+        assert result.other_channel == 1
+
+
+def test_hit_failing_channel_and_since_counts_once_as_other_channel() -> None:
+    query = QUERY.model_copy(update={"since": date(2026, 12, 7)})
+    result = parse_response(fixture_response("hits_hitzewelle_zdf.json"), query, from_cache=False)
+    assert (len(result.hits), result.other_channel, result.filtered_out) == (0, 1, 2)
+
+
+def test_other_channel_defaults_to_zero() -> None:
+    result = SearchResult(
+        query=SearchQuery(terms="x"),
+        hits=(),
+        skipped=0,
+        filtered_out=0,
+        total=None,
+        from_cache=False,
+    )
+    assert result.other_channel == 0

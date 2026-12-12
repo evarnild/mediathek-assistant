@@ -65,7 +65,8 @@ class Settings(BaseSettings):
     baseline_max_output_tokens: int = Field(default=4_096, ge=256, le=16_384)
 
     # The planner (§8, spec B4, B6): the channel names a brief may use, spelled as the film
-    # list spells them (matched exactly, case-sensitively), and output tokens per call.
+    # list spells them (matched exactly, case-sensitively; the baseline's search tool lists
+    # them too), and output tokens per call.
     planner_channels: tuple[str, ...] = Field(default=DEFAULT_CHANNELS, min_length=1)
     planner_max_output_tokens: int = Field(default=2_048, ge=256, le=8_192)
 

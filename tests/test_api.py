@@ -35,7 +35,7 @@ def ok(request: httpx.Request) -> httpx.Response:
 def test_fetch_then_cache(mock_client: MockClientFactory) -> None:
     h = mock_client(ok)
     first = h.client.search(QUERY)
-    assert (h.calls, first.from_cache, len(first.hits), first.total) == (1, False, 3, 167)
+    assert (h.calls, first.from_cache, len(first.hits), first.total) == (1, False, 2, 167)
     files = h.cache_files()
     assert len(files) == 1
     entry = json.loads(files[0].read_text(encoding="utf-8"))
@@ -61,7 +61,8 @@ def test_cached_result_applies_since_without_a_request(mock_client: MockClientFa
     h = mock_client(ok)
     h.client.search(QUERY)
     result = h.client.search(QUERY.model_copy(update={"since": date(2026, 12, 6)}))
-    assert (h.calls, result.from_cache, len(result.hits), result.filtered_out) == (1, True, 1, 2)
+    assert (h.calls, result.from_cache, len(result.hits), result.filtered_out) == (1, True, 0, 2)
+    assert result.other_channel == 1
 
 
 def test_refresh_refetches(mock_client: MockClientFactory) -> None:
@@ -116,7 +117,7 @@ def test_unreadable_cache_entry_is_a_miss(mock_client: MockClientFactory) -> Non
     path.unlink()
     path.mkdir()  # reading a directory raises OSError; so does writing over it
     result = h.client.search(QUERY)  # the miss refetches; the failed write is not fatal
-    assert (h.calls, result.from_cache, len(result.hits)) == (2, False, 3)
+    assert (h.calls, result.from_cache, len(result.hits)) == (2, False, 2)
     assert list(h.cache_dir.glob("*.tmp")) == []
 
 
@@ -130,7 +131,7 @@ def test_failed_rename_is_not_fatal(
 
     monkeypatch.setattr("mediathek.api.os.replace", refuse)
     result = h.client.search(QUERY)
-    assert (h.calls, result.from_cache, len(result.hits)) == (1, False, 3)
+    assert (h.calls, result.from_cache, len(result.hits)) == (1, False, 2)
     assert list(h.cache_dir.glob("*")) == []  # no entry, no .tmp left behind
 
 
@@ -138,7 +139,7 @@ def test_uncreatable_cache_folder_is_not_fatal(mock_client: MockClientFactory) -
     h = mock_client(ok)
     h.cache_dir.parent.write_text("a file where the cache folder should go", encoding="utf-8")
     result = h.client.search(QUERY)  # mkdir raises; the answer still comes back
-    assert (h.calls, result.from_cache, len(result.hits)) == (1, False, 3)
+    assert (h.calls, result.from_cache, len(result.hits)) == (1, False, 2)
     assert h.cache_dir.parent.is_file()
     assert list(h.cache_dir.parent.parent.rglob("*.tmp")) == []
 
@@ -386,7 +387,7 @@ def sequence(*steps: httpx.Response | Exception) -> Any:
 def test_retry_timeout_then_success(mock_client: MockClientFactory) -> None:
     h = mock_client(sequence(httpx.ReadTimeout("slow"), httpx.Response(200, json=HITS)))
     result = h.client.search(QUERY)
-    assert (h.calls, len(result.hits), h.clock.sleeps) == (2, 3, [2])
+    assert (h.calls, len(result.hits), h.clock.sleeps) == (2, 2, [2])
     assert len(h.cache_files()) == 1
 
 

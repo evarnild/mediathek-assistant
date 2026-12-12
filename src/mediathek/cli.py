@@ -92,6 +92,8 @@ def _summary(result: SearchResult) -> str:
     line = f"{len(result.hits)} hits ({'cached' if result.from_cache else 'fetched'})"
     if result.skipped:
         line += f", {result.skipped} skipped"
+    if result.other_channel:
+        line += f", {result.other_channel} on other channels"
     if result.filtered_out and result.query.since is not None:
         line += f", {result.filtered_out} before {result.query.since.isoformat()}"
     return line
