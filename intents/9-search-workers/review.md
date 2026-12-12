@@ -287,3 +287,24 @@ type-check: PASS (intent 9, feature)
   - `git merge-tree --write-tree main HEAD`: exit 0. `main` is ahead only by §15's intent artefacts and `docs/specs/README.md`.
 - **Taken on trust:** the reviewer's 72 killed mutants (not re-run); §13's exact-channel filter on `main`; the thread safety of `MediathekClient` (§2's tests).
 - No live MediathekViewWeb, Anthropic or Langfuse call was made.
+
+## KonMari check
+Round 2, base `0291656`. The tidy-up is `2e2c79a` ("§9 konmari: state.py's frozen models share the new _Frozen base"). The record is `d9b8b2a` (`konmari.md`, `outcome: kept`).
+
+**What changed.** Five older models in `state.py` (`Item`, `Group`, `Quote`, `Answer`, `Tally`) each spelled out `model_config = ConfigDict(frozen=True)`. They now join §9's `_Frozen` base, which moved to the top of the module. That takes `state.py` from 499 to 489 lines.
+
+- **Coordinator, re-run**, in the worktree at `d9b8b2a`:
+  - `npm run verify` exit 0: kit `tests 375 / pass 375 / fail 0`; `All checks passed!`; `136 files already formatted`; `Success: no issues found in 39 source files`; `847 passed`. The test count is the same as the review's 847, and there are no lint warnings.
+  - `npm run check:intent`: FAIL with only the owed-live-check error (16 files, 1458 lines).
+  - **Mutants.** Every recorded killed mutant on `state.py` (the file the tidy-up changed) was re-applied with the full suite each time:
+    - S1, S2, S3, S4, S6, S7, S10, S10b, S13, S14, S15, S16, S17, S17b, S18, S18b, S19, S19b, S19c, S20, S21, S22, S23, S24, S25 and S26 are **all still killed**.
+    - Eight anchors were converted from CRLF to LF, because the tidy-up left the working copy LF (the committed blob is LF, like its neighbours).
+    - The accepted survivors S5, S9, S11 and S12 still survive.
+    - `git status --short` was `''` after each batch.
+  - **Size:** `scripts/size-baseline.json` is unchanged (`{}`; no file is budgeted).
+- **The reviewer's read** of `0291656..d9b8b2a` passes:
+  - **Reach.** The five classes are the code §9's `_Frozen` duplicates (principle 5), and the move is forced by class order.
+  - **No behaviour change.** Old and new `state.py` were imported side by side. All 19 models have the same `model_config`, JSON schema, docstrings and field order. The Draft family, `Brief`, `Plan` and `GraphState` are untouched.
+  - **Nothing else changed.** No test change, no dependency, no suppression and no cap.
+  - **The record matches the commits.** Its "left" items and one proposed refactor intent (a shared formatter for validation errors) are recorded.
+- **Worth a look (not a KonMari failure):** `ConfigDict(frozen=False)` on `_Frozen` survives the full suite. No test anywhere checks immutability, so this gap existed before the tidy-up for all ten classes; now one line covers them. The minimal fix would be one test asserting that assigning to a field of `Item` and of `CondensedHit` raises `ValidationError`. That belongs to a later intent, or to the owner's diff read.
