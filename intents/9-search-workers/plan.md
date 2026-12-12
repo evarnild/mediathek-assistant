@@ -227,3 +227,27 @@ Each ends with `npm run verify` green and a commit.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-12 - all five subtasks (implementer)
+
+Commits: worker settings; condensed result models, reducer, candidates and result building;
+the search worker node, prompt and model; the `Send` fan-out; `mediathek research` (hashes in
+`git log feat/9-search-workers`). Tests: kit 375, pytest 842 (was 790; +52), ruff, format and
+mypy clean; `check:intent` PASS.
+
+Divergences and choices the plan left open:
+- `state.py` came to 499 lines (limit 500, no budget line): the first draft was 532, so
+  comments and docstrings were tightened and a private `_Frozen` base added. No more room there.
+- `baseline._hit_line` was renamed `hit_line` (public) rather than imported privately.
+- `WorkerNode.__call__` names its first parameter `state` (not `task`) so mypy accepts it as a
+  LangGraph node with `input_schema=WorkerTask`.
+- Gap cut: the 300-character cut applies to the error or problems text after the fixed
+  `worker <n>: ...` prefix, as the planner's does.
+- `unsupported` counts: each unknown id, each link removed from a `why`, and one more for a
+  hit whose `why` ended up empty; a repeated id and the cut to 8 are not counted.
+- `WorkerPick.why` may be empty (the core drops and counts it) so a model's blank `why` is not
+  an invalid reply needing a retry.
+- `research` prints a worker's gaps as `- <gap>` lines; stats line has no model name (two models).
+- Mutants run (all caught): reducer unsorted, dedupe last-wins, confidence not forced to low,
+  budget `>=`, tally dropped from `Send`. Not run: a serial-graph mutant for the barrier test.
+
