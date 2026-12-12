@@ -139,7 +139,7 @@ def _line(text: str) -> str:
     return " ".join(text.split())
 
 
-def _hit_line(hit: Hit) -> str:
+def hit_line(hit: Hit) -> str:
     description = _line(hit.description or "")
     if len(description) > DESCRIPTION_CHARS:
         description = description[:DESCRIPTION_CHARS] + "…"
@@ -172,7 +172,7 @@ def _search(state: RunState, client: MediathekClient, args: SearchArgs) -> str:
     state.seen.update({hit.id: hit for hit in result.hits})
     if not result.hits:
         return TEXTS["no_hits"]
-    return "\n".join(_hit_line(hit) for hit in result.hits)
+    return "\n".join(hit_line(hit) for hit in result.hits)
 
 
 def _subtitles(
