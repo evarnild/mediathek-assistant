@@ -1,0 +1,302 @@
+<!-- generated-by: mediathek-assistant/build-plan@0.3.0 -->
+# §15 plan — Subtitle reader and synthesiser: the graph turns its workers' results into a sourced answer
+
+Intent: [intent.md](intent.md) · Spec: [spec.md](spec.md)
+
+Approved before any code exists. If the plan turns out wrong mid-execution,
+stop, fix the plan, and re-approve — don't push through.
+
+## Goal
+
+After §9's workers, the graph builds a reading list of up to `reader_hits`
+hits (spec B1) and fans out one `subtitle_reader` per entry. Each reader
+returns at most 3 quotes, each checked against the cues it was shown (B2–B8).
+One `synthesiser` then writes `state.Answer` from the condensed results and
+verified quotes only, through `build_answer`, falling back to a model-free
+partial answer when it fails (B9–B15). `mediathek research` prints that answer
+in `ask`'s layout (B16–B18), so the graph and the baseline can be compared on
+one output schema.
+
+## Risks
+
+- **Built on unmerged code.** §9 is not on `main`; this plan cites its
+  accepted spec for `WorkerResult`, the condensed hit, `worker_results`,
+  `Send` fan-out and `research`. **Subtask 0 re-reads them on `main` after §9
+  merges** and adapts names. A material difference (for example no
+  `subtitle_url` on the condensed hit) is a stop for a plan amendment, not a
+  workaround.
+- **Sampling parameters (pass 9).** Two new bindings: `model_cheap` for the
+  reader and `model_strong` for the synthesiser. AC5 needs an offline payload
+  test through each node's own binding, for the default model names.
+- **A quote check that passes whatever the reader saw.** The check must use
+  the cues **shown** (cut at `reader_subtitle_chars`), not all cues; a test
+  quotes a real cue just past the cut and expects it dropped.
+- **The synthesiser quoting around the check.** `build_answer` checks quotes
+  against `read`; built from verified quotes (one cue each), a quote the
+  reader never verified must fail. A test gives the synthesiser's draft a
+  quote that is in the subtitles fixture but was not verified, and expects it
+  dropped.
+- **`build_answer`'s sources.** It takes `Mapping[str, Hit]` today
+  (`state.py:141`); the graph has condensed hits. Changing its signature
+  touches the baseline. Keep the baseline's tests untouched and green; any
+  test edit in `tests/test_baseline.py` is a finding.
+- **Non-deterministic merge order.** Readers finish in any order; the
+  reducers must order by reading-list position. The test merges in reverse.
+  A parallelism test that passes serially proves nothing: AC6 uses a
+  `threading.Barrier` with a timeout, as §9 AC7.
+- **A presenter refactor that changes `ask`.** `_answer_lines(run)`
+  (`cli.py:177`) takes a `BaselineRun`. Splitting it must leave `ask`'s
+  output byte-identical: the existing `ask` tests in `tests/test_cli.py` stay
+  unedited.
+- **Duplicated retry loops.** The planner, §9's worker, the reader and the
+  synthesiser all do "one request, one retry with the problems, refusal ends
+  at once". Copying it a third and fourth time breaks principle 5; subtask 1
+  shares it (below).
+- **File sizes.** `state.py` is 365 lines and `nodes.py` 144 before §9 adds
+  to both; with this change both would pass 500. New modules take the new
+  code (Where this goes); `cli.py` (369 before §9) may pass 500 and carries
+  a budget line.
+- **Stale line citations.** Every line below is from `main` at `fa5fd03`;
+  §9's merge moves `state.py`, `nodes.py`, `graph.py` and `cli.py`. Subtask 0
+  re-reads them.
+
+## Verified against the codebase
+
+Re-read on `main` at `fa5fd03`.
+
+- `src/mediathek/state.py:50` — `class Quote` (`hit_id`, `start_s`, `text`,
+  `title`, `url`).
+- `src/mediathek/state.py:64` — `class Answer` (`question`, `groups`,
+  `quotes`, `open_questions`, `complete`, `stop_reason`, `unsupported`).
+- `src/mediathek/state.py:97` — `class Draft` (the `answer` tool's schema).
+- `src/mediathek/state.py:125` — `_matching_cue(quote, cues)`: start within
+  `QUOTE_START_TOLERANCE_S` (1.0), text in the cue or the cue plus the next.
+- `src/mediathek/state.py:138` — `build_answer(question, draft, seen:
+  Mapping[str, Hit], read: Mapping[str, tuple[Cue, ...]], *, complete,
+  stop_reason)`; it reads `hit.id`, `title`, `channel`, `broadcast_at`,
+  `duration_s`, `url_website`.
+- `src/mediathek/state.py:346` — `class GraphState`; `:360` `quotes: tuple[Quote,
+  ...] = ()  # subtitle_reader`; `:361` `answer: Answer | None = None  #
+  synthesiser`; `:365` `tally: Annotated[Tally, add_tallies]`.
+- `src/mediathek/subtitles.py` — `class Cue` (`start_s`, `end_s`, `text`),
+  `class Subtitles` (`url`, `cues`, `dropped`, `from_cache`),
+  `SubtitlesUnavailable`, `format_timestamp`.
+- `src/mediathek/api.py:193` — `MediathekClient.subtitles(url, *, refresh=False)
+  -> Subtitles`; 404/410 raise `SubtitlesUnavailable`.
+- `src/mediathek/baseline.py:130` — `wrap_result(tool, body)`; `:259-262` the
+  `answer` tool with `args_schema=Draft`; `:271` `make_model(settings, which, *,
+  max_tokens=None)`.
+- `src/mediathek/nodes.py:20` — `ATTEMPTS = 2`; `:32` `load_planner_prompt`
+  (reads `prompts/planner.md` via `importlib.resources`); `:52` `_bound`;
+  `:63` `_refusal`; `:70` `_usage`; `:104` `make_planner`.
+- `src/mediathek/graph.py:22` — `build_graph(model, settings)`; `:30`
+  `run_graph(question, settings, model, *, today)`, one `mediathek-graph` run.
+- `src/mediathek/cli.py:154` `_quote_line`; `:159` `_item_lines`; `:170`
+  `_stats_line(stats: baseline.RunStats)`; `:177` `_answer_lines(run)`; `:221`
+  `_ask`.
+- `src/mediathek/config.py:47` `model_strong`; `:49` `model_cheap`; `:53`
+  `run_token_budget`; `:64` `baseline_subtitle_chars` (12,000, 1,000–50,000);
+  `:65` `baseline_max_output_tokens` (4,096, 256–16,384).
+- `src/mediathek/prompts/` — `baseline.md`, `baseline_tools.md`, `planner.md`.
+- `tests/test_architecture.py:19` — `LAYERS`; `:21` `"state": CORE`, `:28-30`
+  `nodes`, `graph`, `baseline`: `AGENT`.
+- `tests/test_nodes.py:219` — the offline payload pattern (§7) asserting no
+  `temperature`.
+- `tests/fixtures/zdf_ebu_tt_d.xml` — one real EBU-TT-D excerpt.
+- `scripts/intent-check-lib.mjs:156` — `CORE_CODE` regex.
+- `docs/architecture.md` principle 1 ("The core is `state`, `subtitles` and
+  `search`"); `CLAUDE.md:162` the module list, `:177` the `CORE_CODE` note.
+
+From §9's accepted spec (not yet code; subtask 0 re-reads): the condensed hit
+(B1), `WorkerResult` (B2), `GraphState.worker_results` sorted by `brief`
+(B3), the worker's retry and gap wording (B8), the dispatch-time budget check
+(B9), the `Send` fan-out after `planner` (B11), `run_graph` taking the client
+and the workers' model (B12), `mediathek research` (B13, B14).
+
+## Where this goes
+
+- **Modules touched:**
+  - `state.py`: new `GraphState` fields `reader_gaps` and
+    `quotes_unsupported`, with reducers for `quotes` and `reader_gaps`; and
+    `build_answer` accepting condensed hits as sources;
+  - `nodes.py`: the shared retry helper (subtask 1);
+  - `graph.py`: the reader fan-out and the synthesiser edges;
+  - `cli.py`: `research`'s answer and one answer presenter shared with `ask`;
+  - `config.py`: the four settings;
+  - `tests/test_architecture.py`, `docs/architecture.md`, `CLAUDE.md`,
+    `scripts/intent-check-lib.mjs` (`CORE_CODE`): list the new modules.
+- **New modules:**
+  - `src/mediathek/answering.py` (core): turns worker results into the
+    answer's inputs. It holds the reading list (B1), the reader's quote check
+    (B5) and the model-free fallback answer (B12, B13). It is pure, imports
+    only `state`, `search` and `subtitles`, and has no I/O.
+  - `src/mediathek/synthesis.py` (agents): the `subtitle_reader` and
+    `synthesiser` nodes, their model bindings and prompt loading.
+  - `src/mediathek/prompts/subtitle_reader.md` and
+    `src/mediathek/prompts/synthesiser.md`: the two system prompts.
+- **Why there:**
+  - The reading list, the quote check and the fallback are pure logic, which
+    principles 3 and 9 put in the core. `state.py` would pass the 500-line
+    limit with them (principle 8), and they have one job of their own
+    (principle 6).
+  - The two nodes are agents. `nodes.py` keeps the planner and the worker, so
+    no file holds four nodes past its limit.
+  - The retry loop stays in one place (principle 5); `synthesis.py` imports it
+    from `nodes.py`, which is the same layer.
+- **Budget lines:**
+  - `budget: src/mediathek/cli.py +40: research's answer block and the shared
+    presenter, if §9 leaves cli.py near 500`. Unused if `cli.py` stays under
+    the limit.
+
+## Subtasks
+
+0. **Re-read after §9 merges.** Re-read on `main`, with the merge hash noted
+   in Progress: the condensed hit, `WorkerResult`, `worker_results`, the
+   worker node, its retry and budget code, the graph and `research`. Fix this
+   plan's names in your code, not here. A difference that changes behaviour is
+   a stop for a plan amendment.
+1. **Share the retry.** If §9 has not already done so, extract the
+   planner/worker "request, one retry with the problems, refusal ends, usage
+   counted" loop into one helper in `nodes.py`, used by both. This is
+   behaviour-preserving: the planner's and the worker's tests pass unedited.
+2. **Settings.** Add the four B18 settings to `config.py` and
+   `.env.example`, and show them in `mediathek config`.
+3. **Core: `answering.py`.**
+   - the reading list (B1);
+   - the quote check (B5);
+   - the fallback and no-hits answers (B12, B13).
+
+   Then the `state.py` changes:
+   - the new fields and reducers (B8);
+   - `build_answer` taking sources that are either `Hit` or a condensed hit
+     (B11): a small source protocol, or a conversion, whichever keeps
+     `build_answer`'s body unchanged.
+
+   Register `answering` as `CORE` in `test_architecture.py`.
+4. **The reader** in `synthesis.py`, with `prompts/subtitle_reader.md`:
+   fetch, gaps, the framed message, one call, the check, the retry, the
+   budget, the update (B2–B8).
+5. **The synthesiser** in `synthesis.py`, with `prompts/synthesiser.md`: the
+   condensed message, the `Draft` tool bound unforced, `build_answer` with
+   condensed sources and quote cues, the retry, the fallback, no hits, the
+   budget, `complete` (B9–B15). Register `synthesis` as `AGENT`.
+6. **The graph.** Fan out readers after the workers (an empty list goes
+   straight to the synthesiser), then the synthesiser, then `END` (B16). One
+   trace.
+7. **The CLI.**
+   - Split `_answer_lines` into a presenter that takes an `Answer` and a
+     stats line, used by both `ask` (output unchanged) and `research` (B17).
+   - `research`'s reader gaps, its `Answer:` block, the stats line with the
+     subtitle reads, and the `--json` fields.
+8. **Bookkeeping.**
+   - The new modules go into `docs/architecture.md` principle 1 (core) and
+     the module list, `CLAUDE.md`'s layer table and module list, and
+     `CORE_CODE` in `scripts/intent-check-lib.mjs`, so that `answering`,
+     `synthesis` and the prompts count as core code.
+   - `README.md` describes `research`'s answer.
+   - `npm run size:baseline` is run; `--write` only if a ceiling moves.
+
+Each subtask is committed with `npm run verify` green.
+
+## Tests
+
+- **`tests/test_state.py`, or a new `tests/test_answering.py`:**
+  - **AC1:** round-robin order, high confidence first, a hit without subtitles
+    skipped, a repeated id skipped, the cap, empty results.
+  - **AC2:** a quote within 1 s is kept with the hit's title and url; one at
+    2 s, one with a changed word, and one from a cue past the cut are dropped
+    and counted; a repeated cue keeps its first quote; 4 quotes are cut to 3.
+  - The fallback and no-hits answers field by field.
+  - The reducers merged in reverse order.
+  - `build_answer` with condensed sources: fields from the hit, an unknown id
+    dropped.
+- **`tests/test_nodes.py`, or a new `tests/test_synthesis.py`:**
+  - **AC3:** the reader runs with the recorded `zdf_ebu_tt_d.xml` through a
+    fake client and a scripted fake model. Cover:
+    - the message content and framing;
+    - missing subtitles, a failed fetch and no cues, each with no call;
+    - invalid then valid;
+    - invalid twice, a raised error and a refusal;
+    - a spent budget;
+    - the update's keys.
+  - **AC4:** the synthesiser's message holds no description text; draft to
+    answer; a foreign hit id and an unverified quote (real subtitle text, not
+    verified) are dropped; the fallback; no hits with no call; the budget;
+    `complete` with an ordinary gap and with a budget gap; the update's keys.
+  - **AC5:** two payload tests, §7's pattern, one per binding.
+  - **AC8:** an injected cue fixture (new, made up, no real data) appears only
+    inside `<tool_result>`; a reply quoting the injected sentence as if it
+    were a cue at a wrong time is dropped; the synthesiser's message holds no
+    cue text other than verified quotes.
+- **`tests/test_graph.py`, AC6:**
+  - three workers, so readers are sent per the reading list;
+  - readers finishing in reverse order leave the quotes ordered;
+  - a `threading.Barrier(timeout=…)` proves the readers run in parallel;
+  - an empty reading list skips the readers;
+  - a recording callback shows each reader and the synthesiser nested under
+    `mediathek-graph`.
+- **`tests/test_cli.py`, `tests/test_config.py`, AC7:** `research`'s full
+  layout for a fake run, `--json` keys, `ask`'s tests unedited and green, and
+  the four settings in `config`.
+- **Mutants the review will try:**
+  - the quote check against all cues instead of the shown ones;
+  - `>` against `>=` at the 1 s tolerance;
+  - the round-robin turned into worker-by-worker order;
+  - confidence order dropped;
+  - the subtitles skip removed;
+  - the dedupe removed;
+  - the reducers' sort removed;
+  - the fallback returning `None`;
+  - `complete` ignoring the budget gap;
+  - the synthesiser seeing descriptions;
+  - `build_answer` taking quotes from the draft unchecked.
+
+  Each mutant has a test above that fails.
+
+## Validation
+
+- `npm run verify` green.
+- `npm run check:intent` PASS, apart from the owed live check, which is the
+  owner's.
+- Live check (owed by rule 1: `nodes.py`/`synthesis.py`, `graph.py`, `cli.py`;
+  rule 3: real model output and real subtitles). It is spec AC9. In the
+  worktree, with the main checkout's keys loaded (`set -a && .
+  /c/Users/eric/src/mediathek-assistant/.env && set +a`), run:
+  1. `uv run mediathek research "<a narrow, non-holdout question>"`, for
+     example "Welche Dokumentationen über Wärmepumpen hat der NDR?";
+  2. `uv run mediathek research "<a breadth, non-holdout question>"`;
+  3. step 1 again, to see the cache.
+
+  You should see:
+  - plan, worker blocks, reader gaps (if any), then `Answer:` grouped by
+    format or topic;
+  - at least one quote whose `[hh:mm:ss]` you can find in the programme;
+  - every link a hit's own url;
+  - `3–5 subtitle reads` in the stats line;
+  - `complete`;
+  - Langfuse: one trace with readers side by side and the synthesiser after
+    them;
+  - no sampling-parameter `ValueError`.
+
+  Cost: a few cents per run.
+
+## Assumptions I made
+
+- **Two new modules** (`answering`, `synthesis`) rather than budget lines on
+  `state.py` and `nodes.py`. Both would exceed the +50 allowance after §9's
+  growth.
+- **The retry helper is shared in subtask 1** unless §9 already did it. It is
+  behaviour-preserving, kept to the loop itself, and proven by the planner's
+  and the worker's tests passing unedited.
+- **`CORE_CODE` gains the new modules.** This is a kit-enforcement edit, and
+  it falls in the Reviewed tier this intent already has.
+- **Test file names** (`test_answering.py`, `test_synthesis.py`) follow the
+  modules; adding the tests to the existing files is fine too.
+- **The injected-cue fixture is made up**, and is not a copy of real
+  subtitles.
+
+## Progress
+
+<!-- The implementer appends here, one entry per phase: date, commits, what
+shipped, test counts, anything that diverged from the plan. Nothing above
+this line is the implementer's to edit. -->
