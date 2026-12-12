@@ -25,6 +25,8 @@ def test_config_shows_the_planner_settings(capsys: pytest.CaptureFixture[str]) -
     assert main(["config"]) == 0
     out = capsys.readouterr().out
     assert "planner_max_output_tokens: 2048" in out
+    assert "worker_search_size: 25" in out
+    assert "worker_max_output_tokens: 1024" in out
     assert "planner_channels: ('ARD', 'ZDF', '3Sat'" in out
 
 
