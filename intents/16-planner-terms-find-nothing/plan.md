@@ -278,3 +278,36 @@ Re-read on `main` at `895657a`.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-13 — build (all four subtasks)
+
+Commits: `4d3fefb` (`broader_terms`, `FORMAT_WORDS`, 12 parametrised cases), `c4ee746`
+(failing-first worker tests), `b4b86ee` (fallback in the worker loop, planner prompt,
+`WorkerResult.searches` cap, prompt and cap tests).
+
+- **Failing first.** Commit `c4ee746` holds the worker tests with no fallback code in
+  the tree (the `src` change was stashed for that commit). Run against it, 5 of the 7
+  new worker tests failed: the Bienensterben retry (`AndSearcher` saw only
+  `Bienensterben Dokumentation`, no hits, `no hits` gap), the no-third-search bound, the
+  failed-fallback gap, the English fallback and the channel/since/size test. The other
+  tests (first search has hits, first search raises, single word) passed, as they should
+  without a fallback.
+- **Worker.** The loop now calls a local `search()`; a query with no hits and a
+  `broader_terms` form is searched once more; the retry is never retried; an error on
+  either search is a gap; a search that raised gets no fallback. A fallback that finds
+  films adds no gap.
+- **Prompt.** Line 17, both examples and "angle, format or period" changed as planned;
+  the pinned sentences are untouched. Two new tests pin the rule and the examples.
+- **Tests:** 870 passed (was 856 on main plus 14 net new here; the pre-existing
+  `searches` assertions in `test_nodes.py` and `test_cli.py` needed no change).
+
+Divergence (plan gap): `WorkerResult.searches` in `state.py:376` was capped `le=2`, so a
+brief whose two languages both fall back (4 searches) raised a ValidationError. I raised
+the cap to `le=4` and added a test (`test_state.py`). The plan said `state.py` gets
+nothing; this is a model-constraint change, not an assertion edited to fit. The README's
+`research` line does not describe the searches, so subtask 4's README sentence was not
+added.
+
+Assumptions: `broader_terms` also returns None when the broader form equals the original
+(for example one word); the stats line's search count can now reach 4 per brief. Live
+check still owed (owner).

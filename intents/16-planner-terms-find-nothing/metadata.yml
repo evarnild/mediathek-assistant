@@ -3,7 +3,7 @@
 id: 16
 slug: planner-terms-find-nothing
 type: fix
-status: accepted
+status: in-review
 title: The planner's search terms find almost nothing (every word must match)
 review_tier: reviewed    # the planner prompt is in REVIEW-POLICY's "by meaning" list
 intent_accepted: 2026-12-13 by-agent    # owner: "accept 16"
