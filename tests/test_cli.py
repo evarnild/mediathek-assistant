@@ -1185,6 +1185,7 @@ def researching(monkeypatch: pytest.MonkeyPatch) -> Any:
         planner: FakeChatModel | None = None,
         workers: KeyedChatModel | None = None,
         synthesiser: FakeChatModel | None = None,
+        readers: KeyedChatModel | None = None,
     ) -> ResearchClient:
         client = ResearchClient()
         keyed = workers or KeyedChatModel(
@@ -1196,7 +1197,7 @@ def researching(monkeypatch: pytest.MonkeyPatch) -> Any:
         plan = planner or scripted(reply(("Plan", {"briefs": PLAN_BRIEFS}), tokens=(120, 30)))
         monkeypatch.setattr("mediathek.nodes.planner_model", lambda settings: plan)
         monkeypatch.setattr("mediathek.nodes.worker_model", lambda settings: keyed)
-        monkeypatch.setattr("mediathek.synthesis.reader_model", lambda settings: keyed)
+        monkeypatch.setattr("mediathek.synthesis.reader_model", lambda settings: readers or keyed)
         final = synthesiser or scripted(reply(("answer", RESEARCH_DRAFT), tokens=(300, 80)))
         monkeypatch.setattr("mediathek.synthesis.synthesiser_model", lambda settings: final)
         monkeypatch.setattr("mediathek.cli._make_client", lambda settings: client)
@@ -1408,9 +1409,9 @@ LEUCHT = "Der Leuchtturm steht seit 1900."
 class ReadingResearchClient(ResearchClient):
     """Every hit has subtitles, served from memory; `broken` is the URL that fails."""
 
-    def __init__(self, broken: str | None = None) -> None:
+    def __init__(self, broken: str | None = None, error: Exception | None = None) -> None:
         super().__init__()
-        self.broken = broken
+        self.broken, self.error = broken, error
 
     def search(self, query: SearchQuery) -> SearchResult:
         found = super().search(query)
@@ -1420,6 +1421,8 @@ class ReadingResearchClient(ResearchClient):
         return found.model_copy(update={"hits": (hit,)})
 
     def subtitles(self, url: str) -> Subtitles:
+        if self.error is not None:
+            raise self.error
         if url.endswith(self.broken or "\0"):
             raise SubtitlesUnavailable("gone")
         cue = Cue(start_s=65.0, end_s=67.0, text=LEUCHT)
@@ -1427,13 +1430,21 @@ class ReadingResearchClient(ResearchClient):
 
 
 def reading_workers() -> KeyedChatModel:
+    return KeyedChatModel(
+        by_key={
+            "goal: Find documentaries": worker_answer("h-doku", "Eine Doku."),
+            "goal: Find reports": worker_answer("h-report", "Ein Bericht."),
+        }
+    )
+
+
+def reading_readers() -> KeyedChatModel:
+    """The readers' own model: it answers only a message that holds the question and the goal."""
     quote = reply(("ReaderReply", {"quotes": [{"start_s": 65, "text": LEUCHT}]}), tokens=(50, 10))
     return KeyedChatModel(
         by_key={
-            "Search goal: Find documentaries": quote,
-            "Search goal: Find reports": quote,
-            "goal: Find documentaries": worker_answer("h-doku", "Eine Doku."),
-            "goal: Find reports": worker_answer("h-report", "Ein Bericht."),
+            "Question: q\nSearch goal: Find documentaries": quote,
+            "Question: q\nSearch goal: Find reports": quote,
         }
     )
 
@@ -1452,7 +1463,8 @@ def draft_with_quote() -> Any:
 def test_research_prints_the_readers_gaps_then_the_answer_with_its_quotes(
     researching: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    researching(workers=reading_workers(), synthesiser=draft_with_quote())
+    readers = reading_readers()
+    researching(workers=reading_workers(), readers=readers, synthesiser=draft_with_quote())
     client = ReadingResearchClient(broken="h-report")
     monkeypatch.setattr("mediathek.cli._make_client", lambda settings: client)
     assert main(["research", "q"]) == 0
@@ -1470,12 +1482,14 @@ def test_research_prints_the_readers_gaps_then_the_answer_with_its_quotes(
     )
     assert lines[-2] == "1 unsupported claims dropped"
     assert lines[-1] == HONESTY_LINE
+    assert len(readers.messages_seen) == 1  # the reader ran on its own model (C09)
 
 
 def test_research_json_carries_the_answer_and_the_reader_gaps(
     researching: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    researching(workers=reading_workers(), synthesiser=draft_with_quote())
+    readers = reading_readers()
+    researching(workers=reading_workers(), readers=readers, synthesiser=draft_with_quote())
     client = ReadingResearchClient(broken="h-report")
     monkeypatch.setattr("mediathek.cli._make_client", lambda settings: client)
     assert main(["research", "q", "--json"]) == 0
@@ -1502,3 +1516,28 @@ def test_research_without_a_key_stops_before_every_new_model(
 ) -> None:
     assert main(["research", "q"]) == 1
     assert "ANTHROPIC_API_KEY is not set" in capsys.readouterr().err
+
+
+def test_research_prints_reader_gaps_without_terminal_controls(
+    researching: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    researching(workers=reading_workers(), readers=reading_readers())
+    client = ReadingResearchClient(error=MediathekError("\x1b[31mred\x1b[0m"))
+    monkeypatch.setattr("mediathek.cli._make_client", lambda settings: client)
+    assert main(["research", "q"]) == 0
+    out = capsys.readouterr().out
+    assert "\x1b" not in out  # C05
+    assert "- reader h-doku: subtitles failed: MediathekError: [31mred[0m" in out
+
+
+def test_research_counts_subtitle_reads_against_the_readers_setting(
+    researching: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEDIATHEK_READER_HITS", "1")
+    readers = reading_readers()
+    researching(workers=reading_workers(), readers=readers, synthesiser=draft_with_quote())
+    client = ReadingResearchClient()
+    monkeypatch.setattr("mediathek.cli._make_client", lambda settings: client)
+    assert main(["research", "q"]) == 0
+    assert "4 searches, 1 subtitle reads," in capsys.readouterr().out  # C01
+    assert len(readers.messages_seen) == 1

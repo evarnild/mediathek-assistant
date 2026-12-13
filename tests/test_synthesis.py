@@ -127,12 +127,22 @@ def test_the_message_holds_question_goal_programme_and_framed_cues() -> None:
     text = str(human.content)
     assert QUESTION in text
     assert "Hitze finden" in text
-    assert "Titel h1" in text and "why h1" in text
+    programme = text.split('<tool_result tool="search">')[1].split("</tool_result>")[0]
+    assert "Titel h1" in programme and "why h1" in programme  # framed as data (Y06)
+    outside = text.replace(programme, "")
+    assert "Titel h1" not in outside and "why h1" not in outside
     assert f"20 of {len(CUES)} cues shown" in text
     assert "[00:00:47] " + HEAT in text
     frame = text.split('<tool_result tool="subtitles">')[1].split("</tool_result>")[0]
     assert HEAT in frame
     assert HEAT not in text.replace(frame, "")
+
+
+def test_a_cue_with_inner_whitespace_is_one_clean_line() -> None:
+    model = scripted(quote_reply())
+    messy = [Cue(start_s=1.0, end_s=2.0, text="a\n  b")]
+    read(model, FakeClient(subs(messy)))
+    assert "[00:00:01] a b" in str(model.calls[0].messages[1].content)  # A09
 
 
 def test_cues_past_the_limit_are_cut_and_the_message_says_how_many() -> None:
@@ -294,15 +304,16 @@ def test_the_synthesiser_request_carries_no_sampling_parameter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     payloads = _capture(monkeypatch)
+    own = Settings(anthropic_api_key="sk-sentinel-0123456789", synthesiser_max_output_tokens=2048)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        update = synth(synthesiser_model(KEYED), settings=KEYED)
+        update = synth(synthesiser_model(own), settings=own)
     assert update["answer"].stop_reason.startswith("synthesiser failed: model call failed")
     (payload,) = payloads
     assert BANNED.isdisjoint(payload) and BANNED.isdisjoint(payload.get("extra_body") or {})
     assert [tool["name"] for tool in payload["tools"]] == ["answer"]
     assert "tool_choice" not in payload
-    assert payload["max_tokens"] == 4096
+    assert payload["max_tokens"] == 2048  # its own setting, not the baseline's 4096 (Y04)
     assert payload["model"] == "claude-sonnet-5-5"
 
 
@@ -398,6 +409,7 @@ def test_the_message_holds_the_handoff_and_no_description_or_other_cue_text() ->
     assert SUN not in text and "Sonnencreme" not in text  # no raw cue text beyond verified quotes
     assert text.count('<tool_result tool="search">') == 1
     assert text.count('<tool_result tool="subtitles">') == 1
+    assert '<tool_result tool="gaps">- planner: eine Lücke</tool_result>' in text
 
 
 def test_a_hit_description_never_reaches_the_synthesiser() -> None:
@@ -475,6 +487,20 @@ def test_complete_ignores_an_ordinary_gap_but_not_a_budget_gap() -> None:
     limited = synth(scripted(draft()), reader_gaps=((1, gap),))["answer"]
     assert limited.complete is False and limited.stop_reason == gap
     assert limited.groups  # the model's own draft was built
+
+
+def test_a_draft_quote_joining_two_verified_quotes_is_dropped_and_counted() -> None:
+    first = verified("h1", 10.0, "Die Regierung lehnt")
+    second = verified("h1", 600.0, "jede Verantwortung ab.")
+    body = {
+        "quotes": [
+            {"hit_id": "h1", "start_s": 10, "text": "Die Regierung lehnt jede Verantwortung ab."},
+            {"hit_id": "h1", "start_s": 10.5, "text": "die  REGIERUNG lehnt"},
+        ]
+    }
+    answer = synth(scripted(reply(("answer", body))), quotes=(first, second))["answer"]
+    assert [q.text for q in answer.quotes] == ["die  REGIERUNG lehnt"]  # one verified quote only
+    assert answer.unsupported == 1
 
 
 def test_the_synthesiser_never_gets_a_link_from_the_model() -> None:

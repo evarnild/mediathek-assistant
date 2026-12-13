@@ -341,3 +341,32 @@ is cut at 300 characters, not the whole line.
 Correction to the entry above (same day, commit after 7ba3434's parent): `subtitle_reads` moved
 into `answering.py`, so `cli.py` ends at 499 lines and `scripts/size-baseline.json` stays `{}`;
 the plan's `cli.py` budget line is unused. Final: `npm run verify` 915 passed, `check:intent` PASS.
+
+### 2026-12-13 — review round 1 rework
+
+Owner decisions recorded: (1) the shared retry loop is accepted as built (`nodes.ask_checked`
+used by the reader and the synthesiser only); follow-up intent §18 moves the planner and the
+worker onto it after §15 and §16 merge, and they are not moved here. (2) Spec B3 is amended
+(90a44a2): the detail after `reader <hit_id>: ` is cut at 300 characters; the code already did
+this, and `test_a_hit_without_a_subtitle_url_is_a_gap_and_the_fetch_error_is_cut` pins it.
+
+Count correction: main collects 847 tests and the branch 915 before this rework, so 68 were
+new, not "about 90" (the earlier "914" line is superseded).
+
+Fixed: the quote splice (HIGH): `answering.single_verified` keeps a draft quote only if it is
+inside one verified quote of its hit (start within 1 s, case and whitespace ignored) and
+counts the rest in `unsupported`; `build_answer` and the baseline are unchanged. Also: the
+synthesiser's `Gaps:` block is now framed with `wrap_result("gaps", ...)`. Not done (judged
+out of the diff): `state._matching_cue` stays imported privately and `baseline._line` stays
+duplicated; `state.py` is still 500 lines.
+
+Mutants, each applied by copy, full suite run, restored by copy (`git status` clean after):
+- A09 (`cue_line` without whitespace normalisation): `test_a_cue_with_inner_whitespace_is_one_clean_line`
+- Y04 (`max_tokens=None` in `synthesiser_model`): `test_the_synthesiser_request_carries_no_sampling_parameter` (now 2048)
+- Y06 (programme fields unframed): `test_the_message_holds_question_goal_programme_and_framed_cues`
+- G02 (question dropped from the `ReadTask`): `test_one_reader_per_listed_hit_and_the_quotes_keep_reading_order` and the research reader test (reader models are keyed on the question)
+- G05 (`reader or worker_model`): the same graph test (readers' own model sees 3 messages) and the research reader test
+- C01 (`reader_hits` hard-coded to 5): `test_research_counts_subtitle_reads_against_the_readers_setting`
+- C05 (reader gaps not cleaned): `test_research_prints_reader_gaps_without_terminal_controls`
+- C09 (`reader=` not passed by the CLI): `test_research_prints_the_readers_gaps_then_the_answer_with_its_quotes`
+- splice re-allowed (`single_verified` returns the draft): `test_a_draft_quote_joining_two_verified_quotes_is_dropped_and_counted`

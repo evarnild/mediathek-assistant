@@ -286,27 +286,34 @@ class ReadingClient:
 
 
 def reading_model() -> KeyedChatModel:
-    """Readers first: their message holds `Search goal: goal x`, a worker's only `goal: goal x`."""
+    """The readers' own model. Its keys hold the question and the goal, so a reader whose message
+    lacks either gets no reply and its quote is missing."""
     by_key: dict[str, Any] = {}
     for name in NAMES:
         quote = {"start_s": 5.0, "text": f"Satz {name}"}
-        by_key[f"Search goal: goal {name}"] = reply(("ReaderReply", {"quotes": [quote]}))
-    return KeyedChatModel(by_key={**by_key, **worker_model().by_key})
+        key = f"Question: {QUESTION}\nSearch goal: goal {name}"
+        by_key[key] = reply(("ReaderReply", {"quotes": [quote]}))
+    return KeyedChatModel(by_key=by_key)
 
 
-def run_reading(client: Any, settings: Settings | None = None) -> GraphState:
-    return run_graph(
+def run_reading(
+    client: Any, settings: Settings | None = None, reader: Any = None
+) -> tuple[GraphState, KeyedChatModel, KeyedChatModel]:
+    workers, readers = worker_model(), reader or reading_model()
+    final = run_graph(
         QUESTION,
         settings or Settings(),
         plan_model(*NAMES),
         today=TODAY,
-        workers=(reading_model(), client),
+        workers=(workers, client),
+        reader=readers,
     )
+    return final, workers, readers
 
 
 def test_one_reader_per_listed_hit_and_the_quotes_keep_reading_order() -> None:
     client = ReadingClient(slow="alpha")
-    final = run_reading(client)
+    final, workers, readers = run_reading(client)
     assert sorted(client.fetched) == list(NAMES)
     assert client.finished[-1] == "alpha"  # the first reader finished last
     assert [q.text for q in final.quotes] == [f"Satz {n}" for n in NAMES]
@@ -314,10 +321,15 @@ def test_one_reader_per_listed_hit_and_the_quotes_keep_reading_order() -> None:
     assert final.reader_gaps == ()
     assert final.answer is not None
     assert final.tally.model_calls == 1 + 3 + 3 + 1  # planner, workers, readers, synthesiser
+    # the readers ran on their own model (G05), and each message held the question (G02)
+    assert len(readers.messages_seen) == 3
+    assert all(QUESTION in seen for seen in readers.messages_seen)
+    assert len(workers.messages_seen) == 3
+    assert not any("Search goal" in seen for seen in workers.messages_seen)
 
 
 def test_the_readers_run_at_the_same_time() -> None:
-    final = run_reading(ReadingClient(barrier=threading.Barrier(3, timeout=5)))
+    final, _, _ = run_reading(ReadingClient(barrier=threading.Barrier(3, timeout=5)))
     # A serial graph fails earlier: the barrier times out and a reader's fetch raises.
     assert len(final.quotes) == 3 and final.reader_gaps == ()
 
@@ -348,7 +360,8 @@ def test_one_run_nests_each_reader_and_the_synthesiser(monkeypatch: pytest.Monke
         Settings(**KEYS),
         plan_model(*NAMES),
         today=TODAY,
-        workers=(reading_model(), ReadingClient()),
+        workers=(worker_model(), ReadingClient()),
+        reader=reading_model(),
     )
     root = recorder.root_of(recorder.events[0])
     assert {recorder.root_of(e).run_id for e in recorder.events} == {root.run_id}

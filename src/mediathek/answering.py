@@ -14,8 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from mediathek.search import Hit
 from mediathek.state import (
     OPEN_QUESTIONS_MAX,
+    QUOTE_START_TOLERANCE_S,
     Answer,
     CondensedHit,
+    Draft,
     DraftQuote,
     Group,
     Item,
@@ -161,6 +163,24 @@ def quote_evidence(quotes: Sequence[Quote]) -> dict[str, tuple[Cue, ...]]:
         cue = Cue(start_s=quote.start_s, end_s=quote.start_s, text=quote.text)
         evidence.setdefault(quote.hit_id, []).append(cue)
     return {hit_id: tuple(cues) for hit_id, cues in evidence.items()}
+
+
+def single_verified(draft: Draft, quotes: Sequence[Quote]) -> tuple[Draft, int]:
+    """The draft without quotes that are not inside one verified quote of their hit (start
+    within 1 s, case and whitespace ignored), and how many were dropped. `build_answer` alone
+    lets a quote span two adjacent evidence cues, which would splice two verified quotes."""
+
+    def inside(quote: DraftQuote) -> bool:
+        wanted = " ".join(quote.text.split()).casefold()
+        return bool(wanted) and any(
+            q.hit_id == quote.hit_id
+            and abs(q.start_s - quote.start_s) <= QUOTE_START_TOLERANCE_S
+            and wanted in " ".join(q.text.split()).casefold()
+            for q in quotes
+        )
+
+    kept = tuple(q for q in draft.quotes if inside(q))
+    return draft.model_copy(update={"quotes": kept}), len(draft.quotes) - len(kept)
 
 
 def all_gaps(

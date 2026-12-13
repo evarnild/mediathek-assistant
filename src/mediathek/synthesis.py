@@ -29,6 +29,7 @@ from mediathek.answering import (
     no_hits_answer,
     quote_evidence,
     shown_cues,
+    single_verified,
 )
 from mediathek.baseline import TEXTS, make_model, wrap_result
 from mediathek.config import Settings
@@ -224,7 +225,7 @@ def _synthesiser_message(state: GraphState, gaps: tuple[str, ...]) -> HumanMessa
         )
         parts.append(f"Verified quotes:\n{wrap_result('subtitles', rows)}")
     if gaps:
-        parts.append("Gaps:\n" + "\n".join(f"- {gap}" for gap in gaps))
+        parts.append("Gaps:\n" + wrap_result("gaps", "\n".join(f"- {gap}" for gap in gaps)))
     return HumanMessage("\n\n".join(parts))
 
 
@@ -271,6 +272,7 @@ def make_synthesiser(model: BaseChatModel, settings: Settings) -> SynthesiserNod
         )
         if draft is None:
             return fallback(f"synthesiser failed: {failure}", spent)
+        draft, spliced = single_verified(draft, state.quotes)
         limit = budget_gap(gaps)  # B14: a recorded budget gap makes the answer partial
         built = build_answer(
             state.question,
@@ -280,7 +282,7 @@ def make_synthesiser(model: BaseChatModel, settings: Settings) -> SynthesiserNod
             complete=limit is None,
             stop_reason=limit,
         )
-        built = built.model_copy(update={"unsupported": built.unsupported + unsupported})
+        built = built.model_copy(update={"unsupported": built.unsupported + unsupported + spliced})
         return {"answer": built, "tally": spent}
 
     return synthesiser
