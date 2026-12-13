@@ -1,0 +1,23 @@
+# generated-by: mediathek-assistant/intent@0.3.0
+# Format is flat on purpose: scripts/intent-check-lib.mjs parses it without a YAML dependency.
+id: 18
+slug: one-model-retry-loop
+type: refactor
+status: draft
+title: One model-retry loop for every graph node (follow-up to §15)
+review_tier:
+intent_accepted:
+spec_accepted:
+plan_approved:
+live_checked:
+merged:
+konmari:
+auto_authorized:
+auto_round:
+auto_stopped:
+follows_up:
+links:
+  - intents/15-subtitle-reader-and-synthesiser    built nodes.ask_checked; the owner's decision "1A"
+blocked_by:
+  - 15    the shared helper arrives with it
+  - 16    it changes the worker's search loop
