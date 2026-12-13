@@ -166,8 +166,12 @@ Re-read on `main` at `e6a8af6`; **§15** = `90a44a2`; **§16** = `eda1709`.
     included;
   - `SpendLine` (B1): `node`, `position: int | None`, `model`,
     `model_calls`, `input_tokens`, `output_tokens`, `seconds`, all ≥ 0;
+  - `PricedLine` (B6 as amended): `position`, `model_calls`,
+    `input_tokens`, `output_tokens`, `seconds`, `cost_usd: float | None`,
+    one instance's line with its cost;
   - `SpendGroup` (B5): `node`, `model`, `instances`, `model_calls`,
-    `input_tokens`, `output_tokens`, `seconds`, `cost_usd: float | None`;
+    `input_tokens`, `output_tokens`, `seconds`, `cost_usd: float | None`,
+    `lines: tuple[PricedLine, ...]` in position order (B6 as amended);
   - `Prices = Mapping[str, tuple[float, float]]`;
   - `line_cost(line, prices) -> float | None` (B4);
   - `summarise(lines, prices) -> tuple[SpendGroup, ...]` (B5), in
@@ -428,7 +432,11 @@ Every model and every Langfuse call is faked. Nothing reaches the network.
 - `--json`:
   - `stats` has today's keys, in today's order with today's values, then
     `cost_usd` and `spend`;
-  - `spend` groups have exactly B6's eight keys.
+  - `spend` groups have exactly B6's nine keys, and each `lines` entry
+    exactly its six keys;
+  - a faked run with two workers gives one `search_worker` group with
+    `instances == 2` and two `lines` in position order, whose sums equal the
+    group's counts.
 - `plan` prints the suffix, and its `--json` has `cost_usd` and one
   `planner` group.
 - The `research failed` and `plan failed` stderr stats lines carry the
@@ -529,14 +537,10 @@ after a reset, and the B11 line.
 
 ## Assumptions I made
 
-- **B6 and I1 disagree about `--json`, and this plan follows B6.**
-  - B6 says `stats.spend` is "the groups". I1 says "each instance's own line
-    stays in `spend` and in `--json`".
-  - The plan puts groups only in `--json`, as B6 and AC4 specify.
-    Per-instance lines stay in `GraphState.spend`.
-  - If the owner wants instance lines in the JSON too, the spec needs an
-    amendment saying where (for example a `lines` key per group) before this
-    plan is approved.
+- **B6 and I1 disagreed about `--json`; settled by the owner ("17B").**
+  The spec was amended on 2026-12-13: each `--json` group carries its
+  instances' `lines` (B6, AC4). The text output is unchanged: one row per
+  group.
 - **Formats the spec leaves open:**
   - the stats-line total has 4 decimals, as the rows do;
   - row seconds have 1 decimal, as the stats lines do;

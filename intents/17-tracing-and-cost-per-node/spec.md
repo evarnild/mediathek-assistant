@@ -77,7 +77,11 @@ not merged yet, and this spec cites its spec, not its code. Building waits for
     <model>)`.
   - `--json`: `stats` gains `cost_usd` (a number or null) and `spend` (the
     groups, with `node`, `model`, `instances`, `model_calls`, `input_tokens`,
-    `output_tokens`, `seconds` and `cost_usd`).
+    `output_tokens`, `seconds`, `cost_usd` and `lines`). `lines` holds each
+    instance's own spend line, in position order, with `position`,
+    `model_calls`, `input_tokens`, `output_tokens`, `seconds` and `cost_usd`
+    (amended 2026-12-13, owner's decision "17B": I1 asked for the instance
+    lines in `--json`, and B6 had only the groups).
   - Existing keys and lines keep their wording.
 - **B7. `mediathek plan`.** The same, for its one planner group: the stats
   line's cost suffix, and `cost_usd` and `spend` in `--json`.
@@ -167,7 +171,9 @@ not merged yet, and this spec cites its spec, not its code. Building waits for
   *(Tests: the module's own test file.)*
 - **AC4** (B6, B7). On a faked run, `research` and `plan` print the `Spend:`
   block and the cost suffix exactly, and `--json` carries `cost_usd` and
-  `spend` with the existing keys unchanged; an unpriced model prints `$?`.
+  `spend` with the existing keys unchanged, each group with its instance
+  `lines` (two workers give one `search_worker` group with two lines); an
+  unpriced model prints `$?`.
   *(Test: `tests/test_cli.py`.)*
 - **AC5** (B8). A faked baseline run's `RunStats` carries the `baseline`
   group and the cost. `ask`'s line and `--json` show them, and so does a
