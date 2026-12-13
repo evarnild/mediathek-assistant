@@ -187,6 +187,41 @@ list is partly unproven (X1–X6).
     re-run, since the source is unchanged.
 
 
+## KonMari check
+
+The tidy-up ran from base `f764f05`. Its outcome is `kept`, and its record is
+`konmari.md` (`2876521`). There is one tidy-up commit, `86231a8`. It changes
+only the `WorkerResult.searches` line in `src/mediathek/state.py`: one line
+in place of three, with a shorter comment. `Field(ge=0, le=4)` and the default
+`0` are unchanged. No ceiling changed, because `scripts/size-baseline.json` is
+`{}`.
+
+- **Coordinator, re-run:**
+  - `npm run verify`: exit 0, 878 passed, ruff `All checks passed!` (0
+    warnings).
+  - `npm run check:intent`: FAIL, and its only error is the owed live check,
+    as before.
+- **Coordinator, re-run of the mutants on the changed line** (each on the full
+  suite, restored by copy):
+  - T1 (`le=4` → `le=2`): killed, by
+    `test_a_failed_fallback_is_a_gap_and_the_other_language_still_counts` and
+    2 others.
+  - T2 (`le=4` → `le=3`): killed, by the same test and
+    `test_state::test_a_worker_result_counts_up_to_four_searches_and_no_more`.
+  - T3 (`le=4` → `le=5`): killed, by
+    `test_state::test_a_worker_result_counts_up_to_four_searches_and_no_more`.
+- **Coordinator, re-run of the counts:** 878 tests collected, the same as the
+  review. Lint warnings 0, the same. `state.py` has 489 lines.
+  `git status --short` is clean.
+- **Reviewer's read of `f764f05..HEAD`:**
+  - It stays within reach: yes.
+  - Behaviour changed: no.
+  - Test assertions or cases changed: no.
+  - Dependency or lint suppression added: no.
+  - The Judged principles are respected: yes (principles 4, 5 and 11).
+  - `konmari.md` is in its own commit, with `outcome: kept` on its own line:
+    yes.
+
 # Round 1 (history)
 
 verdict: rework
