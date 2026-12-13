@@ -1,6 +1,194 @@
 <!-- generated-by: mediathek-assistant/review@0.3.0 -->
 # §16 review — The planner's search terms find almost nothing (every word must match)
 
+verdict: escalate
+tier: reviewed
+reviewed-commit: 6ad100b747f4478d20a46ea96cd396888d80e369
+round: 2
+sampled: no
+run: auto
+live-check: owed
+
+**Tier:** Reviewed. The path table sets it (`src/mediathek/prompts/planner.md`),
+and `review_tier: reviewed` agrees. Every round-1 finding is resolved and none
+of the new ones needs rework. So the verdict is `escalate`, as the Reviewed
+tier requires: the owner reads the diff.
+
+## Round 2 scope
+
+The rework since round 1 (`ac4abdf..6ad100b`) is `3207d34`. It touches only
+`tests/test_nodes.py`, `tests/test_search.py` and `plan.md` Progress. Commit
+`6ad100b` is the `auto_round: 2` write.
+
+- `git diff ac4abdf HEAD -- src/` is empty.
+- No assertion was weakened. Two lines changed in
+  `test_a_query_with_hits_gets_no_fallback`: its terms went from
+  `Bienensterben` to `Bienensterben Folge`, and its expected queries changed to
+  match. That makes the test stricter: the new terms have a broader form, so
+  an unconditional fallback would now show.
+
+## Resolution of round-1 findings
+
+| Round-1 finding | Status | Evidence |
+| --- | --- | --- |
+| HIGH: the one-extra-search bound unproven (N8) | **resolved** | `test_the_fallback_is_one_step_even_when_it_could_be_broadened_again` (`tests/test_nodes.py:526-531`) asserts exactly `["Leuchtturm Dokumentation Nordsee", "Leuchtturm Nordsee"]` and `searches == 2`. N8 is killed. |
+| MEDIUM: vacuous `broader_terms` cases (S2, S3, S10, S11) | **resolved** | Three-word cases with the format word not last (`tests/test_search.py:341,343`). All four are killed. |
+| LOW: the hits-no-fallback test couldn't detect an unconditional fallback | **resolved** | It now uses `Bienensterben Folge`. N1 is killed with `tests/test_nodes.py` alone. |
+| LOW: FORMAT_WORDS families unpinned (S5–S8) | **resolved** for the named mutants | One case each for Magazin, Sendung, Series, Film and Reportage. S5–S8 are killed. Other entries are still unpinned (the new LOW below). |
+| LOW: prompt sentences unpinned (P5, P6) | **resolved** | `tests/test_nodes.py:421-422` pins "the subject first" and "belongs in `goal` and `expected`". Both are killed. |
+| LOW: Progress test count | **resolved** | "847 on main plus 23 new (870 total)", and the rework adds 8 (878). Re-derived from per-file counts. |
+| LOW: the `state.py` cap `le=2` → `le=4` outside the plan | **resolved** (accepted as disclosed) | Unchanged. It is correct, necessary and disclosed. |
+
+## Type check
+
+```
+> node scripts/check-intent.mjs
+type-check: FAIL (intent 16, fix)
+  error: A live check is owed and not recorded. Do the steps in intents/16-planner-terms-find-nothing/review.md → ## Live check, then set live_checked: <date> in intents/16-planner-terms-find-nothing/metadata.yml.
+  note:  7 file(s), 257 line(s) changed outside intents/.
+exit: 1
+```
+
+The owed live check is the only error. It is the owner's to clear, not a
+rework finding.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass: the rework is tests plus Progress, as round 1 asked |
+| 2 | Type check | pass, except the owed live check, which is the owner's |
+| 3 | Behaviour against the intent's reproduction | pass: no source change since round 1 |
+| 4 | Tests prove the behaviour | pass, with one LOW below. Every round-1 survivor is killed. |
+| 5 | Conventions | pass: `AndSearcher` and scripted fakes; nothing reaches the network or a model |
+| 6 | Numbers in prose | pass: the Progress counts were re-derived. search.py 250, nodes.py 307, state.py 491 lines. |
+| 7 | Documentation | pass |
+| 8 | Guardrails and hygiene | pass: no secrets, not pushed |
+| 9 | Repo-specific footguns | pass |
+| 10 | Architecture | pass: no source change |
+
+## Findings
+
+- **LOW** `src/mediathek/search.py:21-25` with `tests/test_search.py:331-355`.
+  Several FORMAT_WORDS entries are still unpinned. Each of these mutants
+  survives the full suite (878 passed):
+  - X1: drop `"beitrag"`;
+  - X2: drop `"bericht"`;
+  - X3: drop `"report"`;
+  - X4: drop `"programme"`;
+  - X5: drop `"show"`;
+  - X6: drop `"dokumentarfilm"`.
+
+  `report` matters most, because the planner prompt names it as a format word.
+  Worth a look: an equality assertion of `FORMAT_WORDS` against the plan's
+  list, or one three-word case per remaining stem.
+- **LOW (carried over)** `src/mediathek/state.py:376-378`. ruff-format puts
+  the default and its comment inside parentheses. Worth a look; cosmetic.
+
+No finding is "Needs rework:" or "Needs decision:".
+
+## Mutants (full suite each unless noted)
+
+| # | file:line | change | result | killing test |
+| --- | --- | --- | --- | --- |
+| S2 | search.py:21 | drop `"doku"` | killed | test_broader_terms[Bienensterben DOKU, Imker-Bienensterben Imker] |
+| S3 | search.py:24 | drop `"documentary"` | killed | test_broader_terms[lighthouse documentary Heligoland-lighthouse Heligoland] |
+| S5 | search.py:22 | drop `"magazin"` | killed | test_broader_terms[Bienensterben Magazin Imker-…] |
+| S6 | search.py:22 | drop `"sendung"` | killed | test_broader_terms[Bienensterben Sendung Imker-…] |
+| S7 | search.py:25 | drop `"series"` | killed | test_broader_terms[Bienensterben Series Imker-…] |
+| S8 | search.py:23 | drop `"film"` | killed | test_broader_terms[Bienensterben Film Imker-…] |
+| S10 | search.py:38 | no `.strip(_PUNCTUATION)` | killed | test_broader_terms[Bienensterben DOKU, Imker-…] |
+| S11 | search.py:28 | comma removed from `_PUNCTUATION` | killed | same |
+| N8 | nodes.py:264-266 | a retry with no hits broadened and searched again | killed | test_nodes::test_the_fallback_is_one_step_even_when_it_could_be_broadened_again |
+| P5 | planner.md:17 | drop the "goal and expected" sentence | killed | test_nodes::test_the_prompt_teaches_short_terms_without_format_words |
+| P6 | planner.md:17 | drop "the subject first, " | killed | same |
+| N1 | nodes.py:263 | drop `not found.hits and` (`tests/test_nodes.py` alone) | killed | test_nodes::test_a_query_with_hits_gets_no_fallback |
+| N2 | nodes.py:263 | `found.hits` (inverted) | killed | 7 fallback tests and 2 CLI tests |
+| X1 | search.py:23 | drop `"beitrag"` | **survived** | (LOW) |
+| X2 | search.py:23 | drop `"bericht"` | **survived** | (LOW) |
+| X3 | search.py:24 | drop `"report"` | **survived** | (LOW) |
+| X4 | search.py:24 | drop `"programme"` | **survived** | (LOW) |
+| X5 | search.py:25 | drop `"show"` | **survived** | (LOW) |
+| X6 | search.py:21 | drop `"dokumentarfilm"` | **survived** | (LOW) |
+
+**Do the tests prove the behaviour?** Yes, for the fallback and its bound:
+- it fires only on no hits;
+- it is one step and no more (N8);
+- its result is pooled;
+- it keeps the channel, `since` and size;
+- an error is a gap, and there is no fallback after one.
+
+The prompt's new rules are pinned. Only the completeness of the format-word
+list is partly unproven (X1–X6).
+
+## Not checked
+
+- **Live MediathekViewWeb matching:** substring or whole token, and whether
+  the fallback terms really find films.
+- **The planner's real terms:** whether the model now writes 1–3 words, with
+  no format word and the subject first.
+- **The Langfuse trace:** one `claude-haiku-5-5` call per `search_worker` that
+  has hits.
+- **The merge with §15:** §15 also edits `nodes.py` and fills `state.py` to
+  its 500-line limit. No merge was tried.
+- **Duplicate fallbacks across briefs:** deduplicated downstream, but no test
+  covers it.
+
+## Live check
+
+- **owed:** rule 1 (the diff touches `src/mediathek/nodes.py`), rule 3 (the
+  first three Not-checked items), and `prompts/**` is a Reviewed path.
+- **steps:** in `C:/Users/eric/src/mediathek-assistant-wt/16-planner-terms-find-nothing`,
+  with `ANTHROPIC_API_KEY` and the Langfuse keys loaded
+  (`set -a && . /c/Users/eric/src/mediathek-assistant/.env && set +a`) and the
+  local Langfuse running:
+  1. `uv run mediathek research "Welche ZDF-Sendungen gibt es über das Bienensterben?"`
+  2. `uv run mediathek research "Welche Dokumentationen und Reportagen gibt es über Leuchttürme an der Nord- und Ostsee?"`
+  3. Open http://localhost:3000 and look at the newest `mediathek-graph` trace.
+- **you should see:**
+  1. For the ZDF question: at least two workers with hits, only `ZDF` in the
+     channel column, and every brief's `de:` terms at most three words with no
+     format word.
+  2. For the lighthouse question: most workers with hits about North Sea or
+     Baltic lighthouses, and more than one model call in the stats line.
+  3. In the trace: `planner`, then overlapping `search_worker` spans, each
+     worker with hits carrying one `claude-haiku-5-5` call.
+  4. No traceback and no sampling-parameter error in any run.
+
+## Verified myself vs. taken on trust
+
+- **Reviewer, ran:**
+  - `npm run verify`: exit 0. 375/375 kit tests, ruff clean, 142 files
+    formatted, mypy clean (39 files), 878 passed.
+  - `npm run check:intent`: exit 1. Its only error is the owed live check.
+  - `git diff ac4abdf HEAD -- src/` is empty, and the test diff was read line
+    by line.
+  - Per-file test counts at `790881e` and at HEAD.
+  - 20 mutants on the full suite, plus N1 on `tests/test_nodes.py` alone.
+  - `npm run sdlc:scan -- --sample-due auto --exclude 16`: `sample-due auto:
+    nth attested auto change = 4, every 3, sampled: no`.
+  - `git status --short` clean at the end.
+- **Coordinator, re-run:**
+  - `npm run verify`: 878 passed.
+  - `npm run check:intent`: FAIL, with the owed live check as the only error,
+    which matches.
+- **Coordinator, re-run of the mutants:**
+  - Every mutant the rework was meant to kill: S2, S3, S5, S6, S7, S8, S10,
+    S11, N8, P5 and P6 on the full suite, and N1 on `tests/test_nodes.py`
+    alone. All 12 are killed, each by the test the reviewer names.
+  - Every survivor, X1–X6, on the full suite. All survive (878 passed each
+    time), which matches.
+  - Each was restored by copy with a byte-equality check, and
+    `git status --short` was clean afterwards.
+- **Taken on trust:**
+  - the intent's live hit counts;
+  - that the planner puts the subject first;
+  - round 1's failing-first replay and its other killed mutants. They weren't
+    re-run, since the source is unchanged.
+
+
+# Round 1 (history)
+
 verdict: rework
 tier: reviewed
 reviewed-commit: ac4abdf0eacb5d4339571ea8daf523ce60642698
