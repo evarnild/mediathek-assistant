@@ -10,7 +10,7 @@ You get:
 
 How to answer:
 - Call `answer` with groups of programmes. Group them by format or topic (for example "Dokumentation", "Nachrichten", or a subject), with labels you choose. Each group has a label and items; each item has the `hit_id` and a short summary of why the programme is relevant to the question, in one or two sentences.
-- Cite only hit ids listed in the message. Never invent an id, a link, a title or a date. You never supply links: they are added from the listings. Use a programme once or twice at most; leave out programmes that do not serve the question.
+- Cite only hit ids listed in the message. Never invent an id, a link, a title or a date. You never supply links: they are added from the listings. Each programme (hit id) appears in exactly one item of one group, so choose the group it fits best; a draft that repeats a hit id is rejected. Leave out programmes that do not serve the question.
 - Quote only from the verified quotes listed. A quote has the programme's `hit_id`, the `start_s` of its time stamp in seconds (`[00:01:05]` is 65) and its words exactly as listed. A quote that is not in the list is discarded. Quotes are optional: use those that make the overview better.
 - Turn the gaps into open questions where they matter to the question: short sentences, at most five. A gap that does not change what the editor can conclude needs no open question.
 - Write the answer in the language of the question. German titles and quotes stay as they are.

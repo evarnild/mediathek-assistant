@@ -396,3 +396,18 @@ No source change. Two tests added; mutants applied by copy on the full suite, re
 - M02 (`research` searches capped per worker): `tests/test_cli.py::test_research_counts_the_fallback_searches_in_the_stats` (8 searches with §16's broader retry)
 - M06 (`merge_ordered` unsorted): `tests/test_answering.py::test_quotes_merge_by_reading_position_whichever_reader_finishes_first`, `test_gaps_merge_by_reading_position`
 - R01: the splice tests in `tests/test_synthesis.py`; R03: `test_a_quote_at_the_start_of_a_neighbouring_verified_quote_is_dropped`; R13, R14: the two `research` reader tests in `tests/test_cli.py` and `test_the_draft_becomes_the_answer_and_unverified_claims_are_dropped`
+
+### 2026-12-13 — spec amendment B10/B12/AC4: each programme appears once
+
+`src/mediathek/synthesis.py`: `_once_each` wraps the draft's generic checker; a `hit_id` named in
+more than one item (within or across groups) is invalid with the problem `groups: hit <ids> appears
+more than once`, so the existing corrective retry and B12 fallback apply. The reader's checker,
+`ask_checked`, `nodes.py` and `state.py` are unchanged. `prompts/synthesiser.md` now says each
+programme appears in exactly one item of one group (replacing "once or twice at most").
+Tests (`tests/test_synthesis.py`, 3 added, prompt test extended): repeat across groups retried with
+the id named in the correction and the second draft kept once each; repeat within a group; two
+repeats give the fallback (`complete: false`, `synthesiser failed:`). Suite: 960 passed.
+Mutants for a reviewer: (1) `_once_each` returns `checked` unconditionally (retry tests fail);
+(2) only check within a group by resetting `seen` per group (across-groups test fails);
+(3) drop the `not in repeated` guard or the id from the problem text (correction assertions);
+(4) remove the prompt sentence (prompt test fails).

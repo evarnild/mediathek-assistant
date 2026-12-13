@@ -96,6 +96,31 @@ def _checker[M: BaseModel](schema: type[M], tool: str) -> Callable[[object], M |
     return check
 
 
+type DraftCheck = Callable[[object], Draft | list[str]]
+
+
+def _once_each(check: DraftCheck) -> DraftCheck:
+    """The draft check plus B10: a `hit_id` named in more than one item, in a group or across
+    groups, is a problem naming the repeated ids, so the retry and the fallback apply."""
+
+    def check_once(args: object) -> Draft | list[str]:
+        checked = check(args)
+        if isinstance(checked, list):
+            return checked
+        seen: set[str] = set()
+        repeated: list[str] = []
+        for group in checked.groups:
+            for item in group.items:
+                if item.hit_id in seen and item.hit_id not in repeated:
+                    repeated.append(item.hit_id)
+                seen.add(item.hit_id)
+        if repeated:
+            return [f"groups: hit {', '.join(repeated)} appears more than once"]
+        return checked
+
+    return check_once
+
+
 def _reader_message(task: ReadTask, subtitles: Subtitles, shown: int) -> HumanMessage:
     """The question and goal, then the programme's fields and its cues, both framed as data."""
     hit = task.entry.hit
@@ -233,7 +258,7 @@ def make_synthesiser(model: BaseChatModel, settings: Settings) -> SynthesiserNod
     the workers' ranked hits still go out as a model-free, partial answer.
     """
     bound = model.bind_tools([_answer_tool()])  # not forced, as the planner's (§8 B6)
-    check_draft = _checker(Draft, "answer")
+    check_draft = _once_each(_checker(Draft, "answer"))
 
     def synthesiser(state: GraphState, config: RunnableConfig) -> dict[str, Any]:
         results = state.worker_results

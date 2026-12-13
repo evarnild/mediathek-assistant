@@ -333,7 +333,13 @@ def test_the_prompts_have_the_rules() -> None:
     ):
         assert word in reader or word.lower() in reader.lower()
     synth = load_synthesiser_prompt()
-    for word in ("verified quotes", "never invent an id", "open questions", "Untrusted data"):
+    for word in (
+        "verified quotes",
+        "never invent an id",
+        "open questions",
+        "Untrusted data",
+        "exactly one item of one group",
+    ):
         assert word.lower() in synth.lower()
 
 
@@ -442,6 +448,43 @@ def test_two_invalid_replies_give_the_model_free_fallback() -> None:
     assert answer.open_questions == ("reader h2: no subtitles",)
     assert answer.unsupported == 1
     assert update["tally"] == Tally(model_calls=2, input_tokens=20, output_tokens=10)
+
+
+def repeating(*ids: str, label2: str = "Nachrichten") -> Any:
+    """A draft with one item per id, the ids split over two groups."""
+    items = [{"hit_id": i, "summary": f"Zu {i}."} for i in ids]
+    groups = [
+        {"label": "Dokumentation", "items": items[:1]},
+        {"label": label2, "items": items[1:]},
+    ]
+    return draft(groups=groups, quotes=[])
+
+
+def test_a_hit_repeated_across_groups_is_retried_with_the_id_named() -> None:
+    model = scripted(repeating("h1", "h2", "h1"), repeating("h1", "h2"))
+    update = synth(model)
+    assert len(model.calls) == 2
+    correction = str(model.calls[1].messages[-1].content)
+    assert "groups: hit h1 appears more than once" in correction and "h2 appears" not in correction
+    answer = update["answer"]
+    assert answer.complete
+    assert [i.hit_id for g in answer.groups for i in g.items] == ["h1", "h2"]
+
+
+def test_a_hit_repeated_within_a_group_is_invalid_too() -> None:
+    twice = draft(groups=[{"label": "A", "items": [{"hit_id": "h2", "summary": "x"}] * 2}])
+    model = scripted(twice, repeating("h1", "h2"))
+    synth(model)
+    assert "hit h2 appears more than once" in str(model.calls[1].messages[-1].content)
+
+
+def test_a_second_repeat_gives_the_model_free_fallback() -> None:
+    model = scripted(repeating("h1", "h2", "h1"), repeating("h2", "h2"))
+    answer = synth(model)["answer"]
+    assert len(model.calls) == 2
+    assert answer.complete is False
+    assert answer.stop_reason.startswith("synthesiser failed: no valid result after 2 attempts")
+    assert "appears more than once" in answer.stop_reason
 
 
 @pytest.mark.parametrize("failure", [TimeoutError("slow"), reply(text="no", stop_reason="refusal")])
