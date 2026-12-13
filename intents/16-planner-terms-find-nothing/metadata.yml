@@ -3,16 +3,16 @@
 id: 16
 slug: planner-terms-find-nothing
 type: fix
-status: draft
+status: accepted
 title: The planner's search terms find almost nothing (every word must match)
 review_tier: reviewed    # the planner prompt is in REVIEW-POLICY's "by meaning" list
-intent_accepted:
+intent_accepted: 2026-12-13 by-agent    # owner: "accept 16"
 spec_accepted:
 plan_approved:
 live_checked:
 merged:
 konmari:
-auto_authorized:
+auto_authorized: 2026-12-13 by-agent    # owner: "/auto 16"
 auto_round:
 auto_stopped:
 follows_up: 8
