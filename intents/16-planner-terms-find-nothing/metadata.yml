@@ -13,7 +13,7 @@ live_checked:
 merged:
 konmari:
 auto_authorized: 2026-12-13 by-agent    # owner: "/auto 16"
-auto_round: 1                
+auto_round: 2                
 auto_stopped:
 follows_up: 8
 links:
