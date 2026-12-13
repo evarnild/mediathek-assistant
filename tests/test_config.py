@@ -157,3 +157,32 @@ def test_worker_setting_ranges(
 def test_planner_channels_come_from_a_json_list(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MEDIATHEK_PLANNER_CHANNELS", '["ZDF", "ARD"]')
     assert load_settings().planner_channels == ("ZDF", "ARD")
+
+
+def test_reader_and_synthesiser_defaults() -> None:
+    s = Settings()
+    assert s.reader_hits == 4
+    assert s.reader_subtitle_chars == 12_000
+    assert s.reader_max_output_tokens == 1_024
+    assert s.synthesiser_max_output_tokens == 4_096
+
+
+@pytest.mark.parametrize(
+    ("name", "low", "high"),
+    [
+        ("reader_hits", 1, 5),
+        ("reader_subtitle_chars", 1_000, 50_000),
+        ("reader_max_output_tokens", 256, 4_096),
+        ("synthesiser_max_output_tokens", 256, 16_384),
+    ],
+)
+def test_reader_setting_ranges(
+    monkeypatch: pytest.MonkeyPatch, name: str, low: int, high: int
+) -> None:
+    for ok in (low, high):
+        monkeypatch.setenv(f"MEDIATHEK_{name.upper()}", str(ok))
+        assert getattr(load_settings(), name) == ok
+    for bad in (low - 1, high + 1):
+        monkeypatch.setenv(f"MEDIATHEK_{name.upper()}", str(bad))
+        with pytest.raises(ValidationError):
+            load_settings()

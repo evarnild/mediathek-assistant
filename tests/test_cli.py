@@ -1361,3 +1361,14 @@ def test_plan_builds_no_client_and_no_worker_model(
     monkeypatch.setattr("mediathek.nodes.worker_model", forbidden)
     planning()
     assert main(["plan", "q"]) == 0
+
+
+def test_config_shows_the_reader_and_synthesiser_settings(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["config"]) == 0
+    out = capsys.readouterr().out
+    assert "reader_hits: 4" in out
+    assert "reader_subtitle_chars: 12000" in out
+    assert "reader_max_output_tokens: 1024" in out
+    assert "synthesiser_max_output_tokens: 4096" in out

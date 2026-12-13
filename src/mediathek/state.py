@@ -7,10 +7,11 @@ same output schema as the multi-agent graph"; no graph exists yet, so this modul
 the schema (B1) and session 2 adopts it.
 """
 
+import operator
 import re
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -64,6 +65,7 @@ class Quote(_Frozen):
     # outside its item still names its source.
     title: str
     url: str
+    position: int = Field(default=0, ge=0, exclude=True)  # reading-list rank (§15 B8), not shown
 
 
 class Answer(_Frozen):
@@ -467,6 +469,14 @@ def build_worker_result(
     )
 
 
+# §15 B8: readers finish in any order; sort by reading-list position (stable, so a reader's
+# own order stays). An element is a `Quote` (its `position`) or a `(position, text)` gap.
+def merge_ordered(left: tuple[Any, ...], right: tuple[Any, ...]) -> tuple[Any, ...]:
+    return tuple(
+        sorted((*left, *right), key=lambda x: x[0] if isinstance(x, tuple) else x.position)
+    )
+
+
 class GraphState(BaseModel):
     """The state the graph runs on (spec B3). Each field has one owner, the only node that
     writes it; the owner is named beside the field.
@@ -481,8 +491,10 @@ class GraphState(BaseModel):
     plan: tuple[Brief, ...] = ()  # planner
     plan_gaps: tuple[str, ...] = ()  # planner: why a plan is missing or cut
     worker_results: Annotated[tuple[WorkerResult, ...], merge_worker_results] = ()  # search_worker
-    quotes: tuple[Quote, ...] = ()  # subtitle_reader (session 2, step 3)
-    answer: Answer | None = None  # synthesiser (session 2, step 3)
+    quotes: Annotated[tuple[Quote, ...], merge_ordered] = ()  # subtitle_reader (§15)
+    reader_gaps: Annotated[tuple[tuple[int, str], ...], merge_ordered] = ()  # subtitle_reader
+    quotes_unsupported: Annotated[int, operator.add] = 0  # subtitle_reader: quotes dropped
+    answer: Answer | None = None  # synthesiser (§15)
     verifier_findings: tuple[str, ...] = ()  # verifier (session 3)
     loop_count: int = Field(default=0, ge=0)  # verifier (session 3)
     approval: Literal["pending", "approved", "revise"] = "pending"  # editor_review (session 3)
