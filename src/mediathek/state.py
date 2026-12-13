@@ -373,7 +373,7 @@ class WorkerResult(_Frozen):
     hits: Annotated[tuple[CondensedHit, ...], Field(max_length=WORKER_HITS_MAX)] = ()
     confidence: Confidence = "low"
     gaps: tuple[str, ...] = ()  # each starts `worker <brief>: `
-    searches: Annotated[int, Field(ge=0, le=2)] = 0  # queries sent
+    searches: Annotated[int, Field(ge=0, le=4)] = 0  # queries sent: 2 languages, 1 fallback each
     candidates: Annotated[int, Field(ge=0)] = 0  # distinct hits returned
     unsupported: Annotated[int, Field(ge=0)] = 0  # unknown ids, links, emptied why
 

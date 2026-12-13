@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from mediathek.baseline import hit_line, make_model, wrap_result
 from mediathek.config import Settings
-from mediathek.search import Hit, MediathekError, SearchQuery, SearchResult
+from mediathek.search import Hit, MediathekError, SearchQuery, SearchResult, broader_terms
 from mediathek.state import (
     Brief,
     GraphState,
@@ -241,15 +241,28 @@ def make_search_worker(model: BaseChatModel, client: Searcher, settings: Setting
         gaps: list[str] = []
         results: list[SearchResult] = []
         searches = 0
-        for query in brief.queries():
+
+        def search(query: SearchQuery) -> SearchResult | None:
+            nonlocal searches
             searches += 1
             try:
-                results.append(
-                    client.search(query.model_copy(update={"size": settings.worker_search_size}))
-                )
+                return client.search(query)
             except MediathekError as error:
                 shown = _cut(f"{type(error).__name__}: {error}")
                 gaps.append(tag + f'search "{query.terms}" failed: {shown}')
+                return None
+
+        for query in brief.queries():
+            sized = query.model_copy(update={"size": settings.worker_search_size})
+            found = search(sized)
+            if found is None:
+                continue
+            results.append(found)
+            broader = broader_terms(sized.terms)
+            if not found.hits and broader is not None:  # once: the retry is not itself retried
+                retry = search(sized.model_copy(update={"terms": broader}))
+                if retry is not None:
+                    results.append(retry)
         pool = candidates(results)
 
         def partial(gap: str, spent: Tally) -> dict[str, Any]:

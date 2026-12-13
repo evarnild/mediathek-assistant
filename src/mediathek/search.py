@@ -14,6 +14,35 @@ SearchField = Literal["title", "topic", "description"]
 ALL_FIELDS: tuple[SearchField, ...] = ("title", "topic", "description")
 TERMS_MAX = 200
 
+# Words that name a format, not a subject. MediathekViewWeb matches a film only when every
+# query word is in its title, topic or description, and films rarely name their format.
+FORMAT_WORDS = frozenset(
+    {
+        "dokumentation", "dokumentationen", "doku", "dokus", "dokumentarfilm",
+        "reportage", "reportagen", "magazin", "magazine", "sendung", "sendungen",
+        "beitrag", "beiträge", "bericht", "berichte", "film", "filme", "serie", "serien",
+        "documentary", "documentaries", "report", "reports", "programme", "programmes",
+        "program", "programs", "show", "shows", "series",
+    }
+)  # fmt: skip
+_PUNCTUATION = ".,;:!?\"'"
+
+
+def broader_terms(terms: str) -> str | None:
+    """A shorter form of `terms` that can match more films, or None when none exists.
+
+    Drops the format words and keeps the first two remaining words (the planner puts the
+    subject first). When that drops nothing, keeps only the first word.
+    """
+    words = terms.split()
+    kept = [w for w in words if w.casefold().strip(_PUNCTUATION) not in FORMAT_WORDS]
+    broader = kept[:2]
+    if broader == words and len(words) == 2:
+        broader = words[:1]
+    if not broader or broader == words:
+        return None
+    return " ".join(broader)
+
 
 class MediathekError(Exception):
     """Base of every error the MediathekViewWeb client raises."""
