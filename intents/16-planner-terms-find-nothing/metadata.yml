@@ -14,7 +14,7 @@ merged:
 konmari:
 auto_authorized: 2026-12-13 by-agent    # owner: "/auto 16" (diff read, after the escalate stop)
 auto_round: 2                
-auto_stopped: escalate, owner reads the diff    
+auto_stopped: live check owed    
 follows_up: 8
 links:
   - intents/8-graph-state-and-planner    the planner prompt and its example
