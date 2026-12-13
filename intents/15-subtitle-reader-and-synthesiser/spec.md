@@ -53,8 +53,9 @@ than repeating them, and records the decisions that have no other home.
   client. `SubtitlesUnavailable` gives the gap `reader <hit_id>: no
   subtitles`; another `MediathekError` gives `reader <hit_id>: subtitles
   failed: <ExceptionType>: <message>`; no cues gives `reader <hit_id>: no
-  cues`. In each case it makes no model call. Gap lines are cut at 300
-  characters.
+  cues`. In each case it makes no model call. The detail after `reader
+  <hit_id>: ` is cut at 300 characters, as §9 cuts its worker gaps (amended
+  2026-12-13, owner's decision "2A" on review round 1).
 - **B4. One cheap-model call.** Otherwise the reader sends one request to
   `model_cheap` with the system prompt `src/mediathek/prompts/subtitle_reader.md`
   and one user message holding the question, the brief's goal, the hit's
