@@ -1,6 +1,160 @@
 <!-- generated-by: mediathek-assistant/review@0.3.0 -->
 # §15 review — Subtitle reader and synthesiser: the graph turns its workers' results into a sourced answer
 
+verdict: escalate
+tier: reviewed
+reviewed-commit: ce6b076046bf13990d7916a927bd29b42162cf20
+round: 4
+sampled: no
+run: manual
+live-check: owed
+
+**Tier:** Reviewed. The paths set it (`src/mediathek/prompts/**`,
+`config.py`, `.env.example`, `scripts/intent-check-lib.mjs`), and so does
+`review_tier: reviewed`. Nothing needs rework, so the verdict is escalate:
+the owner reads the diff.
+
+**In short:**
+- **This was a narrow manual round, the owner's request** ("15 fix and short
+  re-review"). It came after the auto run stopped out of rounds.
+- **Scope:** `e7a5aa7..ce6b076`, which is the review and stop bookkeeping
+  (338294b, 5f11ec2) plus ce6b076.
+- **ce6b076 touches no `src/` file.** It adds two tests (37 lines) and a
+  Progress entry, and removes nothing.
+- **Both of round 3's survivors are killed.**
+
+## Resolution of round 3's findings
+
+| # | Round 3 finding | Resolution (ce6b076) | Checked by |
+| --- | --- | --- | --- |
+| 1 | MEDIUM: M07b, the `quotes_unsupported` sum (state.py:495) | **Resolved.** `test_graph.py::test_quotes_dropped_by_the_readers_add_up_in_state_and_answer`: three readers each drop one quote, and it asserts `quotes_unsupported == 3` and `answer.unsupported == 3`. | M07b killed |
+| 2 | LOW (worth a look): M02, the searches sum (cli.py:367) | **Resolved.** `test_cli.py::test_research_counts_the_fallback_searches_in_the_stats`, with 8 client queries and `searches == 8` (2 briefs × 2 languages × 2 tries). | M02 killed |
+| 3 | LOW (worth a look): `state._normal` repeated in answering.py:174,178 | Not done; still worth a look (principle 5). | — |
+| nit | `prompts/synthesiser.md:7`, "confidence and gaps" | Not addressed; still a nit. | — |
+
+## Passes (this round's scope)
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass |
+| 2 | Type check | pass, except the owed live check |
+| 3 | Behaviour against the spec | pass: B8's "adds up" is now proven |
+| 4 | Tests prove the behaviour | pass |
+| 5 | Conventions | pass |
+| 6 | Numbers in prose | pass |
+| 7 | Documentation | pass |
+| 8 | Guardrails and hygiene | pass |
+| 9 | Repository-specific footguns | pass |
+| 10 | Architecture | one finding, carried over (LOW, worth a look) |
+
+## Type check
+
+```
+> node scripts/check-intent.mjs
+type-check: FAIL (intent 15, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/15-subtitle-reader-and-synthesiser/review.md → ## Live check, then set live_checked: <date> in intents/15-subtitle-reader-and-synthesiser/metadata.yml.
+  note:  21 file(s), 2071 line(s) changed outside intents/.
+exit: 1
+```
+
+The only error is the owed live check. It is the owner's to clear.
+
+## Findings
+
+- **LOW** `src/mediathek/answering.py:174,178` (carried over). This repeats
+  `state._normal` (state.py:126). Worth a look.
+
+Nits: `prompts/synthesiser.md:7`. The gaps are in the separate `Gaps:` block,
+not in each worker block.
+
+Nothing needs rework or a decision.
+
+## Mutants
+
+All ran against the full suite (957 tests), from
+`scratchpad/m15r3/muts_r3.json`. Each was backed up and restored by copy and
+checked by SHA-256.
+
+| id | target | change | result |
+| --- | --- | --- | --- |
+| M07b | state.py:495 | reducer keeps the larger, not the sum | **killed** (`test_quotes_dropped_by_the_readers_add_up_in_state_and_answer`) |
+| M02 | cli.py:367 | searches capped at 2 per worker | **killed** (`test_research_counts_the_fallback_searches_in_the_stats`) |
+| R01 | synthesis.py:275 | `single_verified` bypassed | killed |
+| R03 | answering.py:177 | 1 s tolerance removed | killed |
+| R13 | answering.py:183 | dropped count always 0 | killed |
+| R14 | synthesis.py:285 | `spliced` not added | killed |
+| M06 | state.py:475 | `merge_ordered` doesn't sort | killed |
+
+Survivors: none.
+
+## Not checked
+
+- **Real-model behaviour:** the reader on real German subtitles; the
+  synthesiser's grouping and its open questions; injection resistance; and
+  whether the strong model quotes exactly enough for `single_verified` to keep
+  the quotes.
+- **The spec's token estimates.**
+- **The Langfuse trace shape.**
+- **Real subtitle fetches** with five readers at once.
+- **Real fallback searches in a full research run.** They were checked with a
+  fake client only.
+- **Round 3's other mutants** were not re-run, since no `src/` file changed.
+- **The suite on a merge with main's latest commits.** Those commits are
+  intent bookkeeping for §19 and touch no code.
+
+## Live check
+
+- **owed:**
+  - rule 1: `cli.py`, `graph.py` and `nodes.py`;
+  - rule 3: real model output, the quote check against a real synthesiser
+    draft, §16's fallback in a full run, and the trace.
+- **steps:**
+  1. In `C:/Users/eric/src/mediathek-assistant-wt/15-subtitle-reader-and-synthesiser`,
+     run `set -a && . /c/Users/eric/src/mediathek-assistant/.env && set +a`.
+     Both `LANGFUSE_*` keys must be set.
+  2. `uv run mediathek research "Welche Dokumentationen über Wärmepumpen hat der NDR?"`
+  3. `uv run mediathek research "Wie haben ARD und ZDF in den letzten zwei Jahren über Hitzewellen berichtet?"`
+  4. Run step 2 again, so the subtitles come from the cache.
+  5. In Langfuse, open these runs' `mediathek-graph` traces.
+- **you should see:**
+  - the plan, the `Worker n:` blocks and `Reader gaps:` (if any), then
+    `Answer:` with `## <label>` groups;
+  - at least one `  [hh:mm:ss] "<quote>"` line whose words are said or shown
+    at that time (within a second or so), and that is one passage, not two
+    joined. If no run shows a quote while `unsupported claims dropped` is
+    high, report that instead;
+  - every `https://` link in the answer equal to one in the worker blocks;
+  - `complete`, or `partial: <reason>` only for a stated limit;
+  - at most 4 searches per brief, 3 to 5 `subtitle reads`, and the honesty
+    line last;
+  - no traceback and no sampling-parameter `ValueError`;
+  - in Langfuse, overlapping `subtitle_reader` spans, then `synthesiser`, with
+    the framed `Gaps:`;
+  - a few cents per run.
+
+## Verified myself vs. taken on trust
+
+- **Reviewer, ran at ce6b076:**
+  - `git diff e7a5aa7..ce6b076`: no `src/` change, and nothing removed except
+    the metadata's empty `auto_stopped:`.
+  - `npm run verify`: exit 0, 957 passed.
+  - `npm run check:intent`: exit 1, whose only error is the owed live check.
+  - `npm run sdlc:scan -- --sample-due manual --exclude 15`: `sample-due
+    manual: nth attested manual change = 1, every 5, sampled: no`.
+  - The seven mutants on the full suite.
+  - The branch is not pushed, and `git status --short` was clean.
+- **Coordinator, re-run at ce6b076:**
+  - `npm run verify`: 957 passed.
+  - `npm run check:intent`: FAIL, with the owed live check as the only error.
+- **Coordinator, re-run of the mutants:** all 7 killed, each by the test the
+  reviewer names or one of them: M07b, M02, R01, R03, R13, R14 and M06.
+  They match. `git status --short` was clean afterwards.
+- **Taken on trust:** round 3's results for the mutants not re-run here, and
+  round 3's rebase analysis.
+
+
+# Round 3 (history)
+
 verdict: rework
 tier: reviewed
 reviewed-commit: e7a5aa7fb8b19502951f926afeab7cad0540ed99
