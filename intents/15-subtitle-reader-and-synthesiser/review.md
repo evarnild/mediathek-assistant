@@ -3,6 +3,222 @@
 
 verdict: rework
 tier: reviewed
+reviewed-commit: 46b7f6e5c161548ec016d29789e6967711ae0bd9
+round: 2
+sampled: no
+run: auto
+live-check: owed
+
+**Tier:** Reviewed. All three inputs set it:
+- **the paths:** `src/mediathek/prompts/**`, `config.py`, `.env.example` and
+  `scripts/intent-check-lib.mjs`;
+- **the metadata:** `review_tier: reviewed`;
+- **the findings:** there is a HIGH finding.
+
+**In short:** round 1's 8 survivors and the splice mutant are all killed. The
+new quote check, `single_verified`, has 5 real survivors, and one of them (R03)
+lets a quote through with the wrong time stamp. All 5 can be fixed
+mechanically.
+
+## Resolution of round 1's findings
+
+| # | Round 1 finding | Resolution (6be208c, 90a44a2) | Checked by |
+| --- | --- | --- | --- |
+| 1 | HIGH: splice of two verified quotes | **Resolved.** `answering.single_verified` (answering.py:168-183) runs before `build_answer` (synthesis.py:275), and the dropped count is added to `unsupported` (:285). | R01 killed. Five mutants inside `single_verified` survive (new findings). |
+| 2 | HIGH: Y06, programme framing | **Resolved.** The test asserts that `Titel h1` and `why h1` appear only inside the frame. | Y06 killed |
+| 3 | MEDIUM: G05 / C09, the reader model's wiring | **Resolved.** The readers get their own `KeyedChatModel` in `test_graph.py` and `test_cli.py`. | G05 killed, including by `test_one_reader_per_listed_hit_and_the_quotes_keep_reading_order`; C09 killed |
+| 4 | MEDIUM: Y04, synthesiser `max_tokens` | **Resolved** with 2048. The 4096 default stays pinned in `test_config.py:167`. | Y04 killed |
+| 5 | MEDIUM: G02, the question sent to readers | **Resolved.** The reader keys include the question and the goal. | G02 killed, including by the graph test |
+| 6 | MEDIUM: C05, reader gaps `_clean`ed | **Resolved.** `test_research_prints_reader_gaps_without_terminal_controls` | C05 killed |
+| 7 | MEDIUM: third retry loop | **Closed by the owner's decision "1A".** Accepted as built; the follow-up is §18. | — |
+| 8 | LOW: B3, gap length | **Closed by the owner's decision "2A".** B3 amended (90a44a2); the code already matches. | — |
+| 9 | LOW: A09, `cue_line` whitespace | **Resolved.** | A09 killed |
+| 10 | LOW: C01, `reader_hits` | **Resolved.** | C01 killed |
+| 11 | LOW: the Progress count | **Resolved:** 847 / 915 / 68. The branch now collects 919. | — |
+| 12 | LOW (worth a look): `Gaps:` unframed | **Done:** `wrap_result("gaps", …)`. | R15 killed |
+| 13 | LOW (worth a look): private `_matching_cue` import, duplicated `baseline._line` | Not done; Progress records why. Still worth a look. | — |
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass |
+| 2 | Type check | pass, except the owed live check |
+| 3 | Behaviour against the spec | pass |
+| 4 | Tests prove the behaviour | findings (4) |
+| 5 | Conventions | pass |
+| 6 | Numbers in prose | pass |
+| 7 | Documentation | pass |
+| 8 | Guardrails and hygiene | pass |
+| 9 | Repository-specific footguns | pass |
+| 10 | Architecture | findings (1, worth a look) |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 15, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/15-subtitle-reader-and-synthesiser/review.md → ## Live check, then set live_checked: <date> in intents/15-subtitle-reader-and-synthesiser/metadata.yml.
+  note:  21 file(s), 1990 line(s) changed outside intents/.
+exit: 1
+```
+
+The only error is the owed live check. It is the owner's to clear.
+
+## Findings
+
+- **HIGH** `src/mediathek/answering.py:177` (the 1 s rule in `single_verified`).
+  **R03 survives: with the rule removed, the full suite passes.** The rule is
+  not redundant.
+  - **Reproduced:** verified quotes `h1 [10 s] "Guten Abend."` and `h1 [600 s]
+    "Die Regierung lehnt jede Verantwortung ab."`, with the draft `{h1, 10,
+    "Die Regierung lehnt jede Verantwortung ab."}`. `build_answer` alone keeps
+    it at 10 s. `single_verified` drops it and counts it.
+  - **Impact:** a regression would show real words at a time when they were
+    not said.
+
+  Needs rework: a test in `tests/test_synthesis.py` with exactly that setup,
+  expecting no quote and `unsupported == 1`.
+- **MEDIUM** `answering.py:178` (`wanted in …`). **R02 survives:** containment
+  changed to equality passes. Nothing keeps a draft that is a strict part of a
+  verified quote. Needs rework: a draft `{h1, 600, "jede Verantwortung"}`
+  against a longer verified quote, asserted kept.
+- **LOW** `answering.py:177` (`<=`). **R04 survives:** `<` passes. Here the
+  boundary at exactly 1.0 s isn't pinned, while `state._matching_cue` accepts
+  1.0 s. Needs rework: a draft exactly 1.0 s off a verified quote's start,
+  expected kept.
+- **LOW** `answering.py:176,178`. **R09 and R10 survive.**
+  - R09: the verified side's whitespace isn't normalised.
+  - R10: the `hit_id` match is removed.
+
+  Needs rework:
+  - for R09, a verified quote `"Die  Regierung\nlehnt"` and the draft `"Die
+    Regierung lehnt"`, expected kept;
+  - for R10, h1 verified `"A B"` at 10 s, h2 verified `"A"` at 10 s and `"B"`
+    at 600 s, and the draft `{h2, 10, "A B"}`, expected dropped and counted.
+- **LOW** `answering.py:174,178`. `" ".join(x.split()).casefold()` is
+  `state._normal` verbatim (principle 5). Worth a look, together with round
+  1's item 13.
+
+Nits:
+- The `_synthesiser_message` docstring (synthesis.py:203-204) still says only
+  film-list and subtitle text is framed.
+- R11 (the empty-text guard removed) survives but is equivalent: the total is
+  the same.
+
+**Assertions weakened in 6be208c:** none. The two removed assert lines were
+replaced by stronger ones.
+
+## Mutants
+
+All 24 ran against the full suite (919 tests), each backed up and restored by
+copy with a byte check. The definitions are in
+`scratchpad/m15r2/muts_r2.json`.
+
+**Killed:**
+- **round 1's survivors:** A09, Y04, Y06, G02, G05, C01, C05 and C09;
+- **the rework's mutants:** R01, R05, R06, R07, R08, R12, R13, R14, R15 and
+  R16.
+
+| id | target | change | result |
+| --- | --- | --- | --- |
+| R02 | answering.py:178 | containment → equality | **survived** |
+| R03 | answering.py:177 | 1 s tolerance removed | **survived** (real: the HIGH finding) |
+| R04 | answering.py:177 | `<=` → `<` | **survived** |
+| R09 | answering.py:178 | verified whitespace not normalised | **survived** |
+| R10 | answering.py:176 | `hit_id` match removed | **survived** |
+| R11 | answering.py:175 | empty-text guard removed | survived, **equivalent** |
+
+**After the rework:**
+- must die: R02, R03, R04, R09 and R10;
+- must stay killed: R01, R13, R14 and R15.
+
+## Not checked
+
+- **Real-model behaviour:**
+  - whether the reader picks relevant quotes from real German subtitles;
+  - whether the synthesiser groups well and turns the framed gaps into open
+    questions;
+  - whether either model resists the AC8 injection;
+  - whether the strong model quotes verified quotes exactly enough for
+    `single_verified` to keep them. A slight paraphrase loses the quote, and
+    this only shows live.
+- **The spec's token estimates.**
+- **The Langfuse trace shape.** Only the offline nesting is tested.
+- **Real subtitle fetches** with five readers at once.
+- **Round 1's 98 killed mutants,** which weren't re-run because the rework
+  touched only `single_verified`, its call site and the gaps frame.
+- **The rebase onto main.** Main has moved: §16 is merged (`a258537`) and
+  touches `nodes.py`, `search.py`, `state.py` and `planner.md`. The rebase
+  wasn't tried.
+
+## Live check
+
+- **owed:**
+  - rule 1: `cli.py`, `graph.py` and `nodes.py`;
+  - rule 3: model output on real subtitles, the quote check against a real
+    synthesiser draft, and the trace.
+- **steps:**
+  1. In `C:/Users/eric/src/mediathek-assistant-wt/15-subtitle-reader-and-synthesiser`,
+     run `set -a && . /c/Users/eric/src/mediathek-assistant/.env && set +a`.
+     Both `LANGFUSE_*` keys must be set.
+  2. `uv run mediathek research "Welche Dokumentationen über Wärmepumpen hat der NDR?"`
+  3. `uv run mediathek research "Wie haben ARD und ZDF in den letzten zwei Jahren über Hitzewellen berichtet?"`
+  4. Run step 2 again, so the subtitles come from the cache.
+  5. In Langfuse, open these runs' `mediathek-graph` traces.
+- **you should see:**
+  - the plan, the `Worker n:` blocks and `Reader gaps:` (if any), then
+    `Answer:` with `## <label>` groups;
+  - at least one `  [hh:mm:ss] "<quote>"` line. Open that programme at that
+    time and confirm the words are said or shown there (within a second or
+    so), and that the quote is one passage, not two joined. If no run shows a
+    quote while `unsupported claims dropped` is high, the quote check may be
+    too strict: report that rather than recording the check;
+  - every `https://` link in the answer equal to one in the worker blocks;
+  - `complete`, or `partial: <reason>` only for a stated limit;
+  - 3 to 5 `subtitle reads` on the stats line, and the honesty line last;
+  - no traceback and no sampling-parameter `ValueError`;
+  - in Langfuse, overlapping `subtitle_reader` spans with `synthesiser` after
+    them, and the synthesiser's `Gaps:` inside `<tool_result tool="gaps">`;
+  - a few cents per run.
+
+## Verified myself vs. taken on trust
+
+- **Reviewer, ran at 46b7f6e:**
+  - `npm run verify`: exit 0, 919 passed, ruff and format clean (147 files),
+    mypy clean (43 files).
+  - `npm run check:intent`: exit 1, whose only error is the owed live check.
+  - `npm run sdlc:scan -- --sample-due auto --exclude 15`: `sample-due auto:
+    nth attested auto change = 4, every 3, sampled: no`.
+  - `git diff dea1968..HEAD` read in full.
+  - 24 mutants on the full suite.
+  - R03 reproduced offline (`scratchpad/m15r2/probe/mistimed.py`).
+    `build_answer` alone gave `[(10.0, 'Die Regierung lehnt jede Verantwortung
+    ab.'), (600.0, 'lehnt jede Verantwortung')] 0`, and with `single_verified`,
+    `[(600.0, 'lehnt jede Verantwortung')] 1`.
+  - `state.py` 500 lines and `cli.py` 499. `sha256sum -c` OK, and
+    `git status --short` clean.
+- **Coordinator, re-run:**
+  - `npm run verify`: 919 passed.
+  - `npm run check:intent`: FAIL, with the owed live check as the only error.
+- **Coordinator, re-run of the mutants:** 18 mutants on the full suite, each
+  restored by copy with a byte check.
+  - **Killed (13):** A09, Y04, Y06, G02, G05, C01, C05 and C09 (round 1's
+    survivors), and R01, R13, R14 and R15.
+  - **Survived (6):** R02, R03, R04, R09, R10 and R11, each with 919 passed.
+
+  Every result matches the reviewer's. `git status --short` was clean
+  afterwards.
+- **Taken on trust:** round 1's 98 killed mutants, and the reviewer's R05–R08,
+  R12 and R16.
+
+
+# Round 1 (history)
+
+verdict: rework
+tier: reviewed
 reviewed-commit: dea19685c97cd367eee3ea4e0676dab6a32598de
 round: 1
 sampled: no
