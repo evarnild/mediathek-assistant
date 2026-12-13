@@ -17,7 +17,11 @@ Choose from this taxonomy only.
 {{taxonomy}}
 
 Pick 1 to 3 topics (the most central first, no duplicates) and exactly 1 genre. Judge by
-what the programme is about, not by the channel. When the description is too thin to
+what the programme is about, not by the channel. The genre is the programme's
+format, not the style of the piece: a report that is one segment or episode of a
+recurring magazine (the series is a magazine such as Panorama, planet e or Markt)
+is `news_magazine`, even when it plays like a short documentary; `documentary` is
+for a standalone film or a documentary series. When the description is too thin to
 tell, pick the closest topic and genre, and use `other` only for the genre.
 
 ## Output
