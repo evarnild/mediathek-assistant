@@ -7,6 +7,7 @@ asks the strong model once for the overview through the baseline's `answer` tool
 reader verified. Both end partial with the gap stated and never raise for a model or fetch error.
 """
 
+from collections.abc import Callable
 from importlib.resources import files
 from typing import Any, Protocol
 
@@ -14,7 +15,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import StructuredTool
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from mediathek.answering import (
     GAP_MAX,
@@ -81,13 +82,18 @@ def synthesiser_model(settings: Settings) -> BaseChatModel:
     return make_model(settings, "strong", max_tokens=settings.synthesiser_max_output_tokens)
 
 
-def _reply_problems(args: object) -> ReaderReply | list[str]:
-    if args is None:
-        return ["reply: the reply carried no `ReaderReply` tool call"]
-    try:
-        return ReaderReply.model_validate(args)
-    except ValidationError as error:
-        return [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors()]
+def _checker[M: BaseModel](schema: type[M], tool: str) -> Callable[[object], M | list[str]]:
+    """The `check` for `ask_checked`: the `tool` call's arguments as `schema`, or the problems."""
+
+    def check(args: object) -> M | list[str]:
+        if args is None:
+            return [f"reply: the reply carried no `{tool}` tool call"]
+        try:
+            return schema.model_validate(args)
+        except ValidationError as error:
+            return [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors()]
+
+    return check
 
 
 def _reader_message(task: ReadTask, subtitles: Subtitles, shown: int) -> HumanMessage:
@@ -123,6 +129,7 @@ def make_subtitle_reader(model: BaseChatModel, client: Client, settings: Setting
     Interpretation (spec I7): it sees the start of the subtitles, as the baseline does.
     """
     bound = model.bind_tools([ReaderReply])  # not forced, as the planner's (§8 B6)
+    check_reply = _checker(ReaderReply, "ReaderReply")
 
     def subtitle_reader(state: ReadTask, config: RunnableConfig) -> dict[str, Any]:
         entry = state.entry
@@ -159,7 +166,7 @@ def make_subtitle_reader(model: BaseChatModel, client: Client, settings: Setting
             _reader_message(state, subtitles, len(shown)),
         ]
         reply, spent, failure = ask_checked(
-            bound, messages, config, tool="ReaderReply", noun="result", check=_reply_problems
+            bound, messages, config, tool="ReaderReply", noun="result", check=check_reply
         )
         if reply is None:
             return done(failure, spent)
@@ -181,15 +188,6 @@ def _answer_tool() -> StructuredTool:
         args_schema=Draft,
         func=lambda **_: "",
     )
-
-
-def _draft_problems(args: object) -> Draft | list[str]:
-    if args is None:
-        return ["reply: the reply carried no `answer` tool call"]
-    try:
-        return Draft.model_validate(args)
-    except ValidationError as error:
-        return [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors()]
 
 
 def _synthesiser_message(state: GraphState, gaps: tuple[str, ...]) -> HumanMessage:
@@ -235,6 +233,7 @@ def make_synthesiser(model: BaseChatModel, settings: Settings) -> SynthesiserNod
     the workers' ranked hits still go out as a model-free, partial answer.
     """
     bound = model.bind_tools([_answer_tool()])  # not forced, as the planner's (§8 B6)
+    check_draft = _checker(Draft, "answer")
 
     def synthesiser(state: GraphState, config: RunnableConfig) -> dict[str, Any]:
         results = state.worker_results
@@ -264,7 +263,7 @@ def make_synthesiser(model: BaseChatModel, settings: Settings) -> SynthesiserNod
             _synthesiser_message(state, gaps),
         ]
         draft, spent, failure = ask_checked(
-            bound, messages, config, tool="answer", noun="answer", check=_draft_problems
+            bound, messages, config, tool="answer", noun="answer", check=check_draft
         )
         if draft is None:
             return fallback(f"synthesiser failed: {failure}", spent)
