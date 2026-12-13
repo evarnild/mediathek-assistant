@@ -376,3 +376,15 @@ def test_the_graph_has_the_reading_nodes_only_with_workers() -> None:
     )
     assert {"subtitle_reader", "synthesiser", "reading_list"} <= names
     assert "synthesiser" not in build_graph(scripted(), Settings()).get_graph().nodes
+
+
+def test_quotes_dropped_by_the_readers_add_up_in_state_and_answer() -> None:
+    """Three readers each drop one quote that matches no cue (B8: `quotes_unsupported` adds up)."""
+    miss = {"start_s": 99.0, "text": "Nie gesagt."}
+    keyed = {
+        f"Search goal: goal {name}": reply(("ReaderReply", {"quotes": [miss]})) for name in NAMES
+    }
+    final, _, _ = run_reading(ReadingClient(), reader=KeyedChatModel(by_key=keyed))
+    assert final.quotes == ()
+    assert final.quotes_unsupported == 3
+    assert final.answer is not None and final.answer.unsupported == 3

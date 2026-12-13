@@ -1541,3 +1541,28 @@ def test_research_counts_subtitle_reads_against_the_readers_setting(
     assert main(["research", "q"]) == 0
     assert "4 searches, 1 subtitle reads," in capsys.readouterr().out  # C01
     assert len(readers.messages_seen) == 1
+
+
+class FallbackClient(ResearchClient):
+    """No hits for a query of two words, one hit for a single word: every worker query needs
+    §16's broader retry, so each brief searches four times."""
+
+    def search(self, query: SearchQuery) -> SearchResult:
+        self.queries.append(query)
+        known = "Leuchtturm" in query.terms
+        hits = () if " " in query.terms else (research_hit("h-doku" if known else "h-report"),)
+        return SearchResult(
+            query=query, hits=hits, skipped=0, filtered_out=0, total=None, from_cache=False
+        )
+
+
+def test_research_counts_the_fallback_searches_in_the_stats(
+    researching: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    researching()
+    client = FallbackClient()
+    monkeypatch.setattr("mediathek.cli._make_client", lambda settings: client)
+    assert main(["research", "q", "--json"]) == 0
+    stats = json.loads(capsys.readouterr().out)["stats"]
+    assert len(client.queries) == 8  # two briefs x two languages x (first try + broader retry)
+    assert stats["searches"] == 8  # M02: the worker's count, not a cap of 2 per worker

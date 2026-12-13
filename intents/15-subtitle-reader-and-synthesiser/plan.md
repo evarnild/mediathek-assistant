@@ -388,3 +388,11 @@ applied by copy on the full suite and restored by copy:
 - R10 (hit id match removed): `test_a_verified_quote_of_another_hit_does_not_back_a_draft_quote`
 - R13, R14 (count lost): the splice tests above, `test_the_draft_becomes_the_answer_and_unverified_claims_are_dropped` and two `research` tests in `tests/test_cli.py`
 - R15 (gaps unframed): `test_the_message_holds_the_handoff_and_no_description_or_other_cue_text`
+
+### 2026-12-13 — review round 3 rework (tests only)
+
+No source change. Two tests added; mutants applied by copy on the full suite, restored by copy:
+- M07b (`quotes_unsupported` reducer keeps the larger): `tests/test_graph.py::test_quotes_dropped_by_the_readers_add_up_in_state_and_answer` (three readers, 3 in state and in the answer)
+- M02 (`research` searches capped per worker): `tests/test_cli.py::test_research_counts_the_fallback_searches_in_the_stats` (8 searches with §16's broader retry)
+- M06 (`merge_ordered` unsorted): `tests/test_answering.py::test_quotes_merge_by_reading_position_whichever_reader_finishes_first`, `test_gaps_merge_by_reading_position`
+- R01: the splice tests in `tests/test_synthesis.py`; R03: `test_a_quote_at_the_start_of_a_neighbouring_verified_quote_is_dropped`; R13, R14: the two `research` reader tests in `tests/test_cli.py` and `test_the_draft_becomes_the_answer_and_unverified_claims_are_dropped`
