@@ -2,12 +2,12 @@
 id: 20
 slug: worker-reply-missing-fields
 type: fix                # feature | fix | refactor | adjustment | experiment
-status: draft
+status: accepted
 title: A search worker's reply sometimes carries neither hits nor confidence
 review_tier:             # empty = REVIEW-POLICY.md's path table decides; set only to raise it (attested | reviewed)
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
 # an agent recorded it on your request. Leave empty until passed.
-intent_accepted:
+intent_accepted: 2026-12-13 by-agent    # owner: "accept 20"
 spec_accepted:           # feature only
 plan_approved:
 live_checked:
