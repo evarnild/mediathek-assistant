@@ -1,6 +1,151 @@
 <!-- generated-by: mediathek-assistant/review@0.3.0 -->
 # §15 review — Subtitle reader and synthesiser: the graph turns its workers' results into a sourced answer
 
+verdict: escalate
+tier: reviewed
+reviewed-commit: 1f2fe12d2ba574e0d1a2c1fe62322f3bf36a04a2
+round: 6
+sampled: no
+run: manual
+live-check: owed
+
+**Tier:** Reviewed, set by the path `src/mediathek/prompts/synthesiser.md` and
+by `review_tier: reviewed`. Nothing needs rework, so the verdict is escalate:
+the owner reads the diff and does the live check.
+
+**In short:**
+- **Scope:** `a25f291..1f2fe12`, one commit adding a test (+15) and a Progress
+  entry (+13).
+- **No `src/` change.**
+- **Round 5's HIGH and its LOW are resolved.**
+
+## Resolution of round 5's findings
+
+| Round 5 finding | Status | Evidence |
+| --- | --- | --- |
+| HIGH: M3b and M10 survive | **resolved** | `tests/test_synthesis.py:481-493` `test_every_repeated_id_is_named_once_in_the_correction`. Group A has h1, h1 and h2; group B has h1 and h2. The test asserts the exact line `- groups: hit h1, h2 appears more than once`, and that the retried answer has each hit once. M3b and M10 are killed. |
+| LOW: the Progress claim on mutant (3) | **resolved** | `plan.md:415-426`: a new entry says the claim did not hold at df7e603 and holds now; the old entry is unedited |
+| LOW: M11 (the prompt clause) | open, worth a look | not in scope |
+| LOW: the B12 fallback can repeat a hit two briefs returned | open, worth a look | the owner's spec decision |
+| LOW: AC3 to AC5 cite `tests/test_nodes.py` | open, worth a look | a spec edit, the owner's |
+| Nit: "hit h1, h2 appears" | open | cosmetic |
+
+## Passes (this round's scope)
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass: test only, plus Progress |
+| 2 | Type check | pass, except the owed live check |
+| 3 | Behaviour against the spec | pass: B12's "names the repeated ids" is pinned for several ids and for an id repeated 3 times |
+| 4 | Tests prove the behaviour | pass: M3b, M10, M13 and M14 killed |
+| 5 | Conventions | pass |
+| 6 | Numbers in prose | pass: 961 passed, and the mutant claims match |
+| 7 | Documentation | pass |
+| 8 | Guardrails and hygiene | pass |
+| 9 | Repository-specific footguns | pass |
+| 10 | Architecture | pass (no src change) |
+
+## Type check
+
+```
+type-check: FAIL (intent 15, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/15-subtitle-reader-and-synthesiser/review.md → ## Live check, then set live_checked: <date> in intents/15-subtitle-reader-and-synthesiser/metadata.yml.
+  note:  21 file(s), 2150 line(s) changed outside intents/.
+exit: 1
+```
+
+The only error is the owed live check, which is the owner's to clear.
+
+## Findings
+
+None new.
+
+`main` is 10 commits ahead of the branch, all of them intent bookkeeping for
+§17 to §20 with no code. That is for `/deliver`'s preconditions.
+
+## Mutants
+
+All ran on the full suite (961 tests), each restored by copy with a SHA-256
+check.
+
+| id | target | change | result |
+| --- | --- | --- | --- |
+| M3b | synthesis.py:112 | `not in repeated` guard removed | **killed** (`test_every_repeated_id_is_named_once_in_the_correction`) |
+| M10 | synthesis.py:116 | only the first repeated id named | **killed** (same test) |
+| M13 | synthesis.py:113 | `repeated.insert(0, …)`, so the order is reversed | killed (same test) |
+| M14 | synthesis.py:112 | collects only one id | killed (same test) |
+
+Survivors: none in scope. M11 (`synthesiser.md:13`, LOW) still stands from
+round 5.
+
+## Not checked
+
+- **Real-model behaviour:**
+  - whether the strong model lists each programme once;
+  - how often a run reaches the B12 fallback;
+  - whether the misattributed summary is gone. No test can check that.
+- **Typical hit overlap between briefs.**
+- **Earlier rounds' mutants** other than M3b and M10. No `src/` line changed
+  since round 5.
+- **Rounds 4 and 5's Not-checked items still stand.**
+- **No second KonMari pass.** The only code since the KonMari is round 5's
+  20-line `_once_each` and its tests. The coordinator did not re-run KonMari
+  for it.
+- **A merge onto the current main** was not tried.
+
+## Live check
+
+- **owed:**
+  - rule 1: `cli.py`, `graph.py` and `nodes.py`;
+  - rule 3: real model output. Does each programme appear once, with its own
+    summary? Plus quotes, §16's fallback in a full run, and the trace.
+- **steps:** the check restarts from the NDR and heatwave runs.
+  1. In `C:/Users/eric/src/mediathek-assistant-wt/15-subtitle-reader-and-synthesiser`,
+     run `set -a && . /c/Users/eric/src/mediathek-assistant/.env && set +a`.
+     Both `LANGFUSE_*` keys must be set.
+  2. `uv run mediathek research "Welche Dokumentationen über Wärmepumpen hat der NDR?"`
+  3. `uv run mediathek research "Wie haben ARD und ZDF in den letzten zwei Jahren über Hitzewellen berichtet?"`
+  4. Run step 2 again, so the subtitles come from the cache.
+  5. In Langfuse, open these runs' `mediathek-graph` traces.
+- **you should see:**
+  - **In a `complete` answer:**
+    - no title or link in more than one item;
+    - each summary describing the programme it stands under (compare it with
+      that hit's `why` in the worker blocks).
+  - **If a run ends `partial: synthesiser failed: … appears more than once`:**
+    report it. The synthesiser span's second request names the ids.
+  - **Quotes:** at least one `[hh:mm:ss] "<quote>"` said at that time, one
+    passage. Where the hits have no subtitles, the answer says so.
+  - **Links:** every link equals one in the worker blocks.
+  - **Status:** `complete`, or `partial` only for a stated limit.
+  - **Counts:** at most 4 searches per brief, and the honesty line last.
+  - **Errors:** no traceback.
+  - **In Langfuse:** the `subtitle_reader` spans, then `synthesiser`.
+  - **Cost:** a few cents per run.
+  - **Known and separate:** a worker gap `hits: Field required` is §20 (the
+    worker's thinking uses up its output cap), not this change.
+
+## Verified myself vs. taken on trust
+
+- **Reviewer, ran at 1f2fe12:**
+  - `git diff --numstat a25f291..1f2fe12`: two files, additions only;
+  - `npm run verify`: exit 0, 961 passed, ruff and mypy clean;
+  - `npm run check:intent`: FAIL, with the owed live check as the only error;
+  - M3b, M10, M13 and M14, all killed by the new test only;
+  - `npm run sdlc:scan -- --sample-due manual --exclude 15`: `sampled: no`;
+  - the branch is not pushed, and `git status --short` was clean.
+- **Coordinator, re-run at 1f2fe12:**
+  - `git diff --stat a25f291..1f2fe12`: 2 files, +28;
+  - `npm run verify`: 961 passed;
+  - `npm run check:intent`: FAIL, with the owed live check as the only error.
+- **Coordinator, re-run of the mutants:** M3b KILLED and M10 KILLED (1 failed,
+  960 passed each, by `test_every_repeated_id_is_named_once_in_the_correction`).
+  This matches the reviewer's result. `git status --short` was clean.
+- **Taken on trust:** round 5's results for the mutants not re-run.
+
+
+# Round 5 (history)
+
 verdict: rework
 tier: reviewed
 reviewed-commit: df7e603b87c6ae4900cefc52c6bc7869452940fd
