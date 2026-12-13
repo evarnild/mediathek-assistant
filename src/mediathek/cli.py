@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
 from mediathek import baseline, graph, nodes, synthesis
-from mediathek.answering import BUDGET_MARK, reading_list
+from mediathek.answering import subtitle_reads
 from mediathek.api import MediathekClient
 from mediathek.config import Settings, load_settings
 from mediathek.search import (
@@ -359,19 +359,15 @@ def _worker_lines(state: GraphState) -> list[str]:
     return lines
 
 
-def _subtitle_reads(state: GraphState, settings: Settings) -> int:
-    """Readers that fetched: those dispatched less those stopped by the budget before a fetch."""
-    sent = len(reading_list(state.worker_results, settings.reader_hits))
-    return sent - sum(BUDGET_MARK in text for _, text in state.reader_gaps)
-
-
 def _research_stats(state: GraphState, settings: Settings, latency_s: float) -> dict[str, object]:
     return {
         "model_calls": state.tally.model_calls,
         "input_tokens": state.tally.input_tokens,
         "output_tokens": state.tally.output_tokens,
         "searches": sum(result.searches for result in state.worker_results),
-        "subtitle_reads": _subtitle_reads(state, settings),
+        "subtitle_reads": subtitle_reads(
+            state.worker_results, [text for _, text in state.reader_gaps], settings.reader_hits
+        ),
         "latency_s": round(latency_s, 1),
     }
 

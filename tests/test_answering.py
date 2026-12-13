@@ -15,6 +15,7 @@ from mediathek.answering import (
     quote_evidence,
     reading_list,
     shown_cues,
+    subtitle_reads,
 )
 from mediathek.state import (
     CondensedHit,
@@ -285,3 +286,13 @@ def test_a_quote_the_reader_never_verified_is_dropped_by_build_answer() -> None:
     )
     assert [x.text for x in answer.quotes] == ["Der Leuchtturm steht seit 1900"]
     assert answer.unsupported == 1
+
+
+def test_subtitle_reads_are_the_dispatched_readers_less_the_budget_stops() -> None:
+    results = [result(1, "a1", "a2", "a3")]
+    assert subtitle_reads(results, [], 2) == 2
+    assert (
+        subtitle_reads(results, ["reader a2: token budget of 5 spent", "reader a1: no cues"], 3)
+        == 2
+    )
+    assert subtitle_reads([], [], 4) == 0

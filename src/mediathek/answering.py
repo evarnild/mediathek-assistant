@@ -175,6 +175,12 @@ def budget_gap(gaps: Sequence[str]) -> str | None:
     return next((gap for gap in gaps if BUDGET_MARK in gap), None)
 
 
+def subtitle_reads(results: Sequence[WorkerResult], reader_gaps: Sequence[str], limit: int) -> int:
+    """Readers that fetched: those dispatched less those stopped by the budget before a fetch."""
+    stopped = sum(BUDGET_MARK in gap for gap in reader_gaps)
+    return len(reading_list(results, limit)) - stopped
+
+
 def _questions(gaps: Sequence[str]) -> tuple[str, ...]:
     return tuple(gap[:GAP_MAX] for gap in gaps[:OPEN_QUESTIONS_MAX])
 
