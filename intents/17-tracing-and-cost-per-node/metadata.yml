@@ -8,7 +8,7 @@ title: Tracing per node and a cost tally the comparison can use (outline 2.4)
 review_tier: reviewed    # tracing.py and config.py are Reviewed paths; user-facing output
 intent_accepted: 2026-12-13 by-agent    # owner: "accept 17"
 spec_accepted: 2026-12-13 by-agent    # owner: "yes to 17"
-plan_approved:
+plan_approved: 2026-12-13 by-agent    # auto: owner "/auto 17" (auto_authorized 2026-12-13)
 live_checked:
 merged:
 konmari:
