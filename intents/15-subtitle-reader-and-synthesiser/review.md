@@ -153,6 +153,49 @@ Survivors: none.
   round 3's rebase analysis.
 
 
+## KonMari check
+
+The tidy-up ran from base `9f01c12`. Its outcome is `kept`, and its record is
+`konmari.md` (`d670ecc`). There are four tidy-up commits:
+- `9b57520`: `single_verified` reuses `state._normal`;
+- `82b7242`: `synthesis.py` reuses `baseline._line`;
+- `a68d44d`: one `_checker` replaces `_reply_problems` and `_draft_problems`;
+- `3ecb8b2`: `prompts/synthesiser.md:7` no longer says the gaps are in each
+  worker block.
+
+No ceiling changed, because `scripts/size-baseline.json` is `{}`.
+
+- **Coordinator, re-run:**
+  - `npm run verify`: exit 0, 957 passed (the same as the review), ruff `All
+    checks passed!` (0 warnings).
+  - `npm run check:intent`: FAIL, with the owed live check as the only error,
+    as before.
+  - Line counts: `state.py` 500, `cli.py` 499, `synthesis.py` 283.
+    `git status --short` is clean.
+- **Coordinator, re-run of the mutants on the changed files** (each on the
+  full suite, restored by copy):
+  - **The review's killed mutants, still killed:** R01, R03, R04, R10, R13 and
+    R14.
+  - **R02, R09 and R08 re-applied to the tidied lines** as K1, K2 and K3: all
+    killed.
+  - **K4 (the checker skips validation):** killed.
+  - **K5 (the "no tool call" text loses the tool name) and K6 (the reader
+    names the synthesiser's tool):** survived. No test pins that correction
+    wording, and none did before the tidy-up (`git grep "carried no"` at
+    `9f01c12` finds only the planner's). The text is byte-identical to the
+    base, so this is an old gap, not a change. Worth a look: assert the
+    reader's and the synthesiser's correction message.
+- **The reviewer's read of `9f01c12..HEAD`:**
+  - It stays within reach: yes.
+  - Behaviour changed: no. `_normal`, `_line` and the `_checker` texts are
+    identical to what they replace.
+  - Test assertions or cases changed: no (`git diff -- tests` is empty).
+  - Dependency or lint suppression added: no.
+  - The layer rules hold: answering → state is core to core, and synthesis →
+    baseline is agents to agents.
+  - `konmari.md` is in its own commit, with `outcome: kept` on its own line:
+    yes.
+
 # Round 3 (history)
 
 verdict: rework
