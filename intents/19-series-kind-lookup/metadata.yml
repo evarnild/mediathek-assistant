@@ -3,7 +3,7 @@ id: 19
 slug: series-kind-lookup
 type: experiment         # feature | fix | refactor | adjustment | experiment
 status: draft
-title: Suggest each series' kind (magazine or not) from Wikipedia and a local model
+title: Suggest each series' kind (magazine or not) from a web search (SearXNG) and a local model
 review_tier:             # empty = REVIEW-POLICY.md's path table decides; set only to raise it (attested | reviewed)
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
 # an agent recorded it on your request. Leave empty until passed.

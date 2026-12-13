@@ -1,5 +1,5 @@
 <!-- generated-by: mediathek-assistant/intent@0.3.0 -->
-# §19 — Suggest each series' kind from the web and a local model
+# §19 — Suggest each series' kind from a web search and a local model
 
 **Type:** experiment
 **Originator:** the owner, 2026-12-13: "create a script that looks on Internet
@@ -31,8 +31,11 @@ local model can pre-fill it well enough for the owner to review.
 
 - **A script** in `experiments/tagger/` fills the empty `kind` cells of
   `data/tagger/series.csv` with `magazine`, `not` or `mixed`. Each filled row
-  also gets a confidence, a one-line reason and the source URL, and the
-  evidence comes from German Wikipedia. `unknown` or a failed reply leaves the
+  also gets a confidence, a one-line reason and the source URL.
+  - **The evidence:** a general web search through a self-hosted SearXNG in
+    Docker. That's the title, URL and snippet of the top 5 results.
+  - **When a result is a German Wikipedia page,** that page's lead section is
+    added too. `unknown` or a failed reply leaves the
   cell empty. A `kind` the owner filled in is never overwritten.
 - **A measured answer to the question:** on a sample the owner fills blind
   first (about 40 series), how often the suggestion matches the owner's kind,
@@ -46,9 +49,17 @@ local model can pre-fill it well enough for the owner to review.
 - **Containment:** everything stays in `experiments/tagger/`, its prompt in
   `experiments/tagger/prompts/`, and its tests. No change to `src/mediathek/`.
   Data, the web cache and the sheet stay in `data/tagger/` (gitignored).
-- **Outside requests:** German Wikipedia's public API only, at most one
-  request per second, and every answer cached on disk so a rerun doesn't
-  repeat the requests.
+- **Outside requests:** go out from the owner's machine only.
+  - **Searches** go through a local SearXNG container (`searxng/searxng`, the
+    JSON format enabled, on `localhost`). It forwards each query to public
+    engines, so there's no account and no API key.
+  - **Wikipedia:** its public API, for lead sections only.
+  - **Limits:** at most one request per second to each, and every answer is
+    cached on disk so a rerun doesn't repeat the requests.
+  - **The query** is the series name and its channel, nothing else.
+  - **Setup:** the container's settings file and its start command live in
+    `experiments/tagger/searxng/`. The script says plainly when SearXNG isn't
+    reachable, and stops.
   - The User-Agent is a generic client name. No personal detail goes into any
     request.
   - The web text is untrusted. It is fenced in the prompt as data and never
@@ -64,11 +75,12 @@ local model can pre-fill it well enough for the owner to review.
 ## Type-specific questions
 
 ### Experiment
-- **Question:** can a German Wikipedia lookup plus `qwen3:14b` pre-fill the
+- **Question:** can a web search through SearXNG plus `qwen3:14b` pre-fill the
   series kinds so well that the owner needs to review only part of the list?
   And at which confidence is a suggestion trustworthy?
-- **Containment:** `experiments/tagger/series_kind.py`, its prompt and its
-  tests, on the branch `exp/19-series-kind-lookup`. Nothing in core code.
+- **Containment:** `experiments/tagger/series_kind.py`, its prompt, its tests
+  and `experiments/tagger/searxng/`, on the branch `exp/19-series-kind-lookup`.
+  Nothing in core code.
 - **What happens to the result:**
   - The filled and reviewed `series.csv` feeds a follow-up step of the tagger
     work: applying the kinds to the labels and using them as the genre
@@ -78,10 +90,16 @@ local model can pre-fill it well enough for the owner to review.
 
 ## Assumptions I made
 
-- **Wikipedia (de) is the evidence source.** It's free, needs no key, and
-  covers most public-broadcaster series. A series without a page gets
-  `unknown`, or a judgement from its name and example titles alone at low
-  confidence.
+- **SearXNG in Docker is the search, the owner's choice.** It was chosen over
+  Brave Search (needs a key) and Claude's web search (paid).
+  - **Snippets only:** whole pages aren't fetched, because parsing arbitrary
+    HTML would bring in much more untrusted text for little gain.
+  - **Wikipedia's lead section** is the one exception, through its API.
+  - **A series with no useful results** gets `unknown`, or a low-confidence
+    judgement from its name and example titles.
+- **SearXNG's upstream engines may throttle 379 queries.** The script then
+  waits and retries a few times, and records an empty search as a gap rather
+  than guessing.
 - **The blind sample of about 40 series is the owner's.** Like the hand check,
   it is filled before the suggestions are seen, so the measurement is honest.
 - **The coordinator's draft is the starting point.** It is a draft script and
