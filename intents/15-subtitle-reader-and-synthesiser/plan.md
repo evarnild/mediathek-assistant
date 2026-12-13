@@ -411,3 +411,16 @@ Mutants for a reviewer: (1) `_once_each` returns `checked` unconditionally (retr
 (2) only check within a group by resetting `seen` per group (across-groups test fails);
 (3) drop the `not in repeated` guard or the id from the problem text (correction assertions);
 (4) remove the prompt sentence (prompt test fails).
+
+### 2026-12-13 — review round 5 rework (test only)
+
+No source change. One test added in `tests/test_synthesis.py`:
+`test_every_repeated_id_is_named_once_in_the_correction` (first draft lists h1 three times, within a
+group and across groups, and h2 twice; asserts the correction holds `groups: hit h1, h2 appears
+more than once` and the final answer has each hit once). Mutants, applied by backup and copy on the
+full suite, restored by copy:
+- M3b (`and item.hit_id not in repeated` removed): killed by this test.
+- M10 (`repeated[:1]` in the problem text): killed by this test.
+The earlier entry's mutant (3) claim (the `not in repeated` guard and the id in the problem text
+caught by the correction assertions) did not hold at df7e603; it holds now, because of this test.
+Suite: 961 passed.

@@ -478,6 +478,21 @@ def test_a_hit_repeated_within_a_group_is_invalid_too() -> None:
     assert "hit h2 appears more than once" in str(model.calls[1].messages[-1].content)
 
 
+def test_every_repeated_id_is_named_once_in_the_correction() -> None:
+    def item(hit_id: str) -> dict[str, str]:
+        return {"hit_id": hit_id, "summary": "x"}
+
+    groups = [
+        {"label": "A", "items": [item("h1"), item("h1"), item("h2")]},  # h1 twice in one group
+        {"label": "B", "items": [item("h1"), item("h2")]},  # h1 a third time, h2 a second
+    ]
+    model = scripted(draft(groups=groups, quotes=[]), repeating("h1", "h2"))
+    answer = synth(model)["answer"]
+    correction = str(model.calls[1].messages[-1].content)
+    assert "- groups: hit h1, h2 appears more than once\n" in correction
+    assert [i.hit_id for g in answer.groups for i in g.items] == ["h1", "h2"]
+
+
 def test_a_second_repeat_gives_the_model_free_fallback() -> None:
     model = scripted(repeating("h1", "h2", "h1"), repeating("h2", "h2"))
     answer = synth(model)["answer"]
