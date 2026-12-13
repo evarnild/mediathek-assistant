@@ -160,10 +160,10 @@ Re-read on `main` at `2e758a8`. That commit changed only this plan since
   - `tests/fakes.py:28-47`, `reply(..., stop_reason=...)`.
 - **Trace finding (subtask 0):** read by the coordinator on 2026-12-13 from the
   local Langfuse (v2 observations API, the four `research` traces of the day).
-  - **The calls:** 27 `claude-haiku-5-5` worker calls.
+  - **The calls:** 23 `claude-haiku-5-5` worker calls (plus 4 reader calls, all `tool_use`).
     - **13 stopped at `max_tokens`** (cap 1_024), and every one of the 5 failed
       workers had both its calls among them.
-    - The other 14 ended `tool_use`.
+    - The other 10 ended `tool_use`.
   - **The cap is spent by thinking, not by picks.** Haiku 5.5 thinks by default
     (adaptive), and the reasoning tokens count toward `max_tokens`.
     - In the cut-off calls, reasoning was 383 to 1_024 tokens. One call spent
@@ -376,7 +376,7 @@ All tests are offline. Nothing touches the network or a model.
       output. Now every billed output token is visible reply.
   - **The expected spend drops:**
     - successful calls no longer spend up to 766 tokens thinking;
-    - the cut-off calls (13 of 27, 383 to 1_024 reasoning tokens each) and the
+    - the cut-off calls (13 of 23, 383 to 1_024 reasoning tokens each) and the
       retries they forced should mostly disappear, along with the retries'
       re-sent candidate lists.
   - **No new call.** `ATTEMPTS` stays 2. No `max_model_calls` setting exists.
