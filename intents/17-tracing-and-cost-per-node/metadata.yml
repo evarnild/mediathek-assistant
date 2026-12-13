@@ -1,0 +1,24 @@
+# generated-by: mediathek-assistant/intent@0.3.0
+# Format is flat on purpose: scripts/intent-check-lib.mjs parses it without a YAML dependency.
+id: 17
+slug: tracing-and-cost-per-node
+type: feature
+status: draft
+title: Tracing per node and a cost tally the comparison can use (outline 2.4)
+review_tier: reviewed    # tracing.py and config.py are Reviewed paths; user-facing output
+intent_accepted:
+spec_accepted:
+plan_approved:
+live_checked:
+merged:
+konmari:
+auto_authorized:
+auto_round:
+auto_stopped:
+follows_up:
+links:
+  - intents/8-graph-state-and-planner    one trace per run (B11); the tally and its reducer (I6)
+  - intents/9-search-workers    the workers' spans and spend
+  - intents/4-single-agent-baseline    the baseline's stats, compared in 3.4
+blocked_by:
+  - 15    the reader and synthesiser nodes must exist to be traced and counted
