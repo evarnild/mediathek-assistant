@@ -4,7 +4,7 @@ Your task: write the editor's overview, a sourced answer to the research questio
 
 You get:
 - the editor's question;
-- the results of the search workers, one block per search brief: the brief's goal, the worker's confidence and gaps, and its programmes, one per line as id, date, channel, duration, title and `why` (a worker's one-line reason);
+- the results of the search workers, one block per search brief: the brief's goal, the worker's confidence and its programmes, one per line as id, date, channel, duration, title and `why` (a worker's one-line reason);
 - the verified quotes: the programme's id, the time stamp `[hh:mm:ss]` and the words. A reader checked each against the programme's subtitles;
 - the gaps: what the plan, the workers and the readers could not do (no hits, no subtitles, a spent budget).
 
