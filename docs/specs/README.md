@@ -14,7 +14,7 @@ of the § that builds the outline step, or says "not started".
 | 2.1 | `state.py` and planner | [§8](../../intents/8-graph-state-and-planner/spec.md) |
 | 2.2 | `search_worker` with `Send` fan-out | [§9](../../intents/9-search-workers/spec.md) |
 | 2.3 | `subtitle_reader` and `synthesiser` | [§15](../../intents/15-subtitle-reader-and-synthesiser/spec.md) |
-| 2.4 | Langfuse tracing per node, cost tally | not started |
+| 2.4 | Langfuse tracing per node, cost tally | [§17](../../intents/17-tracing-and-cost-per-node/spec.md) |
 | 3.1 | Verifier with loop limit | not started |
 | 3.2 | `editor_review` with `interrupt()` | not started |
 | 3.3 | LLM judge | not started |

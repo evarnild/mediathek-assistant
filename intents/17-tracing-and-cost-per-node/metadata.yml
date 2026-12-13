@@ -14,7 +14,7 @@ merged:
 konmari:
 auto_authorized: 2026-12-13 by-agent    # owner: "/auto 17"
 auto_round:
-auto_stopped:
+auto_stopped: spec drafted, waiting for spec_accepted
 follows_up:
 links:
   - intents/8-graph-state-and-planner    one trace per run (B11); the tally and its reducer (I6)
