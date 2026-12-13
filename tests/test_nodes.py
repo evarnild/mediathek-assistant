@@ -22,7 +22,7 @@ from mediathek.nodes import (
     planner_model,
     worker_model,
 )
-from mediathek.search import SearchQuery, SearchResult, parse_response
+from mediathek.search import FORMAT_WORDS, SearchQuery, SearchResult, parse_response
 from mediathek.state import Brief, GraphState, Tally, WorkerTask
 
 TODAY = date(2026, 12, 9)
@@ -411,6 +411,25 @@ def test_the_prompt_carries_the_brief_count_rules() -> None:
     assert "at most {max_briefs}" in prompt
     assert "hand it over by calling the `Plan` tool exactly once" in prompt
     assert "Name a channel only when the question asks for one." in prompt
+
+
+def test_the_prompt_teaches_short_terms_without_format_words() -> None:
+    prompt = load_planner_prompt()
+    assert "every word of the query" in prompt
+    assert "one to three words" in prompt
+    assert "Never put a format word" in prompt
+    assert "different angle or period" in prompt
+
+
+def test_the_prompts_examples_use_no_format_word_in_their_terms() -> None:
+    import re
+
+    prompt = load_planner_prompt()
+    terms = re.findall(r'terms_(?:de|en) "([^"]+)"', prompt)
+    assert terms  # the examples are still there
+    for text in terms:
+        assert FORMAT_WORDS.isdisjoint(word.casefold() for word in text.split()), text
+    assert "reports and magazines" not in prompt
 
 
 # -- the search worker (§9: AC3-AC6, AC9) ---------------------------------------------------

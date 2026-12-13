@@ -709,3 +709,9 @@ def test_ten_picks_are_cut_to_eight_in_order() -> None:
 def test_no_hits_forces_low_confidence() -> None:
     assert worker([hit("a")], reply(("zzz", "x"), confidence="high")).confidence == "low"
     assert worker([hit("a")], reply(confidence="high")).confidence == "low"
+
+
+def test_a_worker_result_counts_up_to_four_searches_and_no_more() -> None:
+    assert WorkerResult(brief=1, searches=4).searches == 4  # two languages, each retried once
+    with pytest.raises(ValidationError):
+        WorkerResult(brief=1, searches=5)
