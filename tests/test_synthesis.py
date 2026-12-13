@@ -515,3 +515,47 @@ def test_the_synthesiser_never_gets_a_link_from_the_model() -> None:
     answer = synth(scripted(reply(("answer", body))))["answer"]
     assert "evil" not in answer.model_dump_json()
     assert answer.unsupported >= 2
+
+
+# --- the synthesiser's quote rule: one verified quote, one second (R02, R03, R04, R09, R10) ---
+
+REGIERUNG = "Die Regierung lehnt jede Verantwortung ab."
+
+
+def quoted(verified_quotes: list[Quote], *draft: tuple[str, float, str]) -> Any:
+    body = {"quotes": [{"hit_id": h, "start_s": s, "text": t} for h, s, t in draft]}
+    return synth(scripted(reply(("answer", body))), quotes=tuple(verified_quotes))["answer"]
+
+
+def test_a_quote_at_the_start_of_a_neighbouring_verified_quote_is_dropped() -> None:
+    near = verified("h1", 10.0, "Guten Abend.")
+    far = verified("h1", 600.0, REGIERUNG)
+    answer = quoted([near, far], ("h1", 10.0, REGIERUNG))  # R03: right text, wrong time
+    assert answer.quotes == () and answer.unsupported == 1
+
+
+def test_a_strict_part_of_one_verified_quote_is_kept() -> None:
+    answer = quoted([verified("h1", 600.0, REGIERUNG)], ("h1", 600.0, "jede Verantwortung"))
+    assert [q.text for q in answer.quotes] == ["jede Verantwortung"]  # R02
+    assert answer.unsupported == 0
+
+
+def test_a_quote_exactly_one_second_off_is_kept() -> None:
+    answer = quoted([verified("h1", 10.0, "Guten Abend.")], ("h1", 11.0, "Guten Abend."))
+    assert len(answer.quotes) == 1  # R04: the tolerance is inclusive, as `build_answer`'s
+    assert quoted([verified("h1", 10.0, "Guten Abend.")], ("h1", 11.5, "Guten Abend.")).quotes == ()
+
+
+def test_whitespace_in_the_verified_quote_is_ignored() -> None:
+    answer = quoted(
+        [verified("h1", 10.0, "Die  Regierung\nlehnt")], ("h1", 10.0, "Die Regierung lehnt")
+    )
+    assert len(answer.quotes) == 1 and answer.unsupported == 0  # R09
+
+
+def test_a_verified_quote_of_another_hit_does_not_back_a_draft_quote() -> None:
+    answer = quoted(
+        [verified("h1", 10.0, "A B"), verified("h2", 10.0, "A"), verified("h2", 600.0, "B")],
+        ("h2", 10.0, "A B"),
+    )
+    assert answer.quotes == () and answer.unsupported == 1  # R10: h1's "A B" is not h2's

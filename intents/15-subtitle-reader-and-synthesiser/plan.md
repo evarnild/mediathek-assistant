@@ -370,3 +370,21 @@ Mutants, each applied by copy, full suite run, restored by copy (`git status` cl
 - C05 (reader gaps not cleaned): `test_research_prints_reader_gaps_without_terminal_controls`
 - C09 (`reader=` not passed by the CLI): `test_research_prints_the_readers_gaps_then_the_answer_with_its_quotes`
 - splice re-allowed (`single_verified` returns the draft): `test_a_draft_quote_joining_two_verified_quotes_is_dropped_and_counted`
+
+### 2026-12-13 — review round 2 rework
+
+Rebase: `git rebase main` onto §16 (a258537 and later bookkeeping) applied all 13 commits with
+no conflicts. §16's worker fallback and §15's reader, synthesiser and `ask_checked` coexist;
+`state.py` is still 500 lines; `npm run verify` was green (950 passed) right after the rebase.
+
+Tests added (test-only, `tests/test_synthesis.py`, through the synthesiser's `single_verified`
+call) and the docstring of `_synthesiser_message` now says the gaps are framed. Mutants, each
+applied by copy on the full suite and restored by copy:
+- R01 (splice re-allowed): `test_a_draft_quote_joining_two_verified_quotes_is_dropped_and_counted`, `test_a_quote_at_the_start_of_a_neighbouring_verified_quote_is_dropped`, `test_a_verified_quote_of_another_hit_does_not_back_a_draft_quote`
+- R02 (containment to equality): `test_a_strict_part_of_one_verified_quote_is_kept`
+- R03 (1 s rule removed): `test_a_quote_at_the_start_of_a_neighbouring_verified_quote_is_dropped`
+- R04 (`<=` to `<`): `test_a_quote_exactly_one_second_off_is_kept`
+- R09 (verified side's whitespace): `test_whitespace_in_the_verified_quote_is_ignored`
+- R10 (hit id match removed): `test_a_verified_quote_of_another_hit_does_not_back_a_draft_quote`
+- R13, R14 (count lost): the splice tests above, `test_the_draft_becomes_the_answer_and_unverified_claims_are_dropped` and two `research` tests in `tests/test_cli.py`
+- R15 (gaps unframed): `test_the_message_holds_the_handoff_and_no_description_or_other_cue_text`

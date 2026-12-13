@@ -198,7 +198,7 @@ def _draft_problems(args: object) -> Draft | list[str]:
 
 def _synthesiser_message(state: GraphState, gaps: tuple[str, ...]) -> HumanMessage:
     """The condensed handoff and nothing else (spec I3): no description, no subtitle text beyond
-    the verified quotes. Film-list and subtitle text is framed as data."""
+    the verified quotes. Film-list and subtitle text, and the gaps, are framed as data."""
     parts = [f"Question: {state.question}"]
     for result in state.worker_results:
         brief = state.plan[result.brief - 1] if result.brief <= len(state.plan) else None
