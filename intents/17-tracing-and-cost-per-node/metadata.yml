@@ -3,16 +3,16 @@
 id: 17
 slug: tracing-and-cost-per-node
 type: feature
-status: draft
+status: accepted
 title: Tracing per node and a cost tally the comparison can use (outline 2.4)
 review_tier: reviewed    # tracing.py and config.py are Reviewed paths; user-facing output
-intent_accepted:
+intent_accepted: 2026-12-13 by-agent    # owner: "accept 17"
 spec_accepted:
 plan_approved:
 live_checked:
 merged:
 konmari:
-auto_authorized:
+auto_authorized: 2026-12-13 by-agent    # owner: "/auto 17"
 auto_round:
 auto_stopped:
 follows_up:
