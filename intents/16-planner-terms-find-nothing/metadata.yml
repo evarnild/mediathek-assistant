@@ -14,7 +14,7 @@ merged: a258537    # 2026-12-13, merged by Claude on the owner's explicit reques
 konmari:
 auto_authorized: 2026-12-13 by-agent    # owner: "/auto 16" (diff read, after the escalate stop)
 auto_round: 2                
-auto_stopped: live check owed    
+auto_stopped:            
 follows_up: 8
 links:
   - intents/8-graph-state-and-planner    the planner prompt and its example
