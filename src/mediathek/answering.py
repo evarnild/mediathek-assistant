@@ -25,6 +25,7 @@ from mediathek.state import (
     Tally,
     WorkerResult,
     _matching_cue,
+    _normal,
 )
 from mediathek.subtitles import Cue, format_timestamp
 
@@ -171,11 +172,11 @@ def single_verified(draft: Draft, quotes: Sequence[Quote]) -> tuple[Draft, int]:
     lets a quote span two adjacent evidence cues, which would splice two verified quotes."""
 
     def inside(quote: DraftQuote) -> bool:
-        wanted = " ".join(quote.text.split()).casefold()
+        wanted = _normal(quote.text)
         return bool(wanted) and any(
             q.hit_id == quote.hit_id
             and abs(q.start_s - quote.start_s) <= QUOTE_START_TOLERANCE_S
-            and wanted in " ".join(q.text.split()).casefold()
+            and wanted in _normal(q.text)
             for q in quotes
         )
 
