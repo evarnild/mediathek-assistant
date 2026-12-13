@@ -337,3 +337,7 @@ Divergences:
 Assumptions: `subtitle_reads` is readers dispatched less those stopped by the budget (a failed
 fetch counts as a read); duplicates and the cut to 3 are not counted as unsupported; gap detail
 is cut at 300 characters, not the whole line.
+
+Correction to the entry above (same day, commit after 7ba3434's parent): `subtitle_reads` moved
+into `answering.py`, so `cli.py` ends at 499 lines and `scripts/size-baseline.json` stays `{}`;
+the plan's `cli.py` budget line is unused. Final: `npm run verify` 915 passed, `check:intent` PASS.
