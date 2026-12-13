@@ -7,14 +7,14 @@ status: accepted
 title: Tracing per node and a cost tally the comparison can use (outline 2.4)
 review_tier: reviewed    # tracing.py and config.py are Reviewed paths; user-facing output
 intent_accepted: 2026-12-13 by-agent    # owner: "accept 17"
-spec_accepted:
+spec_accepted: 2026-12-13 by-agent    # owner: "yes to 17"
 plan_approved:
 live_checked:
 merged:
 konmari:
 auto_authorized: 2026-12-13 by-agent    # owner: "/auto 17"
 auto_round:
-auto_stopped: spec drafted, waiting for spec_accepted
+auto_stopped:            
 follows_up:
 links:
   - intents/8-graph-state-and-planner    one trace per run (B11); the tally and its reducer (I6)
