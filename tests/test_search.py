@@ -12,6 +12,7 @@ from mediathek.search import (
     SearchQuery,
     SearchResult,
     ServiceError,
+    broader_terms,
     build_request,
     cache_key,
     format_duration,
@@ -325,3 +326,24 @@ def test_other_channel_defaults_to_zero() -> None:
         from_cache=False,
     )
     assert result.other_channel == 0
+
+
+@pytest.mark.parametrize(
+    ("terms", "expected"),
+    [
+        ("Bienensterben Dokumentation", "Bienensterben"),
+        ("Leuchtturm Dokumentation Nordsee Ostsee", "Leuchtturm Nordsee"),
+        ("Leuchtturm Nordsee Ostsee", "Leuchtturm Nordsee"),
+        ("Leuchtturm Nordsee", "Leuchtturm"),
+        ("Leuchtturm", None),
+        ("Dokumentation Reportage", None),
+        ("Dokumentation", None),
+        ("lighthouse documentary", "lighthouse"),
+        ("Bienensterben DOKU,", "Bienensterben"),
+        ("  Leuchtturm \t  Nordsee  ", "Leuchtturm"),
+        ("", None),
+        ("   ", None),
+    ],
+)
+def test_broader_terms(terms: str, expected: str | None) -> None:
+    assert broader_terms(terms) == expected
