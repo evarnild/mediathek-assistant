@@ -30,8 +30,8 @@ TOPICS: dict[str, str] = {
 
 # Exactly one genre per description.
 GENRES: dict[str, str] = {
-    "documentary": "Standalone documentary or feature report (not a segment of a magazine).",
-    "news_magazine": "News, current-affairs or consumer magazine, and any segment of one.",
+    "documentary": "Documentary or feature report about a subject.",
+    "news_magazine": "News programme, current-affairs or consumer magazine.",
     "fiction_series": "Scripted series or episode of a fiction series.",
     "film": "Single feature or TV film (fiction).",
     "entertainment": "Entertainment show, quiz, comedy, cabaret, reality.",
