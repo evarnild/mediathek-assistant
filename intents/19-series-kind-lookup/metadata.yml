@@ -2,12 +2,12 @@
 id: 19
 slug: series-kind-lookup
 type: experiment         # feature | fix | refactor | adjustment | experiment
-status: draft
+status: accepted
 title: Suggest each series' kind (magazine or not) from a web search (SearXNG) and a local model
 review_tier:             # empty = REVIEW-POLICY.md's path table decides; set only to raise it (attested | reviewed)
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
 # an agent recorded it on your request. Leave empty until passed.
-intent_accepted:
+intent_accepted: 2026-12-13 by-agent    # owner: "accept 19"
 spec_accepted:           # feature only
 plan_approved:
 live_checked:
