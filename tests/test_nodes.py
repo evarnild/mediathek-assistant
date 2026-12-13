@@ -446,6 +446,129 @@ def searcher(de: SearchResult | Exception = HITS_DE, en: SearchResult | Exceptio
     return FakeSearcher(Hitzewelle=de, heatwave=en)
 
 
+class AndSearcher:
+    """Like MediathekViewWeb: a film matches only when every query word is in its text.
+
+    A raising entry in `errors` (by exact terms) is raised instead of searching.
+    """
+
+    def __init__(self, hits: tuple[Any, ...], **errors: Exception) -> None:
+        self.hits = hits
+        self.errors = errors
+        self.queries: list[SearchQuery] = []
+
+    def search(self, query: SearchQuery) -> SearchResult:
+        self.queries.append(query)
+        if query.terms in self.errors:
+            raise self.errors[query.terms]
+        words = query.terms.casefold().split()
+        found = tuple(
+            h
+            for h in self.hits
+            if all(w in f"{h.title} {h.topic} {h.description or ''}".casefold() for w in words)
+        )
+        return EMPTY.model_copy(update={"query": query, "hits": found, "total": len(found)})
+
+
+BEE_HITS = tuple(
+    HITS_DE.hits[i].model_copy(update={"title": f"Bienensterben: Folge {i}"}) for i in range(3)
+)
+BEE_IDS = [h.id for h in BEE_HITS]
+
+
+def bee_task(terms_de: str = "Bienensterben Dokumentation", **parts: Any) -> WorkerTask:
+    return task(terms_de=terms_de, terms_en=terms_de, **parts)
+
+
+def test_a_query_with_no_hits_is_retried_once_with_broader_terms() -> None:
+    client = AndSearcher(BEE_HITS)
+    model = scripted(worker_reply((BEE_IDS[0], "passt")))
+    update = work(model, client, worker_task=bee_task())
+    (result,) = update["worker_results"]
+    assert [q.terms for q in client.queries] == ["Bienensterben Dokumentation", "Bienensterben"]
+    assert len(model.calls) == 1
+    assert [h.id for h in result.hits] == [BEE_IDS[0]]
+    assert result.gaps == ()
+    assert (result.searches, result.candidates) == (2, 3)
+
+
+def test_a_fallback_that_finds_nothing_too_is_not_retried_again() -> None:
+    client = AndSearcher(())
+    model = scripted()
+    (result,) = work(model, client, worker_task=bee_task())["worker_results"]
+    assert [q.terms for q in client.queries] == ["Bienensterben Dokumentation", "Bienensterben"]
+    assert model.calls == []
+    assert result.searches == 2
+    assert result.gaps == ('worker 1: no hits for "Bienensterben Dokumentation"',)
+
+
+def test_a_query_with_hits_gets_no_fallback() -> None:
+    client = AndSearcher(BEE_HITS)
+    work(scripted(worker_reply((BEE_IDS[0], "x"))), client, worker_task=bee_task("Bienensterben"))
+    assert [q.terms for q in client.queries] == ["Bienensterben"]
+
+
+def test_a_failed_search_gets_no_fallback() -> None:
+    client = AndSearcher(BEE_HITS, **{"Bienensterben Dokumentation": RequestFailed(3, "boom")})
+    (result,) = work(scripted(), client, worker_task=bee_task())["worker_results"]
+    assert [q.terms for q in client.queries] == ["Bienensterben Dokumentation"]
+    assert len(result.gaps) == 2  # the search failure, then no hits
+    assert 'search "Bienensterben Dokumentation" failed' in result.gaps[0]
+    assert result.searches == 1
+
+
+def test_a_failed_fallback_is_a_gap_and_the_other_language_still_counts() -> None:
+    client = AndSearcher(
+        BEE_HITS,
+        **{"Bienensterben": RequestFailed(3, "boom")},
+    )
+    task_ = task(terms_de="Bienensterben Dokumentation", terms_en="Bienen Doku")
+    model = scripted(worker_reply((BEE_IDS[0], "x")))
+    (result,) = work(model, client, worker_task=task_)["worker_results"]
+    assert [q.terms for q in client.queries] == [
+        "Bienensterben Dokumentation",
+        "Bienensterben",
+        "Bienen Doku",
+        "Bienen",
+    ]
+    assert len(result.gaps) == 1
+    assert result.gaps[0].startswith('worker 1: search "Bienensterben" failed: RequestFailed')
+    assert result.searches == 4
+    assert [h.id for h in result.hits] == [BEE_IDS[0]]
+
+
+def test_a_single_word_query_has_no_fallback() -> None:
+    client = AndSearcher(())
+    work(scripted(), client, worker_task=bee_task("Bienensterben"))
+    assert [q.terms for q in client.queries] == ["Bienensterben"]
+
+
+def test_the_english_query_falls_back_on_its_own_terms() -> None:
+    client = AndSearcher(BEE_HITS)
+    task_ = task(terms_de="Xyz", terms_en="Bienensterben documentary")
+    work(scripted(worker_reply((BEE_IDS[0], "x"))), client, worker_task=task_)
+    assert [q.terms for q in client.queries] == [
+        "Xyz",
+        "Bienensterben documentary",
+        "Bienensterben",
+    ]
+
+
+def test_the_fallback_keeps_channel_since_and_size() -> None:
+    client = AndSearcher(BEE_HITS)
+    worker_task = bee_task(channel="ZDF", since=date(2020, 1, 31))
+    work(
+        scripted(worker_reply((BEE_IDS[0], "x"))),
+        client,
+        Settings(worker_search_size=7),
+        worker_task,
+    )
+    first, second = client.queries
+    assert second.terms == "Bienensterben"
+    assert second.model_copy(update={"terms": first.terms}) == first
+    assert (second.channel, second.since, second.size) == ("ZDF", date(2020, 1, 31), 7)
+
+
 def worker_reply(*picks: tuple[str, str], confidence: str = "high", tokens: Any = (100, 20)) -> Any:
     hits = [{"id": i, "why": w} for i, w in picks]
     return reply(("WorkerReply", {"hits": hits, "confidence": confidence}), tokens=tokens)
