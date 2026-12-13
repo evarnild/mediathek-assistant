@@ -9,7 +9,7 @@ review_tier: reviewed    # the planner prompt is in REVIEW-POLICY's "by meaning"
 intent_accepted: 2026-12-13 by-agent    # owner: "accept 16"
 spec_accepted:
 plan_approved: 2026-12-13 by-agent    # auto: owner "/auto 16" (auto_authorized 2026-12-13)
-live_checked:
+live_checked: 2026-12-13 by-agent    # owner: "16 live checked /deliver 16"
 merged:
 konmari:
 auto_authorized: 2026-12-13 by-agent    # owner: "/auto 16" (diff read, after the escalate stop)
