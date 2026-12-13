@@ -9,7 +9,8 @@ from datetime import date
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
-from mediathek import baseline, graph, nodes
+from mediathek import baseline, graph, nodes, synthesis
+from mediathek.answering import BUDGET_MARK, reading_list
 from mediathek.api import MediathekClient
 from mediathek.config import Settings, load_settings
 from mediathek.search import (
@@ -19,7 +20,7 @@ from mediathek.search import (
     SearchResult,
     format_duration,
 )
-from mediathek.state import CondensedHit, GraphState, Item, Quote
+from mediathek.state import Answer, CondensedHit, GraphState, Item, Quote
 from mediathek.subtitles import Cue, SubtitlesUnavailable, format_timestamp
 from mediathek.tracing import tracing_enabled
 
@@ -174,9 +175,10 @@ def _stats_line(stats: baseline.RunStats) -> str:
     )
 
 
-def _answer_lines(run: baseline.BaselineRun) -> list[str]:
-    answer, stats = run.answer, run.stats
-    lines = [_clean(answer.question)]
+def _answer_body(answer: Answer) -> list[str]:
+    """Groups, quotes, open questions and the complete/partial line: the layout `ask` and
+    `research` share (§15 I5), so the two can be compared on one output."""
+    lines: list[str] = []
     listed = {item.hit_id for group in answer.groups for item in group.items}
     for group in answer.groups:
         lines.append(f"## {_clean(group.label)}")
@@ -193,11 +195,23 @@ def _answer_lines(run: baseline.BaselineRun) -> list[str]:
         lines.append("Open questions:")
         lines.extend(f"- {_clean(q)}" for q in answer.open_questions)
     lines.append("complete" if answer.complete else f"partial: {_clean(answer.stop_reason or '')}")
-    lines.append(_stats_line(stats))
+    return lines
+
+
+def _answer_tail(answer: Answer, stats_line: str) -> list[str]:
+    lines = [stats_line]
     if answer.unsupported > 0:
         lines.append(f"{answer.unsupported} unsupported claims dropped")
-    lines.append(HONESTY_LINE)
-    return lines
+    return [*lines, HONESTY_LINE]
+
+
+def _answer_lines(run: baseline.BaselineRun) -> list[str]:
+    answer = run.answer
+    return [
+        _clean(answer.question),
+        *_answer_body(answer),
+        *_answer_tail(answer, _stats_line(run.stats)),
+    ]
 
 
 def _cleaned(value: object) -> object:
@@ -345,12 +359,19 @@ def _worker_lines(state: GraphState) -> list[str]:
     return lines
 
 
-def _research_stats(state: GraphState, latency_s: float) -> dict[str, object]:
+def _subtitle_reads(state: GraphState, settings: Settings) -> int:
+    """Readers that fetched: those dispatched less those stopped by the budget before a fetch."""
+    sent = len(reading_list(state.worker_results, settings.reader_hits))
+    return sent - sum(BUDGET_MARK in text for _, text in state.reader_gaps)
+
+
+def _research_stats(state: GraphState, settings: Settings, latency_s: float) -> dict[str, object]:
     return {
         "model_calls": state.tally.model_calls,
         "input_tokens": state.tally.input_tokens,
         "output_tokens": state.tally.output_tokens,
         "searches": sum(result.searches for result in state.worker_results),
+        "subtitle_reads": _subtitle_reads(state, settings),
         "latency_s": round(latency_s, 1),
     }
 
@@ -358,7 +379,8 @@ def _research_stats(state: GraphState, latency_s: float) -> dict[str, object]:
 def _research_stats_line(stats: dict[str, object]) -> str:
     return (
         f"{stats['model_calls']} model calls, {stats['input_tokens']}+{stats['output_tokens']} "
-        f"tokens, {stats['searches']} searches, {stats['latency_s']:.1f} s"
+        f"tokens, {stats['searches']} searches, {stats['subtitle_reads']} subtitle reads, "
+        f"{stats['latency_s']:.1f} s"
     )
 
 
@@ -376,17 +398,25 @@ def _research(args: argparse.Namespace) -> int:
         return _research_failed("invalid setting " + _describe_all(error))
     try:  # a missing key stops here, before any request
         planner, worker = nodes.planner_model(settings), nodes.worker_model(settings)
+        reader = synthesis.reader_model(settings)
+        synthesiser = synthesis.synthesiser_model(settings)
     except baseline.BaselineError as error:
         return _research_failed(str(error))
     started = time.monotonic()
     try:
         with _make_client(settings) as client:
             state = graph.run_graph(
-                args.question, settings, planner, today=_today(), workers=(worker, client)
+                args.question,
+                settings,
+                planner,
+                today=_today(),
+                workers=(worker, client),
+                reader=reader,
+                synthesiser=synthesiser,
             )
     except ValidationError as error:  # the question is checked by GraphState
         return _research_failed(_describe_all(error))
-    stats = _research_stats(state, time.monotonic() - started)
+    stats = _research_stats(state, settings, time.monotonic() - started)
     if not state.plan:
         return _research_failed("; ".join(state.plan_gaps), stats)
     if args.json:
@@ -394,12 +424,23 @@ def _research(args: argparse.Namespace) -> int:
             "plan": [brief.model_dump(mode="json") for brief in state.plan],
             "workers": [result.model_dump(mode="json") for result in state.worker_results],
             "gaps": list(state.plan_gaps),
+            "reader_gaps": [text for _, text in state.reader_gaps],
+            "answer": state.answer.model_dump(mode="json") if state.answer else None,
             "stats": stats,
         }
         print(json.dumps(_cleaned(data), ensure_ascii=False))
     else:
         lines = [*_brief_lines(state), *_worker_lines(state), *_gap_lines(state)]
-        print(chr(10).join([*lines, _research_stats_line(stats), HONESTY_LINE]))
+        if state.reader_gaps:
+            lines.append("Reader gaps:")
+            lines.extend(f"- {_clean(text)}" for _, text in state.reader_gaps)
+        stats_line = _research_stats_line(stats)
+        if state.answer is None:
+            lines.extend([stats_line, HONESTY_LINE])
+        else:
+            lines.extend(["Answer:", *_answer_body(state.answer)])
+            lines.extend(_answer_tail(state.answer, stats_line))
+        print(chr(10).join(lines))
     return 0
 
 
@@ -426,7 +467,7 @@ def main(argv: list[str] | None = None) -> int:
     plan.add_argument("--json", action="store_true", help="print one JSON object, not text")
     research = commands.add_parser(
         "research",
-        help="plan a question and run one search worker per brief (calls models, searches)",
+        help="plan a question, search, read subtitles and answer with sources (calls models)",
     )
     research.add_argument("question")
     research.add_argument("--json", action="store_true", help="print one JSON object, not text")

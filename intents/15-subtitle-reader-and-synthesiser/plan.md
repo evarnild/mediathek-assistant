@@ -300,3 +300,40 @@ Each subtask is committed with `npm run verify` green.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-13 — build (one phase)
+
+Commits: 22eb086 (settings, state ordering, `answering.py`), b53d060 (reader, synthesiser,
+prompts, `ask_checked`), plus the graph, CLI, bookkeeping commit (see `git log`).
+
+Shipped: the four settings; `answering.py` (reading list, `ReaderReply`, quote check, model-free
+and no-hits answers, `as_sources`, `quote_evidence`); `synthesis.py` (`subtitle_reader`,
+`synthesiser`, `reader_model`, `synthesiser_model`); the two prompts; the graph's
+`reading_list -> subtitle_reader x m -> synthesiser -> END`; `research`'s `Reader gaps:`,
+`Answer:`, `subtitle_reads` and `--json` fields; one answer presenter shared with `ask`.
+`npm run verify`: 914 pytest tests green (about 90 new); the kit tests, ruff and mypy green.
+
+Subtask 0 (re-read of §9): names matched the plan (`CondensedHit` with `subtitle_url`,
+`WorkerResult`, `worker_results` sorted by brief, `Workers` tuple, `research`). One difference
+that changes no behaviour: the worker and planner keep their own retry loops.
+
+Divergences:
+- Subtask 1: the shared loop is `nodes.ask_checked`, used by the reader and the synthesiser
+  only. The planner and the worker were not migrated, so this branch does not touch the worker
+  that §16 edits (merge safety). Follow-up: migrate them after §16 lands.
+- `state.py` stays at exactly 500 lines: `Quote.position` (excluded from dumps) and
+  `merge_ordered` carry the reading-list order; `reader_gaps` is `tuple[tuple[int, str], ...]`
+  so `Answer`'s schema is unchanged.
+- A join node `reading_list` sits between the workers and the readers, so the fan-out runs once.
+- `build_graph` and `run_graph` gained optional `reader=` and `synthesiser=` models (default:
+  the workers' and the planner's), so the CLI can give each its own output limit.
+- §9's tests changed because the graph now ends with the synthesiser: `tests/test_graph.py`
+  (`plan_model` scripts the synthesiser's reply; tally and chat counts) and the `research`
+  tests in `tests/test_cli.py` (fixture patches the two new models; the layout and stats line
+  and `--json` keys changed). `ask`'s tests and `tests/test_baseline.py` are untouched.
+- `cli.py` is 503 lines; `scripts/size-baseline.json` records it (plan's budget line).
+- `CORE_CODE` and its kit test list `answering` and `synthesis`.
+
+Assumptions: `subtitle_reads` is readers dispatched less those stopped by the budget (a failed
+fetch counts as a read); duplicates and the cut to 3 are not counted as unsupported; gap detail
+is cut at 300 characters, not the whole line.

@@ -469,8 +469,7 @@ def build_worker_result(
     )
 
 
-# §15 B8: readers finish in any order; sort by reading-list position (stable, so a reader's
-# own order stays). An element is a `Quote` (its `position`) or a `(position, text)` gap.
+# §15 B8: readers finish in any order: stable sort by reading-list position (`Quote` or gap).
 def merge_ordered(left: tuple[Any, ...], right: tuple[Any, ...]) -> tuple[Any, ...]:
     return tuple(
         sorted((*left, *right), key=lambda x: x[0] if isinstance(x, tuple) else x.position)

@@ -2,7 +2,7 @@
 id: 15
 slug: subtitle-reader-and-synthesiser
 type: feature            # feature | fix | refactor | adjustment | experiment
-status: accepted          # draft | accepted | in-progress | in-review | done | abandoned | deferred
+status: in-review          # draft | accepted | in-progress | in-review | done | abandoned | deferred
 title: Subtitle reader and synthesiser: the graph turns its workers' results into a sourced answer
 review_tier: reviewed    # ships two model prompts (prompts/**); the synthesiser writes what the owner receives
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when

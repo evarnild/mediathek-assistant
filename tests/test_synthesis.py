@@ -8,8 +8,9 @@ from typing import Any
 
 import pytest
 from langchain_anthropic import ChatAnthropic
+from langchain_core.language_models import BaseChatModel
 
-from fakes import FakeChatModel, reply, scripted
+from fakes import reply, scripted
 from mediathek.answering import ReadEntry, ReadTask
 from mediathek.baseline import BaselineError
 from mediathek.config import Settings
@@ -83,7 +84,7 @@ def quote_reply(*quotes: tuple[float, str], tokens: tuple[int, int] = (100, 20))
 
 
 def read(
-    model: FakeChatModel,
+    model: BaseChatModel,
     client: FakeClient | None = None,
     settings: Settings = SETTINGS,
     **parts: Any,
@@ -366,7 +367,7 @@ def draft(**parts: Any) -> Any:
     return reply(("answer", body), tokens=(300, 80))
 
 
-def synth(model: FakeChatModel, settings: Settings = SETTINGS, **parts: Any) -> dict[str, Any]:
+def synth(model: BaseChatModel, settings: Settings = SETTINGS, **parts: Any) -> dict[str, Any]:
     return make_synthesiser(model, settings)(state(**parts), {})
 
 

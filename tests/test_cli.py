@@ -1169,12 +1169,22 @@ def worker_answer(hit_id: str, why: str, tokens: tuple[int, int] = (200, 40)) ->
     return reply(("WorkerReply", {"hits": [hit], "confidence": "medium"}), tokens=tokens)
 
 
+RESEARCH_DRAFT = {
+    "groups": [
+        {"label": "Dokumentation", "items": [{"hit_id": "h-doku", "summary": "Eine Doku."}]}
+    ],
+    "open_questions": ["Gibt es mehr?"],
+}
+
+
 @pytest.fixture
 def researching(monkeypatch: pytest.MonkeyPatch) -> Any:
     """Swap the models and the client: a scripted planner, a keyed worker model, a fake client."""
 
     def setup(
-        planner: FakeChatModel | None = None, workers: KeyedChatModel | None = None
+        planner: FakeChatModel | None = None,
+        workers: KeyedChatModel | None = None,
+        synthesiser: FakeChatModel | None = None,
     ) -> ResearchClient:
         client = ResearchClient()
         keyed = workers or KeyedChatModel(
@@ -1186,6 +1196,9 @@ def researching(monkeypatch: pytest.MonkeyPatch) -> Any:
         plan = planner or scripted(reply(("Plan", {"briefs": PLAN_BRIEFS}), tokens=(120, 30)))
         monkeypatch.setattr("mediathek.nodes.planner_model", lambda settings: plan)
         monkeypatch.setattr("mediathek.nodes.worker_model", lambda settings: keyed)
+        monkeypatch.setattr("mediathek.synthesis.reader_model", lambda settings: keyed)
+        final = synthesiser or scripted(reply(("answer", RESEARCH_DRAFT), tokens=(300, 80)))
+        monkeypatch.setattr("mediathek.synthesis.synthesiser_model", lambda settings: final)
         monkeypatch.setattr("mediathek.cli._make_client", lambda settings: client)
         return client
 
@@ -1211,10 +1224,19 @@ def test_research_prints_the_plan_the_workers_the_stats_and_the_honesty_line(
         "confidence: medium",
         "2024-05-06 | NDR | 45:00 | Leuchtturm-Doku | https://example.invalid/h-report",
         "    Ein Bericht.",
-        lines[21],
+        "Answer:",
+        "## Dokumentation",
+        "- 2024-05-06  NDR  45:00  Leuchtturm-Doku — Eine Doku.",
+        "  https://example.invalid/h-doku",
+        "Open questions:",
+        "- Gibt es mehr?",
+        "complete",
+        lines[28],
         HONESTY_LINE,
     ]
-    assert re.fullmatch(r"3 model calls, 520\+110 tokens, 4 searches, \d+\.\d s", lines[21])
+    assert re.fullmatch(
+        r"4 model calls, 820\+190 tokens, 4 searches, 0 subtitle reads, \d+\.\d s", lines[28]
+    )
     assert out.err == ""
     assert len(client.queries) == 4
 
@@ -1234,13 +1256,17 @@ def test_research_json(researching: Any, capsys: pytest.CaptureFixture[str]) -> 
     researching()
     assert main(["research", "q", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert set(data) == {"plan", "workers", "gaps", "stats"}
+    assert set(data) == {"plan", "workers", "gaps", "reader_gaps", "answer", "stats"}
+    assert data["reader_gaps"] == []
+    assert data["answer"]["groups"][0]["items"][0]["hit_id"] == "h-doku"
+    assert data["answer"]["complete"] is True
+    assert data["stats"]["subtitle_reads"] == 0
     assert data["plan"] == PLAN_BRIEFS
     assert [w["brief"] for w in data["workers"]] == [1, 2]
     assert data["workers"][0]["hits"][0]["id"] == "h-doku"
     assert data["gaps"] == []
     assert data["stats"]["searches"] == 4
-    assert data["stats"]["model_calls"] == 3
+    assert data["stats"]["model_calls"] == 4
 
 
 def test_research_with_an_empty_plan_exits_1(
@@ -1344,7 +1370,7 @@ def test_research_prints_the_plans_gaps_after_the_workers_and_before_the_stats(
     at = lines.index("Gaps:")
     assert lines[at + 1] == f"- {gap}"
     assert lines.index("Worker 2: Find reports") < at
-    assert re.fullmatch(r"3 model calls.*", lines[at + 2])
+    assert lines[at + 2] == "Answer:"
     assert lines[-1] == HONESTY_LINE
     researching()
     assert main(["research", "q", "--json"]) == 0
@@ -1372,3 +1398,107 @@ def test_config_shows_the_reader_and_synthesiser_settings(
     assert "reader_subtitle_chars: 12000" in out
     assert "reader_max_output_tokens: 1024" in out
     assert "synthesiser_max_output_tokens: 4096" in out
+
+
+# -- mediathek research: the readers and the answer (§15: B17, AC7) ---------------------------
+
+LEUCHT = "Der Leuchtturm steht seit 1900."
+
+
+class ReadingResearchClient(ResearchClient):
+    """Every hit has subtitles, served from memory; `broken` is the URL that fails."""
+
+    def __init__(self, broken: str | None = None) -> None:
+        super().__init__()
+        self.broken = broken
+
+    def search(self, query: SearchQuery) -> SearchResult:
+        found = super().search(query)
+        hit = found.hits[0].model_copy(
+            update={"url_subtitle": f"https://x.invalid/{found.hits[0].id}"}
+        )
+        return found.model_copy(update={"hits": (hit,)})
+
+    def subtitles(self, url: str) -> Subtitles:
+        if url.endswith(self.broken or "\0"):
+            raise SubtitlesUnavailable("gone")
+        cue = Cue(start_s=65.0, end_s=67.0, text=LEUCHT)
+        return Subtitles(url=url, cues=(cue,), dropped=0, from_cache=False)
+
+
+def reading_workers() -> KeyedChatModel:
+    quote = reply(("ReaderReply", {"quotes": [{"start_s": 65, "text": LEUCHT}]}), tokens=(50, 10))
+    return KeyedChatModel(
+        by_key={
+            "Search goal: Find documentaries": quote,
+            "Search goal: Find reports": quote,
+            "goal: Find documentaries": worker_answer("h-doku", "Eine Doku."),
+            "goal: Find reports": worker_answer("h-report", "Ein Bericht."),
+        }
+    )
+
+
+def draft_with_quote() -> Any:
+    body = {
+        **RESEARCH_DRAFT,
+        "quotes": [
+            {"hit_id": "h-doku", "start_s": 65, "text": LEUCHT},
+            {"hit_id": "h-doku", "start_s": 5, "text": "Nie gesagt."},
+        ],
+    }
+    return scripted(reply(("answer", body), tokens=(300, 80)))
+
+
+def test_research_prints_the_readers_gaps_then_the_answer_with_its_quotes(
+    researching: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    researching(workers=reading_workers(), synthesiser=draft_with_quote())
+    client = ReadingResearchClient(broken="h-report")
+    monkeypatch.setattr("mediathek.cli._make_client", lambda settings: client)
+    assert main(["research", "q"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    gaps = lines.index("Reader gaps:")
+    assert lines[gaps + 1] == "- reader h-report: no subtitles"
+    assert lines[gaps + 2] == "Answer:"
+    assert lines[gaps + 3] == "## Dokumentation"
+    assert lines[gaps + 5] == "  https://example.invalid/h-doku"
+    assert lines[gaps + 6] == f'  [00:01:05] "{LEUCHT}"'
+    assert "partial" not in "\n".join(lines)
+    assert re.fullmatch(
+        r"5 model calls, 870\+200 tokens, 4 searches, 2 subtitle reads, \d+\.\d s",
+        lines[-3],
+    )
+    assert lines[-2] == "1 unsupported claims dropped"
+    assert lines[-1] == HONESTY_LINE
+
+
+def test_research_json_carries_the_answer_and_the_reader_gaps(
+    researching: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    researching(workers=reading_workers(), synthesiser=draft_with_quote())
+    client = ReadingResearchClient(broken="h-report")
+    monkeypatch.setattr("mediathek.cli._make_client", lambda settings: client)
+    assert main(["research", "q", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["reader_gaps"] == ["reader h-report: no subtitles"]
+    assert [q["text"] for q in data["answer"]["quotes"]] == [LEUCHT]
+    assert "position" not in data["answer"]["quotes"][0]
+    assert data["answer"]["unsupported"] == 1
+    assert data["stats"]["subtitle_reads"] == 2
+
+
+def test_research_marks_a_failed_synthesiser_as_partial(
+    researching: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    researching(synthesiser=scripted(TimeoutError("slow")))
+    assert main(["research", "q"]) == 0
+    out = capsys.readouterr().out
+    assert "partial: synthesiser failed: model call failed: TimeoutError: slow" in out
+    assert "## Brief 1: Find documentaries about lighthouses" in out
+
+
+def test_research_without_a_key_stops_before_every_new_model(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["research", "q"]) == 1
+    assert "ANTHROPIC_API_KEY is not set" in capsys.readouterr().err
