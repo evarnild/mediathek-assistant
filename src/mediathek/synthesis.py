@@ -31,7 +31,7 @@ from mediathek.answering import (
     shown_cues,
     single_verified,
 )
-from mediathek.baseline import TEXTS, make_model, wrap_result
+from mediathek.baseline import TEXTS, _line, make_model, wrap_result
 from mediathek.config import Settings
 from mediathek.nodes import Searcher, ask_checked
 from mediathek.search import MediathekError, format_duration
@@ -79,10 +79,6 @@ def synthesiser_model(settings: Settings) -> BaseChatModel:
     """The synthesiser's chat model: the strong model, `synthesiser_max_output_tokens`, no
     sampling parameter (B10)."""
     return make_model(settings, "strong", max_tokens=settings.synthesiser_max_output_tokens)
-
-
-def _line(text: str) -> str:
-    return " ".join(text.split())
 
 
 def _reply_problems(args: object) -> ReaderReply | list[str]:
