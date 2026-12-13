@@ -3,6 +3,227 @@
 
 verdict: rework
 tier: reviewed
+reviewed-commit: e7a5aa7fb8b19502951f926afeab7cad0540ed99
+round: 3
+sampled: no
+run: auto
+live-check: owed
+
+**Tier:** Reviewed. The paths set it (`src/mediathek/prompts/**`,
+`config.py`, `.env.example`, `scripts/intent-check-lib.mjs`), and so does
+`review_tier: reviewed`.
+
+**In short:**
+- **Round 2:** all five survivors (R02, R03, R04, R09, R10) are now killed,
+  and R01, R13, R14 and R15 are still killed.
+- **The rebase onto §16 is clean:**
+  - `git range-diff` shows all 12 of §15's patches identical;
+  - §16's tests pass;
+  - an offline probe of the whole graph shows §16's fallback feeding the
+    readers and the synthesiser.
+- **One new survivor, M07b, needs a mechanical rework.** This is round 3, the
+  last round an auto run allows.
+
+## Resolution of round 2's findings
+
+| # | Round 2 finding | Resolution (e936469) | Checked by |
+| --- | --- | --- | --- |
+| 1 | HIGH: R03, the 1 s rule | **Resolved.** `test_a_quote_at_the_start_of_a_neighbouring_verified_quote_is_dropped` | R03 killed |
+| 2 | MEDIUM: R02, containment | **Resolved.** `test_a_strict_part_of_one_verified_quote_is_kept` | R02 killed |
+| 3 | LOW: R04, `<=` | **Resolved.** `test_a_quote_exactly_one_second_off_is_kept` | R04 killed |
+| 4 | LOW: R09 and R10 | **Resolved.** `test_whitespace_in_the_verified_quote_is_ignored` and `test_a_verified_quote_of_another_hit_does_not_back_a_draft_quote` | R09 and R10 killed |
+| 5 | LOW (worth a look): `state._normal` repeated | Not done; still worth a look | — |
+| nit | The `_synthesiser_message` docstring | **Done** (synthesis.py:201) | — |
+
+**Assertions weakened in e936469:** none. It adds 44 test lines and changes
+one docstring line.
+
+## Passes
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass |
+| 2 | Type check | pass, except the owed live check |
+| 3 | Behaviour against the spec | pass, but B8's "adds up" is unproven (pass 4) |
+| 4 | Tests prove the behaviour | findings (1) |
+| 5 | Conventions | pass |
+| 6 | Numbers in prose | pass |
+| 7 | Documentation | pass |
+| 8 | Guardrails and hygiene | pass |
+| 9 | Repository-specific footguns | pass |
+| 10 | Architecture | findings (1, worth a look; carried over) |
+
+## Type check
+
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 15, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/15-subtitle-reader-and-synthesiser/review.md → ## Live check, then set live_checked: <date> in intents/15-subtitle-reader-and-synthesiser/metadata.yml.
+  note:  21 file(s), 2034 line(s) changed outside intents/.
+exit: 1
+```
+
+The only error is the owed live check. It is the owner's to clear.
+
+## The rebase onto §16
+
+- **The patches:** `git range-diff 895657a..46b7f6e main..ab88954` shows all
+  12 as `=`.
+- **`nodes.py`:** §15 only appends `ask_checked` (nodes.py:311-352). §16's
+  worker (nodes.py:220-308) is untouched.
+- **`state.py`:** §16's `le=4` is intact (state.py:378), and the file is
+  exactly 500 lines.
+- **The offline probe** (`scratchpad/m15r3/fallback_probe.py`):
+  - each worker searched 4 times;
+  - a hit that only the broader search found was read, verified and cited;
+  - the stats were `searches: 8, subtitle_reads: 1`;
+  - a failed fallback's gap reached the synthesiser inside
+    `<tool_result tool="gaps">`.
+- **Main has moved again:** `a4afd9e` (a tagger revert), then §19's intent
+  commits. None of them touches `src/` or `tests/`.
+
+## Findings
+
+- **MEDIUM** `src/mediathek/state.py:495` (`quotes_unsupported:
+  Annotated[int, operator.add]`). **M07b survives:** with the reducer changed
+  to keep the larger value instead of the sum, all 955 tests pass.
+  - **The spec:** B8 says "`quotes_unsupported` adds up".
+  - **Reproduced offline** (`scratchpad/m15r3/sum_probe.py`): three readers,
+    each with one quote at 99 s that is in no cue. At HEAD, 3 and 3; under
+    M07b, 1 and 1. The user's "N unsupported claims dropped" would undercount.
+  - **Why the tests miss it:** no test has two or more readers drop quotes.
+
+  Needs rework: a test in `tests/test_graph.py` using `run_reading(ReadingClient(),
+  reader=KeyedChatModel(...))`, where each of three readers replies with one
+  quote (`start_s` 99.0) that matches no cue. Assert
+  `final.quotes_unsupported == 3` and `final.answer.unsupported == 3`.
+- **LOW** `src/mediathek/cli.py:367` (`"searches": sum(...)`, §9's line).
+  **M02 survives:** capping each worker's count at 2 passes. No `research`
+  test has a fallback, so §16's extra searches are never seen on the stats
+  line. The probe shows the code is correct. Worth a look: a `research` test
+  with zero hits for the first terms, expecting `… 6 searches …`.
+- **LOW** `src/mediathek/answering.py:174,178` (carried over). This repeats
+  `state._normal` (principle 5). Worth a look.
+
+Nits:
+- `prompts/synthesiser.md:7` says each worker block carries "the worker's
+  confidence and gaps"; the gaps are in the separate `Gaps:` block.
+- R11 stays equivalent.
+
+## Mutants
+
+All ran against the full suite (955 tests). Each was backed up and restored by
+copy and checked by SHA-256. The definitions are in
+`scratchpad/m15r3/muts_r3.json`.
+
+| id | target | change | result |
+| --- | --- | --- | --- |
+| R01 | synthesis.py:275 | `single_verified` bypassed | killed |
+| R02 | answering.py:178 | containment → equality | killed |
+| R03 | answering.py:177 | 1 s tolerance removed | killed |
+| R04 | answering.py:177 | `<=` → `<` | killed |
+| R09 | answering.py:178 | verified whitespace not normalised | killed |
+| R10 | answering.py:176 | `hit_id` match removed | killed |
+| R13 | answering.py:183 | dropped count always 0 | killed |
+| R14 | synthesis.py:285 | `spliced` not added | killed |
+| R15 | synthesis.py:228 | gaps unframed | killed |
+| M01 | answering.py:190 | worker gaps left out of the synthesiser's gaps | killed |
+| M02 | cli.py:367 | searches capped at 2 per worker | **survived** (LOW) |
+| M03 | nodes.py:332 | `ask_checked` stops counting the call | killed |
+| M04 | nodes.py:337 | `ask_checked` stops counting usage | killed |
+| M05 | nodes.py:350 | `ask_checked` sends no correction | killed |
+| M06 | state.py:475 | `merge_ordered` doesn't sort | killed |
+| M07 | state.py:495 | reducer `max` (builtin) | killed, only by a `ValueError` at graph build |
+| M07b | state.py:495 | reducer keeps the larger, not the sum | **survived** (MEDIUM) |
+| M08 | graph.py:90 | `search_worker` → END | killed |
+| M09 | answering.py:201 | `subtitle_reads` ignores budget stops | killed |
+| M10 | synthesis.py:147 | reader's budget check removed | killed |
+| M11 | graph.py:54 | reader gets brief 1's goal | killed |
+
+**After the rework:** M07b must die. R01, R03, R13, R14 and M06 must stay
+killed.
+
+## Not checked
+
+- **Real-model behaviour:** the reader on real German subtitles; the
+  synthesiser's grouping and its open questions; injection resistance; and
+  whether the strong model quotes exactly enough for `single_verified` to keep
+  the quotes.
+- **The spec's token estimates.**
+- **The Langfuse trace shape.**
+- **Real subtitle fetches** with five readers at once.
+- **Real fallback searches inside a full research run.** They were checked
+  offline only.
+- **Earlier killed mutants** were not re-run. The range-diff shows their code
+  unchanged.
+- **The suite on a merge with main's latest commits.** Those commits touch no
+  code.
+
+## Live check
+
+- **owed:**
+  - rule 1: `cli.py`, `graph.py` and `nodes.py`;
+  - rule 3: real model output, the quote check against a real synthesiser
+    draft, §16's fallback in a full run, and the trace.
+- **steps:**
+  1. In `C:/Users/eric/src/mediathek-assistant-wt/15-subtitle-reader-and-synthesiser`,
+     run `set -a && . /c/Users/eric/src/mediathek-assistant/.env && set +a`.
+     Both `LANGFUSE_*` keys must be set.
+  2. `uv run mediathek research "Welche Dokumentationen über Wärmepumpen hat der NDR?"`
+  3. `uv run mediathek research "Wie haben ARD und ZDF in den letzten zwei Jahren über Hitzewellen berichtet?"`
+  4. Run step 2 again, so the subtitles come from the cache.
+  5. In Langfuse, open these runs' `mediathek-graph` traces.
+- **you should see:**
+  - the plan, the `Worker n:` blocks and `Reader gaps:` (if any), then
+    `Answer:` with `## <label>` groups;
+  - at least one `  [hh:mm:ss] "<quote>"` line whose words are said or shown
+    at that time (within a second or so), and that is one passage, not two
+    joined. If no run shows a quote while `unsupported claims dropped` is
+    high, report that instead;
+  - every `https://` link in the answer equal to one in the worker blocks;
+  - `complete`, or `partial: <reason>` only for a stated limit;
+  - at most 4 searches per brief, 3 to 5 `subtitle reads`, and the honesty
+    line last;
+  - no traceback and no sampling-parameter `ValueError`;
+  - in Langfuse, overlapping `subtitle_reader` spans, then `synthesiser`, with
+    the framed `Gaps:`;
+  - a few cents per run.
+
+## Verified myself vs. taken on trust
+
+- **Reviewer, ran at e7a5aa7:**
+  - `npm run verify`: exit 0. 955 passed, ruff clean, 154 files formatted,
+    mypy clean (43 files).
+  - `npm run check:intent`: exit 1, whose only error is the owed live check.
+  - `npm run sdlc:scan -- --sample-due auto --exclude 15`: `sample-due auto:
+    nth attested auto change = 4, every 3, sampled: no`.
+  - `git range-diff` of the rebase, and the `src/` diff read.
+  - Offline probes `fallback_probe.py` and `sum_probe.py`.
+  - 21 mutants on the full suite.
+  - `git status --short` clean, and the branch is not pushed.
+- **Coordinator, re-run:**
+  - `npm run verify`: 955 passed.
+  - `npm run check:intent`: FAIL, with the owed live check as the only error.
+- **Coordinator, re-run of the mutants:** 12 mutants on the full suite, each
+  restored by copy with a byte check.
+  - **Killed (10):** R01, R02, R03, R04, R09, R10, R13, R14, R15 and M06.
+  - **Survived (2):** M02 and M07b, with 955 passed each.
+
+  Every result matches the reviewer. `git status --short` was clean
+  afterwards.
+- **Taken on trust:**
+  - the implementer's "no conflicts" during the rebase (consistent with the
+    range-diff);
+  - "950 passed right after the rebase";
+  - the reviewer's M01, M03–M05 and M07–M11.
+
+
+# Round 2 (history)
+
+verdict: rework
+tier: reviewed
 reviewed-commit: 46b7f6e5c161548ec016d29789e6967711ae0bd9
 round: 2
 sampled: no
