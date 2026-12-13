@@ -418,6 +418,8 @@ def test_the_prompt_teaches_short_terms_without_format_words() -> None:
     assert "every word of the query" in prompt
     assert "one to three words" in prompt
     assert "Never put a format word" in prompt
+    assert "the subject first" in prompt
+    assert "belongs in `goal` and `expected`" in prompt
     assert "different angle or period" in prompt
 
 
@@ -521,10 +523,22 @@ def test_a_fallback_that_finds_nothing_too_is_not_retried_again() -> None:
     assert result.gaps == ('worker 1: no hits for "Bienensterben Dokumentation"',)
 
 
+def test_the_fallback_is_one_step_even_when_it_could_be_broadened_again() -> None:
+    client = AndSearcher(())
+    terms = "Leuchtturm Dokumentation Nordsee"
+    (result,) = work(scripted(), client, worker_task=bee_task(terms))["worker_results"]
+    assert [q.terms for q in client.queries] == [terms, "Leuchtturm Nordsee"]
+    assert result.searches == 2
+
+
 def test_a_query_with_hits_gets_no_fallback() -> None:
     client = AndSearcher(BEE_HITS)
-    work(scripted(worker_reply((BEE_IDS[0], "x"))), client, worker_task=bee_task("Bienensterben"))
-    assert [q.terms for q in client.queries] == ["Bienensterben"]
+    work(
+        scripted(worker_reply((BEE_IDS[0], "x"))),
+        client,
+        worker_task=bee_task("Bienensterben Folge"),
+    )
+    assert [q.terms for q in client.queries] == ["Bienensterben Folge"]
 
 
 def test_a_failed_search_gets_no_fallback() -> None:

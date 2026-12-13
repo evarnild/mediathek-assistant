@@ -311,3 +311,33 @@ added.
 Assumptions: `broader_terms` also returns None when the broader form equals the original
 (for example one word); the stats line's search count can now reach 4 per brief. Live
 check still owed (owner).
+
+### 2026-12-13 — review round 1 rework (tests only, no src change)
+
+- **Correction to the entry above:** its "Tests:" line should read "847 on main plus 23
+  new" (870 total); "856 on main plus 14 net new" was wrong. This rework adds 8 more
+  (878 total).
+- **N8 (HIGH):** `test_the_fallback_is_one_step_even_when_it_could_be_broadened_again`
+  searches `Leuchtturm Dokumentation Nordsee` against an empty list and pins exactly
+  that query then `Leuchtturm Nordsee`, `searches == 2`.
+- **S2, S3, S10, S11 (MEDIUM):** the `broader_terms` cases are now three words with the
+  format word not last (`Bienensterben DOKU, Imker`, `lighthouse documentary
+  Heligoland`).
+- **S5-S8:** one case per word family (Magazin, Sendung, Series, Film, Reportage).
+- **N1/N2:** `test_a_query_with_hits_gets_no_fallback` now uses `Bienensterben Folge`.
+- **P5/P6:** the prompt test pins "the subject first" and "belongs in `goal` and
+  `expected`".
+
+Mutants (each applied by file copy against the suite, restored by copy; `git status`
+showed only the test files afterwards) and the test that kills each:
+
+| mutant | killed by |
+| --- | --- |
+| S2 drop "doku" | test_search::test_broader_terms[Bienensterben DOKU, Imker] |
+| S3 drop "documentary" | test_broader_terms[lighthouse documentary Heligoland] |
+| S5 magazin / S6 sendung / S7 series / S8 film | test_broader_terms[Bienensterben Magazin / Sendung / Series / Film Imker] |
+| S10 no strip / S11 no comma | test_broader_terms[Bienensterben DOKU, Imker] |
+| N1 fallback even with hits | test_nodes::test_a_query_with_hits_gets_no_fallback |
+| N2 inverted condition | test_nodes: test_a_query_with_no_hits_is_retried_once…, …not_retried_again, …one_step… |
+| N8 retry broadened again | test_nodes::test_the_fallback_is_one_step_even_when_it_could_be_broadened_again |
+| P5, P6 | test_nodes::test_the_prompt_teaches_short_terms_without_format_words |
