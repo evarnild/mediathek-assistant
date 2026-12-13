@@ -122,7 +122,21 @@ Re-read on `main` at `edff8de`.
   `_format_output`. `llm_output` holds `stop_reason`, and
   `langchain_core/language_models/chat_models.py:2180-2184` merges it into
   `response_metadata`.
-- **Trace finding (subtask 0):** _to be filled in before approval._
+- **Trace finding (subtask 0):** read by the coordinator on 2026-12-13 from the
+  local Langfuse (v2 observations API, the four `research` traces of the day).
+  - 27 `claude-haiku-5-5` worker calls; **13 stopped at `max_tokens`** (cap 1_024), and
+    every one of the 5 failed workers had both its calls among them. The other 14
+    ended `tool_use`.
+  - **The cap is spent by thinking, not by picks.** Haiku 5.5 thinks by default
+    (adaptive), and the reasoning tokens count toward `max_tokens`. In the cut-off
+    calls, reasoning was 383 to 1_024 tokens (one call spent all 1_024 and wrote
+    nothing); in the successful ones, 0 to 766, with 179 to 815 visible output tokens.
+  - The Sonnet planner and synthesiser calls (7) all ended `tool_use`, far under
+    their caps.
+  - So case (a), with a cause the design above doesn't address: a correction asking
+    for fewer picks does not shorten the thinking, and a 2_048 cap only moves the
+    edge. **The design must bound the worker's thinking; the owner chooses how
+    (see the coordinator's report). Not approvable until amended.**
 
 ## Where this goes
 
