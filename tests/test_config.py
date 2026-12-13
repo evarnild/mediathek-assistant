@@ -24,6 +24,8 @@ def test_defaults() -> None:
     assert s.baseline_subtitle_chars == 12_000
     assert s.baseline_max_output_tokens == 4_096
     assert s.planner_max_output_tokens == 2_048
+    assert s.worker_search_size == 25
+    assert s.worker_max_output_tokens == 1_024
     assert s.planner_channels[:3] == ("ARD", "ZDF", "3Sat")
     assert "ZDF-tivi" in s.planner_channels
     assert len(s.planner_channels) == 19
@@ -68,6 +70,10 @@ def test_credentials_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
         ("MEDIATHEK_PLANNER_MAX_OUTPUT_TOKENS", "255"),
         ("MEDIATHEK_PLANNER_MAX_OUTPUT_TOKENS", "8193"),
         ("MEDIATHEK_PLANNER_CHANNELS", "[]"),
+        ("MEDIATHEK_WORKER_SEARCH_SIZE", "0"),
+        ("MEDIATHEK_WORKER_SEARCH_SIZE", "51"),
+        ("MEDIATHEK_WORKER_MAX_OUTPUT_TOKENS", "255"),
+        ("MEDIATHEK_WORKER_MAX_OUTPUT_TOKENS", "4097"),
     ],
 )
 def test_invalid(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
@@ -130,6 +136,22 @@ def test_baseline_limits_accept_their_bounds(
 def test_planner_setting_ranges(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     monkeypatch.setenv("MEDIATHEK_PLANNER_MAX_OUTPUT_TOKENS", value)
     assert load_settings().planner_max_output_tokens == int(value)
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "field"),
+    [
+        ("MEDIATHEK_WORKER_SEARCH_SIZE", "1", "worker_search_size"),
+        ("MEDIATHEK_WORKER_SEARCH_SIZE", "50", "worker_search_size"),
+        ("MEDIATHEK_WORKER_MAX_OUTPUT_TOKENS", "256", "worker_max_output_tokens"),
+        ("MEDIATHEK_WORKER_MAX_OUTPUT_TOKENS", "4096", "worker_max_output_tokens"),
+    ],
+)
+def test_worker_setting_ranges(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str, field: str
+) -> None:
+    monkeypatch.setenv(name, value)
+    assert getattr(load_settings(), field) == int(value)
 
 
 def test_planner_channels_come_from_a_json_list(monkeypatch: pytest.MonkeyPatch) -> None:

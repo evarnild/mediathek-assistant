@@ -70,6 +70,11 @@ class Settings(BaseSettings):
     planner_channels: tuple[str, ...] = Field(default=DEFAULT_CHANNELS, min_length=1)
     planner_max_output_tokens: int = Field(default=2_048, ge=256, le=8_192)
 
+    # The search workers (§9, spec B6, B7): hits asked of the service per query, and output
+    # tokens per worker model call.
+    worker_search_size: int = Field(default=25, ge=1, le=50)
+    worker_max_output_tokens: int = Field(default=1_024, ge=256, le=4_096)
+
     # Provider credentials keep the providers' standard names (no prefix).
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
     langfuse_public_key: SecretStr | None = Field(

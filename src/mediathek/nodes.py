@@ -1,8 +1,12 @@
-"""The graph's nodes (§8): today the planner, its model and its prompt.
+"""The graph's nodes: the planner (§8) and the search worker (§9), their models and prompts.
 
 The planner turns the question into search briefs through a `Plan` tool call and owns the
 plan. It makes one request, one more when the reply is invalid, and otherwise ends partial
 with the gap stated; it never raises for a bad or missing plan.
+
+A search worker runs one brief's queries, asks the cheap model once to choose and rank up to 8
+hits through a `WorkerReply` tool call, and returns a `WorkerResult`. The same retry and
+partial-result rules apply; it never raises for a failed search or reply.
 """
 
 import json
@@ -12,10 +16,24 @@ from typing import Any, Protocol
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
+from pydantic import ValidationError
 
-from mediathek.baseline import make_model
+from mediathek.baseline import hit_line, make_model, wrap_result
 from mediathek.config import Settings
-from mediathek.state import GraphState, Plan, Tally, add_tallies, validate_plan
+from mediathek.search import Hit, MediathekError, SearchQuery, SearchResult
+from mediathek.state import (
+    Brief,
+    GraphState,
+    Plan,
+    Tally,
+    WorkerReply,
+    WorkerResult,
+    WorkerTask,
+    add_tallies,
+    build_worker_result,
+    candidates,
+    validate_plan,
+)
 
 ATTEMPTS = 2  # B7: the first request and one retry
 GAP_MAX = 300  # B9: characters of the problems or of the error message in a gap line
@@ -76,12 +94,12 @@ def _usage(message: object) -> Tally:
     )
 
 
-def _plan_args(message: BaseMessage | None) -> object:
-    """The arguments of the reply's `Plan` tool call, or None when it made none."""
+def _tool_args(message: BaseMessage | None, tool: str) -> object:
+    """The arguments of the reply's call of `tool`, or None when it made none."""
     if not isinstance(message, AIMessage):
         return None
     for call in message.tool_calls:
-        if call["name"] == "Plan":
+        if call["name"] == tool:
             return call["args"]
     return None
 
@@ -90,14 +108,16 @@ def _cut(text: str) -> str:
     return text[:GAP_MAX]
 
 
-def _correction(args: object, problems: list[str]) -> HumanMessage:
-    shown = "no plan" if args is None else json.dumps(args, ensure_ascii=False, default=str)
+def _correction(
+    args: object, problems: list[str], tool: str = "Plan", noun: str = "plan"
+) -> HumanMessage:
+    shown = f"no {noun}" if args is None else json.dumps(args, ensure_ascii=False, default=str)
     lines = "\n".join(f"- {problem}" for problem in problems)
     return HumanMessage(
-        "Your previous reply was not a valid plan.\n"
+        f"Your previous reply was not a valid {noun}.\n"
         f"Your reply: {shown[:2000]}\n"
         f"Problems:\n{lines}\n"
-        "Call the `Plan` tool again with a corrected plan."
+        f"Call the `{tool}` tool again with a corrected {noun}."
     )
 
 
@@ -129,7 +149,7 @@ def make_planner(model: BaseChatModel, settings: Settings) -> PlannerNode:
                 shown = f"refusal: {refusal}" if refusal else "refusal"
                 gap = "planner: model call failed: " + _cut(shown)
                 return {"plan": (), "plan_gaps": (gap,), "tally": spent}
-            args = _plan_args(raw)
+            args = _tool_args(raw, "Plan")
             checked = validate_plan(
                 args, max_briefs=settings.max_workers, channels=settings.planner_channels
             )
@@ -142,3 +162,133 @@ def make_planner(model: BaseChatModel, settings: Settings) -> PlannerNode:
         return {"plan": (), "plan_gaps": (gap,), "tally": spent}
 
     return planner
+
+
+# --- the search worker (§9) ---------------------------------------------------------------
+
+NO_REPLY = "reply: the reply carried no `WorkerReply` tool call"
+
+
+class Searcher(Protocol):
+    """The worker's view of the shared `MediathekClient` (which satisfies it as is)."""
+
+    def search(self, query: SearchQuery) -> SearchResult: ...
+
+
+class WorkerNode(Protocol):
+    """A LangGraph node taking a `WorkerTask` (what `Send` carries) and the run's config."""
+
+    def __call__(self, state: WorkerTask, config: RunnableConfig) -> dict[str, Any]: ...
+
+
+def load_worker_prompt() -> str:
+    """The worker's system prompt, read from the installed package (`prompts/search_worker.md`)."""
+    return (files("mediathek") / "prompts" / "search_worker.md").read_text(encoding="utf-8")
+
+
+def worker_model(settings: Settings) -> BaseChatModel:
+    """The worker's chat model: the cheap model, `worker_max_output_tokens`, and no sampling
+    parameter (B7). A missing key stops here, before any request."""
+    return make_model(settings, "cheap", max_tokens=settings.worker_max_output_tokens)
+
+
+def _worker_message(brief: Brief, pool: tuple[Hit, ...]) -> HumanMessage:
+    """The brief and the candidates, framed as data. The user's question is not in it (B7)."""
+    lines = (
+        f"goal: {brief.goal}",
+        f"expected: {brief.expected}",
+        f"terms (German): {brief.terms_de}",
+        f"terms (English): {brief.terms_en}",
+        f"channel: {brief.channel or 'any'}",
+        f"since: {brief.since.isoformat() if brief.since else 'any'}",
+    )
+    found = wrap_result("search", "\n".join(hit_line(hit) for hit in pool))
+    return HumanMessage("Brief:\n" + "\n".join(lines) + f"\n\nCandidates ({len(pool)}):\n{found}")
+
+
+def _reply_problems(args: object) -> WorkerReply | list[str]:
+    if args is None:
+        return [NO_REPLY]
+    try:
+        return WorkerReply.model_validate(args)
+    except ValidationError as error:
+        return [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors()]
+
+
+def make_search_worker(model: BaseChatModel, client: Searcher, settings: Settings) -> WorkerNode:
+    """The `search_worker` node with its model, client and limits closed over. It returns only
+    its own fields: one `worker_results` element and `tally` (B10).
+
+    Interpretation (spec I1): "filters, ranks" is §13's exact channel and the `since` filter
+    in the client, plus the model dropping what is off-brief; the model's order is the rank.
+    Interpretation (spec I6): workers dispatched together cannot see each other's spend, so
+    each checks the tally it was sent with; its own spend is bounded by 2 calls of
+    `worker_max_output_tokens`.
+    """
+    bound = model.bind_tools([WorkerReply])  # not forced, as the planner's (§8 B6)
+
+    def search_worker(state: WorkerTask, config: RunnableConfig) -> dict[str, Any]:
+        task = state
+        brief, n = task.brief, task.position
+        tag = f"worker {n}: "
+
+        def done(result: WorkerResult, spent: Tally) -> dict[str, Any]:
+            return {"worker_results": (result,), "tally": spent}
+
+        if task.tally.total_tokens > settings.run_token_budget:
+            gap = tag + f"token budget of {settings.run_token_budget} spent"
+            return done(WorkerResult(brief=n, gaps=(gap,)), Tally())
+        gaps: list[str] = []
+        results: list[SearchResult] = []
+        searches = 0
+        for query in brief.queries():
+            searches += 1
+            try:
+                results.append(
+                    client.search(query.model_copy(update={"size": settings.worker_search_size}))
+                )
+            except MediathekError as error:
+                shown = _cut(f"{type(error).__name__}: {error}")
+                gaps.append(tag + f'search "{query.terms}" failed: {shown}')
+        pool = candidates(results)
+
+        def partial(gap: str, spent: Tally) -> dict[str, Any]:
+            result = WorkerResult(
+                brief=n, gaps=(*gaps, tag + gap), searches=searches, candidates=len(pool)
+            )
+            return done(result, spent)
+
+        if not pool:
+            return partial(f'no hits for "{brief.terms_de}"', Tally())
+        messages: list[BaseMessage] = [
+            SystemMessage(load_worker_prompt()),
+            _worker_message(brief, pool),
+        ]
+        spent = Tally()
+        problems: list[str] = []
+        for attempt in range(ATTEMPTS):
+            spent = add_tallies(spent, Tally(model_calls=1))  # a failed call still counts
+            try:
+                raw = bound.invoke(messages, config)
+            except Exception as error:
+                return partial(
+                    "model call failed: " + _cut(f"{type(error).__name__}: {error}"), spent
+                )
+            spent = add_tallies(spent, _usage(raw))
+            refusal = _refusal(raw)
+            if refusal is not None:
+                shown = f"refusal: {refusal}" if refusal else "refusal"
+                return partial("model call failed: " + _cut(shown), spent)
+            args = _tool_args(raw, "WorkerReply")
+            checked = _reply_problems(args)
+            if isinstance(checked, WorkerReply):
+                built = build_worker_result(n, pool, checked, searches=searches, gaps=gaps)
+                return done(built, spent)
+            problems = checked
+            if attempt + 1 < ATTEMPTS:
+                messages.append(_correction(args, problems, "WorkerReply", "result"))
+        return partial(
+            f"no valid result after {ATTEMPTS} attempts: " + _cut("; ".join(problems)), spent
+        )
+
+    return search_worker

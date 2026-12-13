@@ -22,7 +22,7 @@ rest arrives with the intent that first imports it.
 ```
 npm run setup:worktree  # uv sync --locked: the Python environment (spawn runs it in a new worktree)
 npm run verify        # THE check before a change is done: kit tests, ruff check, ruff format --check, mypy, pytest
-uv run mediathek ask "<question>"   # the CLI: ask answers with the single-agent baseline, plan shows the planner's search briefs (both need ANTHROPIC_API_KEY); uv run mediathek config shows the settings
+uv run mediathek ask "<question>"   # the CLI: ask answers with the single-agent baseline, plan shows the planner's search briefs, research adds one parallel search worker per brief with its condensed result (all need ANTHROPIC_API_KEY); uv run mediathek config shows the settings
 npm run check:intent  # does this branch's change match its intent? (intents/README.md)
 npm run size:baseline  # measure the size budget; --write rewrites scripts/size-baseline.json (a shrinking change runs it)
 npm run sdlc:scan     # the evidence behind docs/sdlc-grid.md

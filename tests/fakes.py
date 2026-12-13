@@ -4,6 +4,7 @@ Nothing here touches the network or a model. The fake reports usage metadata, so
 budget is testable, and it records what every call received (the tools and `tool_choice`).
 """
 
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -89,6 +90,37 @@ class FakeChatModel(BaseChatModel):
 
 def scripted(*script: AIMessage | Exception) -> FakeChatModel:
     return FakeChatModel(script=list(script), calls=[])
+
+
+class KeyedChatModel(BaseChatModel):
+    """Answers by a key found in the last message, never by call order, so parallel workers
+    sharing it get the same reply whichever calls first. Thread-safe."""
+
+    by_key: dict[str, AIMessage]
+    messages_seen: list[str] = Field(default_factory=list)
+    lock: Any = Field(default_factory=threading.Lock)
+
+    @property
+    def _llm_type(self) -> str:
+        return "keyed-fake"
+
+    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> Runnable[Any, AIMessage]:
+        return self
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        last = str(messages[-1].content)
+        with self.lock:
+            self.messages_seen.append(last)
+        for key, message in self.by_key.items():
+            if key in last:
+                return ChatResult(generations=[ChatGeneration(message=message)])
+        raise AssertionError(f"no reply is keyed to: {last[:80]}")
 
 
 @dataclass

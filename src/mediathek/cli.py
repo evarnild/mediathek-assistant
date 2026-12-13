@@ -19,7 +19,7 @@ from mediathek.search import (
     SearchResult,
     format_duration,
 )
-from mediathek.state import GraphState, Item, Quote
+from mediathek.state import CondensedHit, GraphState, Item, Quote
 from mediathek.subtitles import Cue, SubtitlesUnavailable, format_timestamp
 from mediathek.tracing import tracing_enabled
 
@@ -261,7 +261,8 @@ def _plan_stats_line(stats: dict[str, object]) -> str:
     )
 
 
-def _plan_lines(state: GraphState, stats: dict[str, object]) -> list[str]:
+def _brief_lines(state: GraphState) -> list[str]:
+    """The question and the numbered briefs: the block `plan` and `research` share."""
     lines = [_clean(state.question)]
     for number, brief in enumerate(state.plan, start=1):
         channel = brief.channel if brief.channel is not None else "any"
@@ -274,11 +275,15 @@ def _plan_lines(state: GraphState, stats: dict[str, object]) -> list[str]:
             f"   since: {since}",
             f"   expect: {_clean(brief.expected)}",
         ]
-    if state.plan_gaps:
-        lines.append("Gaps:")
-        lines.extend(f"- {_clean(gap)}" for gap in state.plan_gaps)
-    lines += [_plan_stats_line(stats), HONESTY_LINE]
     return lines
+
+
+def _gap_lines(state: GraphState) -> list[str]:
+    return ["Gaps:", *(f"- {_clean(gap)}" for gap in state.plan_gaps)] if state.plan_gaps else []
+
+
+def _plan_lines(state: GraphState, stats: dict[str, object]) -> list[str]:
+    return [*_brief_lines(state), *_gap_lines(state), _plan_stats_line(stats), HONESTY_LINE]
 
 
 def _plan_failed(reason: str, stats: dict[str, object] | None = None) -> int:
@@ -318,6 +323,86 @@ def _plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _worker_hit_lines(hit: CondensedHit) -> list[str]:
+    fields = (
+        hit.broadcast_at.strftime("%Y-%m-%d"),
+        _clean(hit.channel),
+        format_duration(hit.duration_s),
+        _clean(hit.title),
+        _clean(hit.url),
+    )
+    return [" | ".join(fields), f"    {_clean(hit.why)}"]
+
+
+def _worker_lines(state: GraphState) -> list[str]:
+    lines: list[str] = []
+    for result in state.worker_results:
+        goal = state.plan[result.brief - 1].goal
+        lines += [f"Worker {result.brief}: {_clean(goal)}", f"confidence: {result.confidence}"]
+        for hit in result.hits:
+            lines += _worker_hit_lines(hit)
+        lines.extend(f"- {_clean(gap)}" for gap in result.gaps)
+    return lines
+
+
+def _research_stats(state: GraphState, latency_s: float) -> dict[str, object]:
+    return {
+        "model_calls": state.tally.model_calls,
+        "input_tokens": state.tally.input_tokens,
+        "output_tokens": state.tally.output_tokens,
+        "searches": sum(result.searches for result in state.worker_results),
+        "latency_s": round(latency_s, 1),
+    }
+
+
+def _research_stats_line(stats: dict[str, object]) -> str:
+    return (
+        f"{stats['model_calls']} model calls, {stats['input_tokens']}+{stats['output_tokens']} "
+        f"tokens, {stats['searches']} searches, {stats['latency_s']:.1f} s"
+    )
+
+
+def _research_failed(reason: str, stats: dict[str, object] | None = None) -> int:
+    print(f"research failed: {_clean(reason)}", file=sys.stderr)
+    if stats is not None:
+        print(_research_stats_line(stats), file=sys.stderr)
+    return 1
+
+
+def _research(args: argparse.Namespace) -> int:
+    try:
+        settings = load_settings()
+    except ValidationError as error:
+        return _research_failed("invalid setting " + _describe_all(error))
+    try:  # a missing key stops here, before any request
+        planner, worker = nodes.planner_model(settings), nodes.worker_model(settings)
+    except baseline.BaselineError as error:
+        return _research_failed(str(error))
+    started = time.monotonic()
+    try:
+        with _make_client(settings) as client:
+            state = graph.run_graph(
+                args.question, settings, planner, today=_today(), workers=(worker, client)
+            )
+    except ValidationError as error:  # the question is checked by GraphState
+        return _research_failed(_describe_all(error))
+    stats = _research_stats(state, time.monotonic() - started)
+    if not state.plan:
+        return _research_failed("; ".join(state.plan_gaps), stats)
+    if args.json:
+        data = {
+            "plan": [brief.model_dump(mode="json") for brief in state.plan],
+            "workers": [result.model_dump(mode="json") for result in state.worker_results],
+            "gaps": list(state.plan_gaps),
+            "stats": stats,
+        }
+        print(json.dumps(_cleaned(data), ensure_ascii=False))
+    else:
+        lines = [*_brief_lines(state), *_worker_lines(state), *_gap_lines(state)]
+        print(chr(10).join([*lines, _research_stats_line(stats), HONESTY_LINE]))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # Redirected output is cp1252 on Windows; titles, subtitles and model prose are not.
     for stream in (sys.stdout, sys.stderr):
@@ -339,6 +424,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     plan.add_argument("question")
     plan.add_argument("--json", action="store_true", help="print one JSON object, not text")
+    research = commands.add_parser(
+        "research",
+        help="plan a question and run one search worker per brief (calls models, searches)",
+    )
+    research.add_argument("question")
+    research.add_argument("--json", action="store_true", help="print one JSON object, not text")
     search = commands.add_parser("search", help="search MediathekViewWeb (cached, rate limited)")
     search.add_argument("terms")
     search.add_argument("--channel")
@@ -358,6 +449,8 @@ def main(argv: list[str] | None = None) -> int:
         return _ask(args)
     if args.command == "plan":
         return _plan(args)
+    if args.command == "research":
+        return _research(args)
     if args.command == "search":
         return _search(args, parser)
     if args.command == "subtitles":

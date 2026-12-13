@@ -6,15 +6,21 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from mediathek.search import Hit
+from mediathek.search import Hit, SearchQuery, SearchResult
 from mediathek.state import (
     Brief,
+    CondensedHit,
     Draft,
     GraphState,
     Plan,
     Tally,
+    WorkerReply,
+    WorkerResult,
     add_tallies,
     build_answer,
+    build_worker_result,
+    candidates,
+    merge_worker_results,
     validate_plan,
 )
 from mediathek.subtitles import Cue
@@ -546,3 +552,160 @@ def test_a_brief_with_an_extra_key_is_a_problem_at_that_key() -> None:
     problems = validate_plan(data, max_briefs=5, channels=CHANNELS)
     assert isinstance(problems, list)
     assert [line.split(": ")[0] for line in problems] == ["briefs.1.mood"]
+
+
+# --- the search workers' condensed results (§9: AC1, AC2) ------------------------------------
+
+
+def condensed(hit_id: str = "h1", why: str = "passt") -> CondensedHit:
+    return CondensedHit(
+        id=hit_id,
+        title="t",
+        channel="ZDF",
+        broadcast_at=HIT.broadcast_at,
+        duration_s=60,
+        url="https://x.example/u",
+        subtitle_url=None,
+        why=why,
+    )
+
+
+def result(brief: int, *hits: CondensedHit) -> WorkerResult:
+    return WorkerResult(brief=brief, hits=hits)
+
+
+@pytest.mark.parametrize(("length", "valid"), [(0, False), (1, True), (200, True), (201, False)])
+def test_condensed_why_limits(length: int, valid: bool) -> None:
+    if valid:
+        assert len(condensed(why="x" * length).why) == length
+    else:
+        with pytest.raises(ValidationError):
+            condensed(why="x" * length)
+
+
+@pytest.mark.parametrize(("count", "valid"), [(8, True), (9, False)])
+def test_worker_result_hit_cap(count: int, valid: bool) -> None:
+    hits = [condensed(f"h{i}") for i in range(count)]
+    if valid:
+        assert len(result(1, *hits).hits) == 8
+    else:
+        with pytest.raises(ValidationError):
+            result(1, *hits)
+
+
+def test_worker_result_rejects_a_duplicate_id() -> None:
+    with pytest.raises(ValidationError):
+        result(1, condensed("a"), condensed("a"))
+
+
+def test_the_reducer_sorts_by_brief_whatever_the_merge_order() -> None:
+    merged: tuple[WorkerResult, ...] = ()
+    for number in (3, 1, 2):
+        merged = merge_worker_results(merged, (result(number),))
+    assert [r.brief for r in merged] == [1, 2, 3]
+    assert [r.brief for r in merge_worker_results((result(3), result(2)), (result(1),))] == [
+        1,
+        2,
+        3,
+    ]
+
+
+def test_graph_state_merges_worker_results_through_the_reducer() -> None:
+    assert GraphState.model_fields["worker_results"].metadata[0] is merge_worker_results
+
+
+def hit(hit_id: str, **fields: Any) -> Hit:
+    return HIT.model_copy(update={"id": hit_id, **fields})
+
+
+def search_result(*hits: Hit) -> SearchResult:
+    return SearchResult(
+        query=SearchQuery(terms="x"),
+        hits=hits,
+        skipped=0,
+        filtered_out=0,
+        total=None,
+        from_cache=False,
+    )
+
+
+def test_candidates_dedupe_by_id_keeping_german_first() -> None:
+    de = search_result(hit("a", title="de-a"), hit("b"))
+    en = search_result(hit("c"), hit("a", title="en-a"), hit("d"))
+    found = candidates([de, en])
+    assert [h.id for h in found] == ["a", "b", "c", "d"]
+    assert found[0].title == "de-a"
+
+
+def reply(*picks: tuple[str, str], confidence: str = "high") -> WorkerReply:
+    return WorkerReply.model_validate(
+        {"hits": [{"id": i, "why": w} for i, w in picks], "confidence": confidence}
+    )
+
+
+def worker(pool: list[Hit], r: WorkerReply, gaps: tuple[str, ...] = ()) -> WorkerResult:
+    return build_worker_result(2, pool, r, searches=1, gaps=gaps)
+
+
+def test_worker_result_copies_every_field_from_the_hit() -> None:
+    pool = [
+        hit(
+            "a",
+            title="Echt",
+            channel="ZDF",
+            duration_s=99,
+            url_subtitle="https://example.invalid/s.xml",
+        )
+    ]
+    r = WorkerReply.model_validate(
+        {
+            "hits": [{"id": "a", "why": "gut", "title": "FAKE", "url": "https://evil.example"}],
+            "confidence": "medium",
+        }
+    )
+    built = worker(pool, r, ("worker 2: g",))
+    (only,) = built.hits
+    assert (only.title, only.channel, only.duration_s) == ("Echt", "ZDF", 99)
+    assert only.broadcast_at == HIT.broadcast_at
+    assert only.url == HIT.url_website
+    assert only.subtitle_url == pool[0].url_subtitle == "https://example.invalid/s.xml"
+    assert only.why == "gut"
+    assert (built.brief, built.searches, built.candidates) == (2, 1, 1)
+    assert built.gaps == ("worker 2: g",)
+    assert built.confidence == "medium"
+
+
+def test_an_unknown_id_is_dropped_and_counted() -> None:
+    built = worker([hit("a")], reply(("zzz", "x"), ("a", "y")))
+    assert [h.id for h in built.hits] == ["a"]
+    assert built.unsupported == 1
+
+
+def test_a_repeated_id_keeps_its_first_entry() -> None:
+    built = worker([hit("a")], reply(("a", "first"), ("a", "second")))
+    assert [h.why for h in built.hits] == ["first"]
+    assert built.unsupported == 0
+
+
+def test_a_link_in_why_is_removed_and_counted() -> None:
+    built = worker([hit("a")], reply(("a", "siehe https://evil.example/x gut")))
+    assert built.hits[0].why == "siehe gut"
+    assert built.unsupported == 1
+
+
+def test_a_why_that_was_only_a_link_drops_the_hit_and_counts_both() -> None:
+    built = worker([hit("a"), hit("b")], reply(("a", "https://evil.example"), ("b", "ok")))
+    assert [h.id for h in built.hits] == ["b"]
+    assert built.unsupported == 2
+
+
+def test_ten_picks_are_cut_to_eight_in_order() -> None:
+    pool = [hit(f"h{i}") for i in range(10)]
+    built = worker(pool, reply(*[(f"h{i}", "w") for i in range(10)]))
+    assert [h.id for h in built.hits] == [f"h{i}" for i in range(8)]
+    assert built.candidates == 10
+
+
+def test_no_hits_forces_low_confidence() -> None:
+    assert worker([hit("a")], reply(("zzz", "x"), confidence="high")).confidence == "low"
+    assert worker([hit("a")], reply(confidence="high")).confidence == "low"

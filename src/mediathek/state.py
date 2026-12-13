@@ -12,9 +12,16 @@ from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 
-from mediathek.search import TERMS_MAX, Hit, SearchQuery
+from mediathek.search import TERMS_MAX, Hit, SearchQuery, SearchResult
 from mediathek.subtitles import Cue
 
 OPEN_QUESTIONS_MAX = 5
@@ -24,10 +31,12 @@ QUOTE_START_TOLERANCE_S = 1.0
 _LABEL_MAX, _SUMMARY_MAX, _QUOTE_MAX, _QUESTION_MAX, _LIST_MAX = 80, 600, 400, 300, 50
 
 
-class Item(BaseModel):
-    """One programme. Everything but `summary` is copied from the recorded hit."""
-
+class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True)
+
+
+class Item(_Frozen):
+    """One programme. Everything but `summary` is copied from the recorded hit."""
 
     hit_id: str
     title: str
@@ -38,19 +47,15 @@ class Item(BaseModel):
     summary: str
 
 
-class Group(BaseModel):
+class Group(_Frozen):
     """Programmes of one format or topic, such as "Dokumentation"."""
-
-    model_config = ConfigDict(frozen=True)
 
     label: str
     items: tuple[Item, ...]
 
 
-class Quote(BaseModel):
+class Quote(_Frozen):
     """A quote checked against a subtitle cue of the hit; `start_s` is that cue's start."""
-
-    model_config = ConfigDict(frozen=True)
 
     hit_id: str
     start_s: float
@@ -61,9 +66,7 @@ class Quote(BaseModel):
     url: str
 
 
-class Answer(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
+class Answer(_Frozen):
     question: str
     groups: tuple[Group, ...]
     quotes: tuple[Quote, ...]
@@ -316,15 +319,13 @@ def validate_plan(raw: object, *, max_briefs: int, channels: Sequence[str]) -> P
     return problems or Plan(briefs=tuple(briefs))
 
 
-class Tally(BaseModel):
+class Tally(_Frozen):
     """What the run has spent: model calls and tokens (spec B10).
 
     Interpretation (spec I6): several nodes spend, so each returns only its own increment
     and the graph adds it (`add_tallies` is the reducer); no node overwrites another's
     spend. Cost in money is computed from tokens at report time, not stored.
     """
-
-    model_config = ConfigDict(frozen=True)
 
     model_calls: int = Field(default=0, ge=0)
     input_tokens: int = Field(default=0, ge=0)
@@ -343,20 +344,143 @@ def add_tallies(left: Tally, right: Tally) -> Tally:
     )
 
 
+# --- the search workers' condensed results (§9) -------------------------------------------
+
+WORKER_HITS_MAX = 8
+WHY_MAX = 200
+Confidence = Literal["high", "medium", "low"]
+
+
+# Interpretation (spec I3): `subtitle_url` rides along for step 2.3's reader (the hit's own).
+class CondensedHit(_Frozen):
+    """One hit a worker hands over. Everything but `why` is copied from the recorded hit."""
+
+    id: str
+    title: str
+    channel: str
+    broadcast_at: datetime
+    duration_s: int | None
+    url: str
+    subtitle_url: str | None
+    why: Annotated[str, Field(min_length=1, max_length=WHY_MAX)]
+
+
+# Interpretation (spec I4): confidence is a label (the model's judgement against `expected`).
+class WorkerResult(_Frozen):
+    """What one search worker returns for its brief."""
+
+    brief: Annotated[int, Field(ge=1)]  # 1-based position in the plan
+    hits: Annotated[tuple[CondensedHit, ...], Field(max_length=WORKER_HITS_MAX)] = ()
+    confidence: Confidence = "low"
+    gaps: tuple[str, ...] = ()  # each starts `worker <brief>: `
+    searches: Annotated[int, Field(ge=0, le=2)] = 0  # queries sent
+    candidates: Annotated[int, Field(ge=0)] = 0  # distinct hits returned
+    unsupported: Annotated[int, Field(ge=0)] = 0  # unknown ids, links, emptied why
+
+    @model_validator(mode="after")
+    def _no_id_twice(self) -> "WorkerResult":
+        if len({hit.id for hit in self.hits}) != len(self.hits):
+            raise ValueError("hits: an id appears twice")
+        return self
+
+
+# Interpretation (spec I5): duplicates across workers stay; the reducer only orders.
+def merge_worker_results(
+    left: tuple[WorkerResult, ...], right: tuple[WorkerResult, ...]
+) -> tuple[WorkerResult, ...]:
+    return tuple(sorted((*left, *right), key=lambda r: r.brief))
+
+
+class WorkerTask(_Frozen):
+    """What `Send` carries: the brief, its 1-based position, the tally at dispatch (B9, B11)."""
+
+    brief: Brief
+    position: Annotated[int, Field(ge=1)]
+    tally: Tally = Tally()
+
+
+class WorkerPick(_Frozen):
+    """One hit you chose for the brief, with one line on why it serves the brief."""
+
+    id: str = Field(description="the id of a candidate hit, exactly as listed")
+    why: Annotated[str, StringConstraints(strip_whitespace=True, max_length=WHY_MAX)] = Field(
+        description="one line on why it serves the brief, from the hit's fields only"
+    )
+
+
+class WorkerReply(_Frozen):
+    """The result for your brief: the hits that serve it, best first, and your confidence."""
+
+    hits: Annotated[tuple[WorkerPick, ...], Field(max_length=50)] = Field(
+        description="up to 8 candidates that serve the brief, best first; fewer is fine"
+    )
+    confidence: Confidence = Field(
+        description="high: hits meet what is expected; medium: in part; low: hardly"
+    )
+
+
+# Interpretation (spec I7): the exact channel is §13's filter in `parse_response`; no second one.
+def candidates(results: Sequence[SearchResult]) -> tuple[Hit, ...]:
+    """Hits deduplicated by id, the first kept: German first, each list in service order."""
+    seen: dict[str, Hit] = {}
+    for result in results:
+        for hit in result.hits:
+            seen.setdefault(hit.id, hit)
+    return tuple(seen.values())
+
+
+# Interpretation (spec I2): 8 is a hard cap after ranking; no hits is a valid result.
+def build_worker_result(
+    position: int, pool: Sequence[Hit], reply: WorkerReply, *, searches: int, gaps: Sequence[str]
+) -> WorkerResult:
+    """Hit fields come from the candidate, never the model. Unknown ids and links in `why` are
+    counted, a repeated id keeps its first entry, an emptied `why` drops its hit (counted),
+    the list is cut to 8, and no hits means confidence `low`."""
+    known = {hit.id: hit for hit in pool}
+    hits: dict[str, CondensedHit] = {}
+    unsupported = 0
+    for pick in reply.hits:
+        hit = known.get(pick.id)
+        if hit is None:
+            unsupported += 1
+        if hit is None or pick.id in hits:
+            continue
+        why, removed = _without_links(pick.why)
+        unsupported += removed + (not why)
+        if why:
+            copied = hit.model_dump(
+                include={"id", "title", "channel", "broadcast_at", "duration_s"}
+            )
+            hits[pick.id] = CondensedHit(
+                **copied, url=hit.url_website, subtitle_url=hit.url_subtitle, why=why
+            )
+    kept = tuple(hits.values())[:WORKER_HITS_MAX]
+    confidence = reply.confidence if kept else "low"
+    return WorkerResult(
+        brief=position,
+        hits=kept,
+        confidence=confidence,
+        gaps=tuple(gaps),
+        searches=searches,
+        candidates=len(pool),
+        unsupported=unsupported,
+    )
+
+
 class GraphState(BaseModel):
     """The state the graph runs on (spec B3). Each field has one owner, the only node that
     writes it; the owner is named beside the field.
 
-    Interpretations (spec): I3, the worker results field arrives with step 2.2, which designs
-    its element type and its merge reducer with the `Send` fan-out. I5, "write each decision
-    once, by its owner" is a convention plus a test, not the type system: each node returns
-    only its own fields as its update.
+    Interpretations (spec): I3, `worker_results` is `search_worker`'s (§9), merged by
+    `merge_worker_results`. I5, "write each decision once, by its owner" is a convention plus
+    a test, not the type system: each node returns only its own fields as its update.
     """
 
     question: Annotated[str, Field(min_length=1, max_length=QUESTION_MAX)]  # the caller
     today: date  # the caller
     plan: tuple[Brief, ...] = ()  # planner
     plan_gaps: tuple[str, ...] = ()  # planner: why a plan is missing or cut
+    worker_results: Annotated[tuple[WorkerResult, ...], merge_worker_results] = ()  # search_worker
     quotes: tuple[Quote, ...] = ()  # subtitle_reader (session 2, step 3)
     answer: Answer | None = None  # synthesiser (session 2, step 3)
     verifier_findings: tuple[str, ...] = ()  # verifier (session 3)
