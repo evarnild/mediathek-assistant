@@ -1,6 +1,169 @@
 <!-- generated-by: mediathek-assistant/review@0.3.0 -->
 # §15 review — Subtitle reader and synthesiser: the graph turns its workers' results into a sourced answer
 
+verdict: rework
+tier: reviewed
+reviewed-commit: df7e603b87c6ae4900cefc52c6bc7869452940fd
+round: 5
+sampled: no
+run: manual
+live-check: owed
+
+**Tier:** Reviewed. It is set by the path `src/mediathek/prompts/synthesiser.md`
+and by `review_tier: reviewed`.
+
+**In short:**
+- **Why this round.** The owner asked for it ("yes, amend 15 and fix") after
+  live-check step 3, where one programme was listed 3 times and another hit's
+  summary stood under its link.
+- **Scope:** `1e6dd5e..df7e603`, which is the spec amendment 2ccad85 (B10, B12,
+  AC4) and the fix df7e603.
+- **The fix matches the amendment.** Its tests prove only a single id repeated
+  twice, so the verdict is one mechanical rework.
+
+## Passes (this round's scope)
+
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | pass. Only `_once_each`, its wiring, the prompt sentence and tests changed; the reader, `ask_checked`, nodes.py and state.py are untouched |
+| 2 | Type check | pass, except the owed live check |
+| 3 | Behaviour against the spec | pass. One `seen` set runs across all groups, and each repeated id is collected once; the problem goes through the existing retry and then the B12 fallback |
+| 4 | Tests prove the behaviour | findings (1): M3b and M10 survive |
+| 5 | Conventions | pass |
+| 6 | Numbers in prose | findings (1): the Progress claim for mutant (3) |
+| 7 | Documentation | pass |
+| 8 | Guardrails and hygiene | pass |
+| 9 | Repository-specific footguns | pass |
+| 10 | Architecture | pass. synthesis.py is 308 lines, and state.py is unchanged at 500 |
+
+## Type check
+
+```
+> node scripts/check-intent.mjs
+type-check: FAIL (intent 15, feature)
+  error: A live check is owed and not recorded. Do the steps in intents/15-subtitle-reader-and-synthesiser/review.md → ## Live check, then set live_checked: <date> in intents/15-subtitle-reader-and-synthesiser/metadata.yml.
+  note:  21 file(s), 2135 line(s) changed outside intents/.
+exit: 1
+```
+
+The only error is the owed live check, which is the owner's to clear.
+
+## Findings
+
+- **HIGH** `tests/test_synthesis.py:463-487` against
+  `src/mediathek/synthesis.py:113-118`. B12 says the correction "names the
+  repeated ids", but every test repeats exactly one id, exactly twice.
+  - **M3b survives:** with the `not in repeated` guard dropped, a programme
+    listed 3 times (the live case) gives `hit h1, h1 appears …`.
+  - **M10 survives:** naming only the first repeated id.
+  - Needs rework: add one test whose first draft lists h1 three times (within
+    and across groups) and h2 twice, and assert that the correction contains
+    exactly `groups: hit h1, h2 appears more than once`.
+- **LOW** `plan.md`, the latest Progress entry, mutant (3): it says the guard's
+  removal is caught by the correction assertions, but it survives. Needs
+  rework: the test above makes the claim true; otherwise, correct it.
+- **LOW** `tests/test_synthesis.py:336-344`: removing "; a draft that repeats a
+  hit id is rejected" from the prompt survives (M11). The spec only needs "the
+  prompt says so", which the pinned phrase does. Worth a look.
+- **LOW** `src/mediathek/answering.py:223-241`: the B12 fallback is one group per
+  worker result, so a hit that two briefs returned appears twice there. That is
+  B12 as written, since the amendment covers drafts only. Worth a look (a spec
+  change, the owner's).
+- **LOW** `spec.md`: AC3, AC4 and AC5 cite `tests/test_nodes.py`, but the tests
+  are in `tests/test_synthesis.py`. This predates the round. Worth a look (a
+  spec edit).
+- **Carried over:** `answering.py:174,178` (now resolved by the KonMari
+  `9b57520`), and the nit at `synthesiser.md:7` (resolved by `3ecb8b2`).
+- **Nit:** with several ids, the text reads "hit h1, h2 appears".
+
+## Mutants
+
+All ran on the full suite (960 tests), each restored by copy with a SHA-256
+check.
+
+| id | target | change | result |
+| --- | --- | --- | --- |
+| M1 | synthesis.py:117 | duplicate check never fires | killed (the 3 new tests) |
+| M2 | synthesis.py:111-112 | `seen` reset per group | killed (`…across_groups…`) |
+| M3a | synthesis.py:118 | id dropped from the text | killed |
+| M3b | synthesis.py:113 | `not in repeated` guard removed | **survived** |
+| M4 | synthesiser.md:13 | new sentence removed | killed (`test_the_prompts_have_the_rules`) |
+| M5 | synthesis.py:261 | wrapper not applied | killed |
+| M6 | synthesis.py:115 | `seen.add` removed | killed |
+| M7 | synthesis.py:107-108 | early return of schema problems removed | killed |
+| M8 | synthesis.py:111-115 | across groups only | killed (`…within_a_group…`) |
+| M9 | synthesis.py:111 | first group skipped | killed |
+| M10 | synthesis.py:118 | only the first repeated id named | **survived** |
+| M11 | synthesiser.md:13 | "; a draft that repeats … rejected" removed | **survived** (LOW) |
+| M12 | synthesis.py:112 | first item per group skipped | killed |
+
+## Not checked
+
+- **Real-model behaviour:**
+  - whether the strong model follows the new sentence;
+  - how often a real run ends in the fallback;
+  - whether the misattributed summary is gone. No code can check that a
+    summary matches its hit.
+- **Typical hit overlap between briefs**, which matters for the fallback's
+  repeats.
+- **Round 4's Not-checked items still stand.**
+- **Earlier rounds' mutants** were not re-run. No other `src/` line changed.
+
+## Live check
+
+- **owed:**
+  - rule 1: `cli.py`, `graph.py` and `nodes.py`;
+  - rule 3: real model output. Does each programme appear once, with its own
+    summary? Plus quotes, §16's fallback in a full run, and the trace.
+- **steps:** do these after the rework lands. The check restarts from the NDR
+  and heatwave runs.
+  1. In `C:/Users/eric/src/mediathek-assistant-wt/15-subtitle-reader-and-synthesiser`,
+     run `set -a && . /c/Users/eric/src/mediathek-assistant/.env && set +a`.
+     Both `LANGFUSE_*` keys must be set.
+  2. `uv run mediathek research "Welche Dokumentationen über Wärmepumpen hat der NDR?"`
+  3. `uv run mediathek research "Wie haben ARD und ZDF in den letzten zwei Jahren über Hitzewellen berichtet?"`
+  4. Run step 2 again, so the subtitles come from the cache.
+  5. In Langfuse, open these runs' `mediathek-graph` traces.
+- **you should see:**
+  - **In a `complete` answer:**
+    - no title or link in more than one item;
+    - each summary describing the programme it stands under (compare it with
+      that hit's `why` in the worker blocks).
+  - **If a run ends `partial: synthesiser failed: … appears more than once`:**
+    report it. The synthesiser span's second request carries the correction
+    naming the id.
+  - **Quotes:** at least one `[hh:mm:ss] "<quote>"` that is said at that time
+    and is one passage. Where the hits have no subtitles, the answer says so.
+  - **Links:** every link equals one in the worker blocks.
+  - **Status:** `complete`, or `partial` only for a stated limit.
+  - **Counts:** at most 4 searches per brief, and the honesty line last.
+  - **Errors:** no traceback.
+  - **In Langfuse:** the `subtitle_reader` spans, then `synthesiser`.
+  - **Cost:** a few cents per run.
+  - **Known and separate:** a worker gap `hits: Field required` is §20, not this
+    change.
+
+## Verified myself vs. taken on trust
+
+- **Reviewer, ran at df7e603:**
+  - read `git diff 1e6dd5e..df7e603` (5 files, +97/−6);
+  - `npm run verify`: exit 0, 960 passed;
+  - `npm run check:intent`: FAIL, with the owed live check as the only error;
+  - `npm run sdlc:scan -- --sample-due manual --exclude 15`: `sampled: no`;
+  - the 13 mutants above;
+  - `git status --short` clean.
+- **Coordinator, re-run at df7e603:**
+  - `npm run verify`: 960 passed;
+  - `npm run check:intent`: FAIL, with the owed live check as the only error.
+- **Coordinator, re-run of the mutants:** M3b SURVIVED, M10 SURVIVED and M11
+  SURVIVED (960 passed each), with the reviewer's harness
+  `scratchpad/m15r5/harness.py`. This matches the reviewer's result.
+  `git status --short` was clean afterwards.
+- **Taken on trust:** the KonMari commits, checked in round 4's KonMari check.
+
+
+# Round 4 (history)
+
 verdict: escalate
 tier: reviewed
 reviewed-commit: ce6b076046bf13990d7916a927bd29b42162cf20
