@@ -2,7 +2,7 @@
 id: 15
 slug: subtitle-reader-and-synthesiser
 type: feature            # feature | fix | refactor | adjustment | experiment
-status: in-review          # draft | accepted | in-progress | in-review | done | abandoned | deferred
+status: done
 title: Subtitle reader and synthesiser: the graph turns its workers' results into a sourced answer
 review_tier: reviewed    # ships two model prompts (prompts/**); the synthesiser writes what the owner receives
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
@@ -11,7 +11,7 @@ intent_accepted: 2026-12-12 by-agent    # owner: "Yes /auto 15"
 spec_accepted: 2026-12-12 by-agent    # owner: "Yes /auto 15" to the spec stop — feature only
 plan_approved: 2026-12-12 by-agent    # auto: owner "/auto 15" (auto_authorized 2026-12-12) — feature, fix, refactor
 live_checked: 2026-12-18 by-agent    # owner: "Live checked /deliver 15"
-merged:                  # merge commit hash
+merged: 9e2d9d4    # 2026-12-18, merged by Claude on the owner's explicit request in chat
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-13 by-agent    # owner: "/auto 15 accept 16 /auto 16"
 auto_round: 3             # /auto only: the review round a stopped run is in, 1 to 3
