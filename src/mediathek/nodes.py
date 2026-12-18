@@ -10,6 +10,7 @@ partial-result rules apply; it never raises for a failed search or reply.
 """
 
 import json
+from collections.abc import Callable
 from importlib.resources import files
 from typing import Any, Protocol
 
@@ -305,3 +306,47 @@ def make_search_worker(model: BaseChatModel, client: Searcher, settings: Setting
         )
 
     return search_worker
+
+
+# --- the shared request loop (§15) --------------------------------------------------------
+
+
+def ask_checked[T](
+    bound: Any,
+    messages: list[BaseMessage],
+    config: RunnableConfig,
+    *,
+    tool: str,
+    noun: str,
+    check: Callable[[object], T | list[str]],
+) -> tuple[T | None, Tally, str]:
+    """One request, one more with the problems when the reply is invalid, a refusal or an error
+    ends at once, and every call and token is counted, failed ones too. Returns the checked
+    value (or None), what was spent and, on failure, the gap detail: `model call failed: ...`
+    or `no valid result after 2 attempts: ...`. It never raises for a model error. The
+    subtitle reader and the synthesiser share it; the planner and the worker keep their own
+    loops (their gap wording differs, and §16 edits the worker)."""
+    spent = Tally()
+    problems: list[str] = []
+    for attempt in range(ATTEMPTS):
+        spent = add_tallies(spent, Tally(model_calls=1))
+        try:
+            raw = bound.invoke(messages, config)
+        except Exception as error:
+            return None, spent, "model call failed: " + _cut(f"{type(error).__name__}: {error}")
+        spent = add_tallies(spent, _usage(raw))
+        refusal = _refusal(raw)
+        if refusal is not None:
+            return (
+                None,
+                spent,
+                "model call failed: " + _cut(f"refusal: {refusal}" if refusal else "refusal"),
+            )
+        args = _tool_args(raw, tool)
+        checked = check(args)
+        if not isinstance(checked, list):
+            return checked, spent, ""
+        problems = checked
+        if attempt + 1 < ATTEMPTS:
+            messages.append(_correction(args, problems, tool, noun))
+    return None, spent, f"no valid result after {ATTEMPTS} attempts: " + _cut("; ".join(problems))

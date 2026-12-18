@@ -18,7 +18,7 @@ needs; reviews cite them by number.
 
 ## Layers and dependencies
 
-1. **The core stays pure.** The core is `state`, `subtitles` and `search` (and the
+1. **The core stays pure.** The core is `state`, `subtitles`, `search` and `answering` (and the
    package `__init__`), in `src/mediathek/`. It imports only the standard
    library, `pydantic` and other core modules. It never imports `httpx`,
    `langfuse`, `langchain*`, `langgraph*`, `anthropic`, `pydantic_settings`
@@ -35,9 +35,9 @@ needs; reviews cite them by number.
 
    | Layer | Modules | May import |
    | --- | --- | --- |
-   | core (pure) | `state`, `subtitles`, `search` | stdlib, `pydantic`, other core modules |
+   | core (pure) | `state`, `subtitles`, `search`, `answering` | stdlib, `pydantic`, other core modules |
    | adapters (I/O) | `api`, `tracing`, `config`, `evalset` | the core, and I/O libraries (`httpx`, `langfuse`, `langchain_core` for callback types, `pydantic_settings`, `yaml`) |
-   | agents | `nodes`, `graph`, `baseline` | the core, the adapters, LangGraph and LangChain |
+   | agents | `nodes`, `synthesis`, `graph`, `baseline` | the core, the adapters, LangGraph and LangChain |
    | entry | `cli` | anything |
 
    The size budget (principle 8) covers `src/**/*.py` and the kit's

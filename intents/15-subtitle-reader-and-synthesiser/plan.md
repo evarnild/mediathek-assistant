@@ -300,3 +300,127 @@ Each subtask is committed with `npm run verify` green.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-13 — build (one phase)
+
+Commits: 22eb086 (settings, state ordering, `answering.py`), b53d060 (reader, synthesiser,
+prompts, `ask_checked`), plus the graph, CLI, bookkeeping commit (see `git log`).
+
+Shipped: the four settings; `answering.py` (reading list, `ReaderReply`, quote check, model-free
+and no-hits answers, `as_sources`, `quote_evidence`); `synthesis.py` (`subtitle_reader`,
+`synthesiser`, `reader_model`, `synthesiser_model`); the two prompts; the graph's
+`reading_list -> subtitle_reader x m -> synthesiser -> END`; `research`'s `Reader gaps:`,
+`Answer:`, `subtitle_reads` and `--json` fields; one answer presenter shared with `ask`.
+`npm run verify`: 914 pytest tests green (about 90 new); the kit tests, ruff and mypy green.
+
+Subtask 0 (re-read of §9): names matched the plan (`CondensedHit` with `subtitle_url`,
+`WorkerResult`, `worker_results` sorted by brief, `Workers` tuple, `research`). One difference
+that changes no behaviour: the worker and planner keep their own retry loops.
+
+Divergences:
+- Subtask 1: the shared loop is `nodes.ask_checked`, used by the reader and the synthesiser
+  only. The planner and the worker were not migrated, so this branch does not touch the worker
+  that §16 edits (merge safety). Follow-up: migrate them after §16 lands.
+- `state.py` stays at exactly 500 lines: `Quote.position` (excluded from dumps) and
+  `merge_ordered` carry the reading-list order; `reader_gaps` is `tuple[tuple[int, str], ...]`
+  so `Answer`'s schema is unchanged.
+- A join node `reading_list` sits between the workers and the readers, so the fan-out runs once.
+- `build_graph` and `run_graph` gained optional `reader=` and `synthesiser=` models (default:
+  the workers' and the planner's), so the CLI can give each its own output limit.
+- §9's tests changed because the graph now ends with the synthesiser: `tests/test_graph.py`
+  (`plan_model` scripts the synthesiser's reply; tally and chat counts) and the `research`
+  tests in `tests/test_cli.py` (fixture patches the two new models; the layout and stats line
+  and `--json` keys changed). `ask`'s tests and `tests/test_baseline.py` are untouched.
+- `cli.py` is 503 lines; `scripts/size-baseline.json` records it (plan's budget line).
+- `CORE_CODE` and its kit test list `answering` and `synthesis`.
+
+Assumptions: `subtitle_reads` is readers dispatched less those stopped by the budget (a failed
+fetch counts as a read); duplicates and the cut to 3 are not counted as unsupported; gap detail
+is cut at 300 characters, not the whole line.
+
+Correction to the entry above (same day, commit after 7ba3434's parent): `subtitle_reads` moved
+into `answering.py`, so `cli.py` ends at 499 lines and `scripts/size-baseline.json` stays `{}`;
+the plan's `cli.py` budget line is unused. Final: `npm run verify` 915 passed, `check:intent` PASS.
+
+### 2026-12-13 — review round 1 rework
+
+Owner decisions recorded: (1) the shared retry loop is accepted as built (`nodes.ask_checked`
+used by the reader and the synthesiser only); follow-up intent §18 moves the planner and the
+worker onto it after §15 and §16 merge, and they are not moved here. (2) Spec B3 is amended
+(90a44a2): the detail after `reader <hit_id>: ` is cut at 300 characters; the code already did
+this, and `test_a_hit_without_a_subtitle_url_is_a_gap_and_the_fetch_error_is_cut` pins it.
+
+Count correction: main collects 847 tests and the branch 915 before this rework, so 68 were
+new, not "about 90" (the earlier "914" line is superseded).
+
+Fixed: the quote splice (HIGH): `answering.single_verified` keeps a draft quote only if it is
+inside one verified quote of its hit (start within 1 s, case and whitespace ignored) and
+counts the rest in `unsupported`; `build_answer` and the baseline are unchanged. Also: the
+synthesiser's `Gaps:` block is now framed with `wrap_result("gaps", ...)`. Not done (judged
+out of the diff): `state._matching_cue` stays imported privately and `baseline._line` stays
+duplicated; `state.py` is still 500 lines.
+
+Mutants, each applied by copy, full suite run, restored by copy (`git status` clean after):
+- A09 (`cue_line` without whitespace normalisation): `test_a_cue_with_inner_whitespace_is_one_clean_line`
+- Y04 (`max_tokens=None` in `synthesiser_model`): `test_the_synthesiser_request_carries_no_sampling_parameter` (now 2048)
+- Y06 (programme fields unframed): `test_the_message_holds_question_goal_programme_and_framed_cues`
+- G02 (question dropped from the `ReadTask`): `test_one_reader_per_listed_hit_and_the_quotes_keep_reading_order` and the research reader test (reader models are keyed on the question)
+- G05 (`reader or worker_model`): the same graph test (readers' own model sees 3 messages) and the research reader test
+- C01 (`reader_hits` hard-coded to 5): `test_research_counts_subtitle_reads_against_the_readers_setting`
+- C05 (reader gaps not cleaned): `test_research_prints_reader_gaps_without_terminal_controls`
+- C09 (`reader=` not passed by the CLI): `test_research_prints_the_readers_gaps_then_the_answer_with_its_quotes`
+- splice re-allowed (`single_verified` returns the draft): `test_a_draft_quote_joining_two_verified_quotes_is_dropped_and_counted`
+
+### 2026-12-13 — review round 2 rework
+
+Rebase: `git rebase main` onto §16 (a258537 and later bookkeeping) applied all 13 commits with
+no conflicts. §16's worker fallback and §15's reader, synthesiser and `ask_checked` coexist;
+`state.py` is still 500 lines; `npm run verify` was green (950 passed) right after the rebase.
+
+Tests added (test-only, `tests/test_synthesis.py`, through the synthesiser's `single_verified`
+call) and the docstring of `_synthesiser_message` now says the gaps are framed. Mutants, each
+applied by copy on the full suite and restored by copy:
+- R01 (splice re-allowed): `test_a_draft_quote_joining_two_verified_quotes_is_dropped_and_counted`, `test_a_quote_at_the_start_of_a_neighbouring_verified_quote_is_dropped`, `test_a_verified_quote_of_another_hit_does_not_back_a_draft_quote`
+- R02 (containment to equality): `test_a_strict_part_of_one_verified_quote_is_kept`
+- R03 (1 s rule removed): `test_a_quote_at_the_start_of_a_neighbouring_verified_quote_is_dropped`
+- R04 (`<=` to `<`): `test_a_quote_exactly_one_second_off_is_kept`
+- R09 (verified side's whitespace): `test_whitespace_in_the_verified_quote_is_ignored`
+- R10 (hit id match removed): `test_a_verified_quote_of_another_hit_does_not_back_a_draft_quote`
+- R13, R14 (count lost): the splice tests above, `test_the_draft_becomes_the_answer_and_unverified_claims_are_dropped` and two `research` tests in `tests/test_cli.py`
+- R15 (gaps unframed): `test_the_message_holds_the_handoff_and_no_description_or_other_cue_text`
+
+### 2026-12-13 — review round 3 rework (tests only)
+
+No source change. Two tests added; mutants applied by copy on the full suite, restored by copy:
+- M07b (`quotes_unsupported` reducer keeps the larger): `tests/test_graph.py::test_quotes_dropped_by_the_readers_add_up_in_state_and_answer` (three readers, 3 in state and in the answer)
+- M02 (`research` searches capped per worker): `tests/test_cli.py::test_research_counts_the_fallback_searches_in_the_stats` (8 searches with §16's broader retry)
+- M06 (`merge_ordered` unsorted): `tests/test_answering.py::test_quotes_merge_by_reading_position_whichever_reader_finishes_first`, `test_gaps_merge_by_reading_position`
+- R01: the splice tests in `tests/test_synthesis.py`; R03: `test_a_quote_at_the_start_of_a_neighbouring_verified_quote_is_dropped`; R13, R14: the two `research` reader tests in `tests/test_cli.py` and `test_the_draft_becomes_the_answer_and_unverified_claims_are_dropped`
+
+### 2026-12-13 — spec amendment B10/B12/AC4: each programme appears once
+
+`src/mediathek/synthesis.py`: `_once_each` wraps the draft's generic checker; a `hit_id` named in
+more than one item (within or across groups) is invalid with the problem `groups: hit <ids> appears
+more than once`, so the existing corrective retry and B12 fallback apply. The reader's checker,
+`ask_checked`, `nodes.py` and `state.py` are unchanged. `prompts/synthesiser.md` now says each
+programme appears in exactly one item of one group (replacing "once or twice at most").
+Tests (`tests/test_synthesis.py`, 3 added, prompt test extended): repeat across groups retried with
+the id named in the correction and the second draft kept once each; repeat within a group; two
+repeats give the fallback (`complete: false`, `synthesiser failed:`). Suite: 960 passed.
+Mutants for a reviewer: (1) `_once_each` returns `checked` unconditionally (retry tests fail);
+(2) only check within a group by resetting `seen` per group (across-groups test fails);
+(3) drop the `not in repeated` guard or the id from the problem text (correction assertions);
+(4) remove the prompt sentence (prompt test fails).
+
+### 2026-12-13 — review round 5 rework (test only)
+
+No source change. One test added in `tests/test_synthesis.py`:
+`test_every_repeated_id_is_named_once_in_the_correction` (first draft lists h1 three times, within a
+group and across groups, and h2 twice; asserts the correction holds `groups: hit h1, h2 appears
+more than once` and the final answer has each hit once). Mutants, applied by backup and copy on the
+full suite, restored by copy:
+- M3b (`and item.hit_id not in repeated` removed): killed by this test.
+- M10 (`repeated[:1]` in the problem text): killed by this test.
+The earlier entry's mutant (3) claim (the `not in repeated` guard and the id in the problem text
+caught by the correction assertions) did not hold at df7e603; it holds now, because of this test.
+Suite: 961 passed.

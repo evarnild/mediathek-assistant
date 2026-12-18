@@ -75,6 +75,13 @@ class Settings(BaseSettings):
     worker_search_size: int = Field(default=25, ge=1, le=50)
     worker_max_output_tokens: int = Field(default=1_024, ge=256, le=4_096)
 
+    # The subtitle reader and the synthesiser (§15, spec B18): hits read per run, characters of
+    # subtitles one reader is shown, and output tokens per reader and per synthesiser call.
+    reader_hits: int = Field(default=4, ge=1, le=5)
+    reader_subtitle_chars: int = Field(default=12_000, ge=1_000, le=50_000)
+    reader_max_output_tokens: int = Field(default=1_024, ge=256, le=4_096)
+    synthesiser_max_output_tokens: int = Field(default=4_096, ge=256, le=16_384)
+
     # Provider credentials keep the providers' standard names (no prefix).
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
     langfuse_public_key: SecretStr | None = Field(

@@ -13,6 +13,7 @@ from mediathek.config import Settings
 from mediathek.graph import RUN_NAME, build_graph, run_graph
 from mediathek.search import Hit, SearchQuery, SearchResult
 from mediathek.state import GraphState, Tally
+from mediathek.subtitles import Cue, Subtitles
 
 TODAY = date(2026, 12, 9)
 QUESTION = "Gibt es etwas über Leuchttürme?"
@@ -149,6 +150,9 @@ class StubClient:
         self.finished.append(query.terms)
         return one_hit(query.terms)
 
+    def subtitles(self, url: str) -> Subtitles:
+        raise AssertionError("no hit here has subtitles")
+
 
 def worker_model() -> KeyedChatModel:
     by_key = {
@@ -165,8 +169,11 @@ def worker_model() -> KeyedChatModel:
 
 
 def plan_model(*names: str) -> Any:
+    """The strong model: the planner's reply, then the synthesiser's empty draft (§15)."""
     briefs = [named_brief(name) for name in names]
-    return scripted(reply(("Plan", {"briefs": briefs}), tokens=(50, 10)))
+    return scripted(
+        reply(("Plan", {"briefs": briefs}), tokens=(50, 10)), reply(("answer", {}), tokens=(7, 3))
+    )
 
 
 def test_three_briefs_give_three_results_in_brief_order() -> None:
@@ -181,8 +188,9 @@ def test_three_briefs_give_three_results_in_brief_order() -> None:
     assert [r.brief for r in final.worker_results] == [1, 2, 3]
     assert [r.hits[0].id for r in final.worker_results] == [f"id-{n}" for n in NAMES]
     assert client.finished[-1] == "alpha"  # it really finished last
-    assert final.tally == Tally(model_calls=4, input_tokens=80, output_tokens=25)
+    assert final.tally == Tally(model_calls=5, input_tokens=87, output_tokens=28)
     assert final.plan_gaps == ()
+    assert final.answer is not None  # the synthesiser ends the run (§15)
 
 
 def test_the_workers_run_at_the_same_time() -> None:
@@ -231,7 +239,7 @@ def test_one_run_nests_each_worker_with_its_model_call(monkeypatch: pytest.Monke
     workers = [e for e in recorder.events if e.name == "search_worker"]
     assert len(workers) == 3
     chats = [e for e in recorder.events if e.kind == "chat_model"]
-    assert len(chats) == 4  # the planner's and one per worker
+    assert len(chats) == 5  # the planner's, one per worker and the synthesiser's
     owners = []
     for chat in chats:
         parent = chat.parent_run_id
@@ -247,3 +255,136 @@ def test_the_planner_only_graph_has_one_node() -> None:
     assert set(graph.get_graph().nodes) == {"__start__", "planner", "__end__"}
     with_workers = build_graph(scripted(), Settings(), (worker_model(), StubClient()))
     assert "search_worker" in with_workers.get_graph().nodes
+
+
+# --- the readers and the synthesiser (§15: AC6) -------------------------------------------
+
+
+class ReadingClient:
+    """Every hit has subtitles; a barrier or a slow name shapes when readers finish."""
+
+    def __init__(self, barrier: threading.Barrier | None = None, slow: str | None = None) -> None:
+        self.barrier, self.slow = barrier, slow
+        self.fetched: list[str] = []
+        self.finished: list[str] = []
+
+    def search(self, query: SearchQuery) -> SearchResult:
+        result = one_hit(query.terms)
+        hit = result.hits[0].model_copy(update={"url_subtitle": f"https://x.invalid/{query.terms}"})
+        return result.model_copy(update={"hits": (hit,)})
+
+    def subtitles(self, url: str) -> Subtitles:
+        name = url.rsplit("/", 1)[1]
+        self.fetched.append(name)
+        if self.barrier is not None:
+            self.barrier.wait()
+        if name == self.slow:
+            time.sleep(0.3)
+        self.finished.append(name)
+        cue = Cue(start_s=5.0, end_s=6.0, text=f"Satz {name}")
+        return Subtitles(url=url, cues=(cue,), dropped=0, from_cache=False)
+
+
+def reading_model() -> KeyedChatModel:
+    """The readers' own model. Its keys hold the question and the goal, so a reader whose message
+    lacks either gets no reply and its quote is missing."""
+    by_key: dict[str, Any] = {}
+    for name in NAMES:
+        quote = {"start_s": 5.0, "text": f"Satz {name}"}
+        key = f"Question: {QUESTION}\nSearch goal: goal {name}"
+        by_key[key] = reply(("ReaderReply", {"quotes": [quote]}))
+    return KeyedChatModel(by_key=by_key)
+
+
+def run_reading(
+    client: Any, settings: Settings | None = None, reader: Any = None
+) -> tuple[GraphState, KeyedChatModel, KeyedChatModel]:
+    workers, readers = worker_model(), reader or reading_model()
+    final = run_graph(
+        QUESTION,
+        settings or Settings(),
+        plan_model(*NAMES),
+        today=TODAY,
+        workers=(workers, client),
+        reader=readers,
+    )
+    return final, workers, readers
+
+
+def test_one_reader_per_listed_hit_and_the_quotes_keep_reading_order() -> None:
+    client = ReadingClient(slow="alpha")
+    final, workers, readers = run_reading(client)
+    assert sorted(client.fetched) == list(NAMES)
+    assert client.finished[-1] == "alpha"  # the first reader finished last
+    assert [q.text for q in final.quotes] == [f"Satz {n}" for n in NAMES]
+    assert [q.position for q in final.quotes] == [1, 2, 3]
+    assert final.reader_gaps == ()
+    assert final.answer is not None
+    assert final.tally.model_calls == 1 + 3 + 3 + 1  # planner, workers, readers, synthesiser
+    # the readers ran on their own model (G05), and each message held the question (G02)
+    assert len(readers.messages_seen) == 3
+    assert all(QUESTION in seen for seen in readers.messages_seen)
+    assert len(workers.messages_seen) == 3
+    assert not any("Search goal" in seen for seen in workers.messages_seen)
+
+
+def test_the_readers_run_at_the_same_time() -> None:
+    final, _, _ = run_reading(ReadingClient(barrier=threading.Barrier(3, timeout=5)))
+    # A serial graph fails earlier: the barrier times out and a reader's fetch raises.
+    assert len(final.quotes) == 3 and final.reader_gaps == ()
+
+
+def test_the_limit_caps_the_readers() -> None:
+    client = ReadingClient()
+    run_reading(client, Settings(reader_hits=2))
+    assert sorted(client.fetched) == ["alpha", "beta"]
+
+
+def test_an_empty_reading_list_skips_the_readers_and_still_ends_with_an_answer() -> None:
+    final = run_graph(
+        QUESTION,
+        Settings(),
+        plan_model(*NAMES),
+        today=TODAY,
+        workers=(worker_model(), StubClient()),  # no hit has subtitles
+    )
+    assert final.quotes == () and final.reader_gaps == ()
+    assert final.answer is not None
+
+
+def test_one_run_nests_each_reader_and_the_synthesiser(monkeypatch: pytest.MonkeyPatch) -> None:
+    recorder = Recorder()
+    monkeypatch.setattr("mediathek.tracing._make_handler", lambda settings: recorder)
+    run_graph(
+        QUESTION,
+        Settings(**KEYS),
+        plan_model(*NAMES),
+        today=TODAY,
+        workers=(worker_model(), ReadingClient()),
+        reader=reading_model(),
+    )
+    root = recorder.root_of(recorder.events[0])
+    assert {recorder.root_of(e).run_id for e in recorder.events} == {root.run_id}
+    assert len([e for e in recorder.events if e.name == "subtitle_reader"]) == 3
+    assert len([e for e in recorder.events if e.name == "synthesiser"]) == 1
+    assert len([e for e in recorder.events if e.kind == "chat_model"]) == 8
+
+
+def test_the_graph_has_the_reading_nodes_only_with_workers() -> None:
+    names = set(
+        build_graph(scripted(), Settings(), (worker_model(), StubClient())).get_graph().nodes
+    )
+    assert {"subtitle_reader", "synthesiser", "reading_list"} <= names
+    assert "synthesiser" not in build_graph(scripted(), Settings()).get_graph().nodes
+
+
+def test_quotes_dropped_by_the_readers_add_up_in_state_and_answer() -> None:
+    """Three readers each drop one quote that matches no cue (B8: `quotes_unsupported` adds up)."""
+    miss = {"start_s": 99.0, "text": "Nie gesagt."}
+    keyed = {
+        f"Search goal: goal {name}": reply(("ReaderReply", {"quotes": [miss]})) for name in NAMES
+    }
+    final, _, _ = run_reading(ReadingClient(), reader=KeyedChatModel(by_key=keyed))
+    assert final.quotes == ()
+    assert final.quotes_unsupported == 3
+    assert final.answer is not None and final.answer.unsupported == 3

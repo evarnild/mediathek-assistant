@@ -21,6 +21,7 @@ LAYERS: dict[str, int] = {
     "state": CORE,
     "subtitles": CORE,
     "search": CORE,
+    "answering": CORE,
     "api": ADAPTER,
     "tracing": ADAPTER,
     "config": ADAPTER,
@@ -28,6 +29,7 @@ LAYERS: dict[str, int] = {
     "nodes": AGENT,
     "graph": AGENT,
     "baseline": AGENT,
+    "synthesis": AGENT,
     "cli": ENTRY,
 }
 

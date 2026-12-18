@@ -53,8 +53,9 @@ than repeating them, and records the decisions that have no other home.
   client. `SubtitlesUnavailable` gives the gap `reader <hit_id>: no
   subtitles`; another `MediathekError` gives `reader <hit_id>: subtitles
   failed: <ExceptionType>: <message>`; no cues gives `reader <hit_id>: no
-  cues`. In each case it makes no model call. Gap lines are cut at 300
-  characters.
+  cues`. In each case it makes no model call. The detail after `reader
+  <hit_id>: ` is cut at 300 characters, as §9 cuts its worker gaps (amended
+  2026-12-13, owner's decision "2A" on review round 1).
 - **B4. One cheap-model call.** Otherwise the reader sends one request to
   `model_cheap` with the system prompt `src/mediathek/prompts/subtitle_reader.md`
   and one user message holding the question, the brief's goal, the hit's
@@ -104,6 +105,11 @@ than repeating them, and records the decisions that have no other home.
   (cite only listed ids, never a link, the question's language, no padding)
   and says: quote only from the verified quotes listed, and turn the gaps into
   open questions where they matter to the question.
+  **Each programme appears once:** a draft that names the same `hit_id` in
+  more than one item, within a group or across groups, is invalid, and the
+  prompt says so (amended 2026-12-13, owner's decision "yes, amend 15" after
+  live-check step 3, where one programme was listed three times and another
+  programme's summary stood under its link).
 - **B11. Building the answer.** The draft goes through `build_answer`, with
   the sources being every condensed hit in `worker_results` and the quote
   evidence being the verified quotes (each as a cue of its own). So an item
@@ -111,8 +117,9 @@ than repeating them, and records the decisions that have no other home.
   every link comes from a hit. Dropped claims count in `unsupported`, with the
   readers' `quotes_unsupported` added. The baseline's use of `build_answer` is
   unchanged.
-- **B12. One retry, then a fallback.** An invalid reply gets one more
-  request. After a second failure, a model error or a refusal, the
+- **B12. One retry, then a fallback.** An invalid reply, including one
+  that repeats a `hit_id` (B10), gets one more request, whose correction
+  names the repeated ids. After a second failure, a model error or a refusal, the
   synthesiser builds the answer **without a model**: one group per worker
   result with hits, labelled `Brief <n>: <goal>`, each item's summary being its
   `why`; the verified quotes; the first 5 gaps as open questions;
@@ -198,7 +205,9 @@ than repeating them, and records the decisions that have no other home.
 - **AC4** (B9–B15). With a scripted fake model: the synthesiser's message
   holds the worker results and quotes and no description; its draft becomes
   the answer; an item naming a hit no worker returned and a quote no reader
-  verified are dropped and counted; the fallback answer on two invalid
+  verified are dropped and counted; a draft repeating a `hit_id` is retried
+  with a correction naming it, and its second repeat gives the fallback; the
+  fallback answer on two invalid
   replies; no call and `no hits` with empty results; the budget fallback; the
   update holds only `answer` and `tally`. *(Tests: `tests/test_nodes.py`.)*
 - **AC5** (B4, B9; pass 9). The reader's and the synthesiser's request
