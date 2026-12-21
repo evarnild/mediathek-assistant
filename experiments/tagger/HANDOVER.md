@@ -88,15 +88,20 @@ owner the candidates; the owner picks. Record the model and its commit hash.
 
 **Steps 6–7 on the notebook:**
 - install `experiments/tagger/requirements.txt` there, not in this repo's
-  environment;
+  environment (pinned versions; `train fit` and `train predict` need no environment
+  variables);
+- `fit` needs a GPU with about 16 GB (a T4 or bigger), because the student
+  loads in float32; `predict` loads in float16 and fits smaller GPUs;
 - upload `experiments/` and `data/tagger/splits/`;
 - afterwards, copy `adapter/`, `student_predictions.jsonl` and `mlruns/` back
-  into `data/tagger/`;
-- `pip freeze` the eight packages in `requirements.txt` and keep the versions
-  for the notes.
+  into `data/tagger/`; zip and download the trained adapter before the session
+  ends, since a runtime reset lost one (the 2026-12-16 run);
+- `pip freeze` the seven pinned packages and Colab's torch, and keep the
+  versions for the notes.
 
 You can look at the runs with
-`mlflow ui --backend-store-uri data/tagger/mlruns`.
+`MLFLOW_ALLOW_FILE_STORE=true mlflow ui --backend-store-uri data/tagger/mlruns`
+(in PowerShell set `$env:MLFLOW_ALLOW_FILE_STORE="true"` first).
 
 ## Rules
 

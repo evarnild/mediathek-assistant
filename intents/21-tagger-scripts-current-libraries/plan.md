@@ -143,9 +143,9 @@ Re-read on `main` at `e2e002b`.
      `trl==1.20.0`, `datasets==5.2.0`, `accelerate==1.16.0`, `mlflow==3.18.1`.
    - Turn `torch` into a comment: use the image's build on Colab; on another
      machine install a CUDA build of torch first (the laptop ran
-     `2.14.1+cu126`); the Colab version is recorded in `notes/distillation.md`.
+     `2.14.1+cu126`); record the Colab version in `notes/distillation.md` (amended after review round 1, finding 4; ratified by the owner after round 2: "yes").
    - Replace line 4's "Pin exact versions when …" with what the pins are:
-     the set that trained §6's student on Colab (2026-12-16).
+     anthropic at the paid label run's version, the other six at the set that trained §6's student on Colab (2026-12-16, and the saved adapter's run on 2026-12-21; amended after review round 1, owner: "3: as proposed"; finding 5, ratified by the owner after round 2: "yes").
    - Add `test_tagger_requirements_are_pinned`. Commit.
 4. **Docs.**
    - `README.md`:
@@ -283,3 +283,29 @@ peft, trl or mlflow, and no network is used.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-21: subtasks 1-5
+
+Commits: d3d4080 (predict), 47dedde (fit), d63ed1f (pins and test), ff1c947
+(docs), plus the status commit. Shipped as planned. `test_predict_passes_token_ids_to_generate`
+failed first on the old code (the fake `generate` rejected the positional
+mapping), then passed. The fit test is parametrized over the env var absent and
+preset to `"false"`; `test_tagger_requirements_are_pinned` is new. The full
+suite went 961 to 964 passed. Mutants M1-M10 (plus M2b, M6b variants) all
+killed by the predict, fit or requirements test as planned. Divergence: none in
+behaviour; `import contextlib`, `os` and `re` were added to the test file.
+
+### 2026-12-21: review round 1 rework
+
+Commit: see `git log` (docs only, one commit: "§21: rework review round 1
+(docs)"). No code or test change. Findings: 1 fixed (README drops the "6 GB
+laptop GPU ran it"); 2 fixed (the `mlflow ui` command carries
+`MLFLOW_ALLOW_FILE_STORE=true`, with the PowerShell form first, in README and
+HANDOVER; "no environment variables" is scoped to `train fit` and
+`train predict`); 3 fixed as decided (requirements.txt names both runs,
+2026-12-16 and the saved adapter's 2026-12-21; HANDOVER keeps 2026-12-16 as
+the lost one); 4 fixed (torch note is the imperative "Record Colab's torch
+version in notes/distillation.md"); 5 fixed (anthropic is pinned to the paid
+label run's 2.18.0, the other six to the Colab set, in requirements.txt and
+README); 6 unchanged by decision (the float16 line stays; the live check
+settles it); 7 unchanged by decision (requirements test untouched).

@@ -1,7 +1,10 @@
 """§6 experiment: the pure parts of experiments/tagger, on small fixtures. No model, no network."""
 
+import contextlib
 import csv
 import json
+import os
+import re
 import sys
 import types
 from datetime import UTC, datetime
@@ -875,11 +878,21 @@ def test_evaluate_ignores_foreign_ids_and_counts_missing() -> None:
     assert result["student_vs_hand"]["topic:music"]["recall"] == 0.0
 
 
+@pytest.mark.parametrize(("preset", "expected"), [(None, "true"), ("false", "false")])
 def test_fit_applies_the_revision_to_the_base_model(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, preset: str | None, expected: str
 ) -> None:
-    """With fake heavy libraries: the pinned revision reaches the base model load too."""
+    """With fake heavy libraries: the pinned revision reaches the base model load too.
+
+    Also: Hub kernels are off in the model load, and the MLflow file store is allowed
+    (unless the owner set the variable) at the moment MLflow would read it.
+    """
     import argparse
+
+    if preset is None:
+        monkeypatch.delenv("MLFLOW_ALLOW_FILE_STORE", raising=False)
+    else:
+        monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", preset)
 
     seen: dict[str, Any] = {}
 
@@ -910,8 +923,12 @@ def test_fit_applies_the_revision_to_the_base_model(
             SFTConfig=lambda **kw: seen.setdefault("config", kw), SFTTrainer=Trainer
         ),
         "mlflow": types.SimpleNamespace(
-            set_tracking_uri=lambda uri: None,
-            set_experiment=lambda name: None,
+            set_tracking_uri=lambda uri: seen.setdefault(
+                "env_at_uri", os.environ.get("MLFLOW_ALLOW_FILE_STORE")
+            ),
+            set_experiment=lambda name: seen.setdefault(
+                "env_at_experiment", os.environ.get("MLFLOW_ALLOW_FILE_STORE")
+            ),
             start_run=lambda run_name: Run(),
             log_params=lambda params: seen.setdefault("params", params),
         ),
@@ -933,7 +950,8 @@ def test_fit_applies_the_revision_to_the_base_model(
         epochs=1, lr=1e-4, seed=1,
     )  # fmt: skip
     train.fit(args)
-    assert seen["config"]["model_init_kwargs"] == {"revision": "abc123"}
+    assert seen["config"]["model_init_kwargs"] == {"revision": "abc123", "use_kernels": False}
+    assert seen["env_at_uri"] == expected and seen["env_at_experiment"] == expected
     assert seen["tok_rev"] == "abc123" and seen["params"]["revision"] == "abc123"
     trainer = seen["trainer"]
     assert trainer["model"] == "m"
@@ -944,3 +962,93 @@ def test_fit_applies_the_revision_to_the_base_model(
     assert "Description number 1" not in json.dumps(trainer["eval_dataset"])
     assert "Description number 1" in json.dumps(trainer["train_dataset"])
     assert seen["trained"] and seen["saved"] == str(tmp_path / "a")
+
+
+def test_predict_passes_token_ids_to_generate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """transformers 5.x returns a mapping from apply_chat_template: generate gets its keys."""
+    import argparse
+
+    seen: dict[str, Any] = {"decoded": []}
+
+    class Ids:
+        shape = (1, 3)
+
+    class Encoding(dict[str, Any]):
+        def to(self, device: str) -> "Encoding":
+            seen["device"] = device
+            return self
+
+    class Tokenizer:
+        def apply_chat_template(self, messages: Any, **kw: Any) -> Encoding:
+            seen["template_kw"] = kw
+            return Encoding(input_ids=Ids(), attention_mask="mask")
+
+        def decode(self, ids: Any, skip_special_tokens: bool) -> str:
+            seen["decoded"].append((list(ids), skip_special_tokens))
+            return "decoded:" + ",".join(str(i) for i in ids)
+
+    class Model:
+        device = "dev0"
+
+        def eval(self) -> None:
+            seen["eval"] = True
+
+        def generate(self, **kw: Any) -> list[list[int]]:
+            seen.setdefault("generate", []).append(kw)
+            return [[1, 2, 3, 7, 8]]
+
+    def load_base(name: str, **kw: Any) -> Model:
+        seen["base"] = (name, kw)
+        return Model()
+
+    float16 = object()
+    fakes = {
+        "torch": types.SimpleNamespace(float16=float16, no_grad=lambda: contextlib.nullcontext()),
+        "peft": types.SimpleNamespace(
+            PeftModel=types.SimpleNamespace(from_pretrained=lambda base, path: base)
+        ),
+        "transformers": types.SimpleNamespace(
+            AutoTokenizer=types.SimpleNamespace(from_pretrained=lambda name, revision: Tokenizer()),
+            AutoModelForCausalLM=types.SimpleNamespace(from_pretrained=load_base),
+        ),
+    }
+    monkeypatch.setattr(train, "_lib", lambda name: fakes[name])
+    splits = tmp_path / "splits"
+    taxonomy.write_jsonl(splits / "holdout.jsonl", [labelled(1), labelled(2)])
+    out = tmp_path / "out.jsonl"
+    args = argparse.Namespace(
+        model="m", revision="abc123", splits=splits, adapter=tmp_path / "a", out=out
+    )
+    train.predict(args)
+    assert len(seen["generate"]) == 2
+    for kw in seen["generate"]:
+        assert set(kw) == {"input_ids", "attention_mask", "max_new_tokens", "do_sample"}
+        assert kw["max_new_tokens"] == 100 and kw["do_sample"] is False
+    assert seen["decoded"][0] == ([7, 8], True)
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    assert [r["id"] for r in rows] == ["id1", "id2"]
+    assert all(r["raw"] == "decoded:7,8" and "latency_s" in r for r in rows)
+    assert seen["template_kw"]["add_generation_prompt"] is True
+    assert seen["template_kw"]["return_dict"] is True
+    assert seen["base"] == (
+        "m",
+        {"revision": "abc123", "dtype": float16, "use_kernels": False, "device_map": "auto"},
+    )
+
+
+def test_tagger_requirements_are_pinned() -> None:
+    """Every package line is `name==version`; torch is left to the notebook image."""
+    path = Path(__file__).parent.parent / "experiments" / "tagger" / "requirements.txt"
+    lines = [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    pattern = re.compile(r"^([A-Za-z0-9_.-]+)==[0-9][^\s#]*(\s+#.*)?$")
+    matches = [pattern.match(line) for line in lines]
+    assert all(matches), f"unpinned line in requirements.txt: {lines}"
+    names = {m.group(1) for m in matches if m}
+    assert names == {"anthropic", "transformers", "peft", "trl", "datasets", "accelerate", "mlflow"}
+    assert "torch" not in names

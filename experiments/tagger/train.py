@@ -13,6 +13,7 @@ The heavy libraries are imported inside the functions, so the repo's tests never
 import argparse
 import importlib
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -45,6 +46,8 @@ def _lib(name: str) -> Any:
 def fit(args: argparse.Namespace) -> None:
     datasets, peft, trl, mlflow = _lib("datasets"), _lib("peft"), _lib("trl"), _lib("mlflow")
     transformers = _lib("transformers")
+    # mlflow >= 3.18 refuses the file store unless opted in; it keeps the Colab mlruns/ readable
+    os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
     mlflow.set_tracking_uri(f"file:{args.mlruns.resolve()}")
     mlflow.set_experiment("tagger-distillation")
     manifest = json.loads((args.splits / "manifest.json").read_text(encoding="utf-8"))
@@ -67,7 +70,9 @@ def fit(args: argparse.Namespace) -> None:
         seed=args.seed,
         fp16=True,
         assistant_only_loss=False,
-        model_init_kwargs={"revision": args.revision},  # the base weights, not just the tokenizer
+        # revision: the base weights, not just the tokenizer. use_kernels off: transformers 5
+        # otherwise downloads and runs Hub kernels, which need triton.
+        model_init_kwargs={"revision": args.revision, "use_kernels": False},
         report_to=["mlflow"],
     )
     lora = peft.LoraConfig(
@@ -99,22 +104,28 @@ def predict(args: argparse.Namespace) -> None:
     torch, peft, transformers = _lib("torch"), _lib("peft"), _lib("transformers")
     tokenizer = transformers.AutoTokenizer.from_pretrained(args.model, revision=args.revision)
     base = transformers.AutoModelForCausalLM.from_pretrained(
-        args.model, revision=args.revision, torch_dtype=torch.float16, device_map="auto"
+        args.model,
+        revision=args.revision,
+        dtype=torch.float16,
+        use_kernels=False,  # transformers 5 otherwise fetches and runs Hub kernels (need triton)
+        device_map="auto",
     )
     model = peft.PeftModel.from_pretrained(base, str(args.adapter))
     model.eval()
     rows: list[dict[str, Any]] = []
     for record in read_jsonl(args.splits / "holdout.jsonl"):
-        prompt = tokenizer.apply_chat_template(
+        # transformers 5.x returns a mapping (input_ids, attention_mask), not a tensor
+        inputs = tokenizer.apply_chat_template(
             build_messages(record, with_answer=False),
             add_generation_prompt=True,
             return_tensors="pt",
+            return_dict=True,
         ).to(model.device)
         started = time.perf_counter()
         with torch.no_grad():
-            out = model.generate(prompt, max_new_tokens=100, do_sample=False)
+            out = model.generate(**inputs, max_new_tokens=100, do_sample=False)
         latency = time.perf_counter() - started
-        raw = tokenizer.decode(out[0][prompt.shape[-1] :], skip_special_tokens=True)
+        raw = tokenizer.decode(out[0][inputs["input_ids"].shape[-1] :], skip_special_tokens=True)
         rows.append({"id": record["id"], "raw": raw, "latency_s": round(latency, 4)})
     write_jsonl(args.out, rows)
 
