@@ -283,3 +283,14 @@ peft, trl or mlflow, and no network is used.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-21: subtasks 1-5
+
+Commits: d3d4080 (predict), 47dedde (fit), d63ed1f (pins and test), ff1c947
+(docs), plus the status commit. Shipped as planned. `test_predict_passes_token_ids_to_generate`
+failed first on the old code (the fake `generate` rejected the positional
+mapping), then passed. The fit test is parametrized over the env var absent and
+preset to `"false"`; `test_tagger_requirements_are_pinned` is new. The full
+suite went 961 to 964 passed. Mutants M1-M10 (plus M2b, M6b variants) all
+killed by the predict, fit or requirements test as planned. Divergence: none in
+behaviour; `import contextlib`, `os` and `re` were added to the test file.
