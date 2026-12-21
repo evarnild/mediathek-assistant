@@ -143,9 +143,9 @@ Re-read on `main` at `e2e002b`.
      `trl==1.20.0`, `datasets==5.2.0`, `accelerate==1.16.0`, `mlflow==3.18.1`.
    - Turn `torch` into a comment: use the image's build on Colab; on another
      machine install a CUDA build of torch first (the laptop ran
-     `2.14.1+cu126`); record the Colab version in `notes/distillation.md` (amended after review round 1, finding 4).
+     `2.14.1+cu126`); record the Colab version in `notes/distillation.md` (amended after review round 1, finding 4; ratified by the owner after round 2: "yes").
    - Replace line 4's "Pin exact versions when …" with what the pins are:
-     anthropic at the paid label run's version, the other six at the set that trained §6's student on Colab (2026-12-16, and the saved adapter's run on 2026-12-21; amended after review round 1, owner: "3: as proposed"; finding 5).
+     anthropic at the paid label run's version, the other six at the set that trained §6's student on Colab (2026-12-16, and the saved adapter's run on 2026-12-21; amended after review round 1, owner: "3: as proposed"; finding 5, ratified by the owner after round 2: "yes").
    - Add `test_tagger_requirements_are_pinned`. Commit.
 4. **Docs.**
    - `README.md`:
