@@ -14,8 +14,8 @@ live_checked:            # only when review.md says live-check: owed — the day
 merged:                  # merge commit hash
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
 auto_authorized: 2026-12-21 by-agent    # owner: "yes /auto 21" (ratifies b28ded2)
-auto_round: 2
-auto_stopped: spec or plan amendment needed
+auto_round: 3
+auto_stopped:
 follows_up: 6            # fix only: id of the intent whose change caused this defect, if known
 links:
   - intents/6-tagger-distillation    the experiment whose scripts fail
