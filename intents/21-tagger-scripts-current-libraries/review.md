@@ -3,17 +3,208 @@
 
 verdict: rework
 tier: attested
-reviewed-commit: 3b4f8a2a3830d61a3a105211505d79c088e693a0
-round: 1
+reviewed-commit: cf5307478712054552c9b3b3d9be3e9a7c1fb395
+round: 2
 sampled: no
 run: auto
 live-check: owed
 
 Tier: set by the path table. `experiments/tagger/**` and `tests/**` are not
 Reviewed paths, `review_tier:` is empty, and no CRITICAL or HIGH finding raises
-it.
+it. If the owner ratifies finding 1, nothing else is open, and the verdict
+would be `attest` with the live check still owed.
 
 ## Passes
+| # | Pass | Result |
+| --- | --- | --- |
+| 1 | Intent and plan match | findings (1) |
+| 2 | Type check | pass (FAIL only on the owed live check, which is the owner's to clear) |
+| 3 | Behaviour against the reproduction | pass (on fakes, plus a read of the installed library source; no real run) |
+| 4 | Tests prove the behaviour | pass (Mv survives, accepted by the owner under round-1 finding 7) |
+| 5 | Conventions | pass |
+| 6 | Numbers in prose | pass |
+| 7 | Documentation | pass |
+| 8 | Guardrails and hygiene | pass |
+| 9 | Repository-specific footguns | pass (`max_new_tokens=100, do_sample=False` unchanged) |
+| 10 | Architecture | pass |
+
+## Type check
+```
+> mediathek-assistant@0.0.0 check:intent
+> node scripts/check-intent.mjs
+
+type-check: FAIL (intent 21, fix)
+  error: A live check is owed and not recorded. Do the steps in intents/21-tagger-scripts-current-libraries/review.md → ## Live check, then set live_checked: <date> in intents/21-tagger-scripts-current-libraries/metadata.yml.
+  note:  5 file(s), 190 line(s) changed outside intents/.
+```
+The only error is the owed live check: the review skill's step-1 exception, not
+a rework reason.
+
+## Findings
+1. **LOW** `intents/21-tagger-scripts-current-libraries/plan.md:146-148` — the
+   plan was changed above its Progress marker without the owner's word.
+   - Commit b28ded2 rewrote two lines of plan subtask 3 for round-1 findings 4
+     and 5:
+     - "the Colab version is recorded" became "record the Colab version";
+     - "the set that trained §6's student" became "anthropic at the paid label
+       run's version, the other six at …".
+   - The owner's reply ("3: as proposed, 6: keep, 7: accept") covers finding 3,
+     amended in 9f153b2, and nothing else.
+   - `.claude/skills/auto/SKILL.md` says a fix that edits `plan.md` above its
+     Progress marker is an amendment, "any amendment is the owner's".
+   - So round 1 misclassified findings 4 and 5 as "Needs rework:", and the
+     coordinator acted on that misclassification.
+   - The amended text is correct, and the docs in a177f90 match it. Only the
+     authorisation is missing.
+
+   Needs decision: the owner ratifies b28ded2's two amendments, or they are
+   reverted. Reverting means reverting a177f90's fixes for round-1 findings 4
+   and 5 too, which brings back two inaccurate doc lines. No code or test is
+   affected either way.
+
+Nits, not findings:
+- The Progress entry says "with the PowerShell form first"; the docs give the
+  POSIX form inline and the PowerShell form in a parenthesis.
+- README.md:33, :36 and :41-42 are reflowed past the file's usual width.
+- README.md:42 "Pin the package versions you ran in the notes" overlaps with
+  the pins that now exist.
+- `notes/distillation.md:15` still says "the eight" (out of scope).
+
+### Round-1 findings: resolutions
+1. **MEDIUM, "a 6 GB laptop GPU ran it":** fixed in a177f90. README.md:23
+   reads "(loads in float16: fits smaller GPUs)".
+2. **MEDIUM, `mlflow ui` and the file store:** fixed in a177f90.
+   - README.md:41-42 and HANDOVER.md:103-104 give
+     `MLFLOW_ALLOW_FILE_STORE=true mlflow ui …` plus the PowerShell form.
+   - "No environment variables" now covers only `train fit` and
+     `train predict`.
+   - The command itself was never run (see Not checked).
+3. **MEDIUM, the dates:** fixed as decided ("3: as proposed"). requirements.txt:4-5
+   reads "(2026-12-16, and the saved adapter's run on 2026-12-21)", and
+   HANDOVER.md:98 keeps the 2026-12-16 run as the lost one. The plan amendment
+   is 9f153b2, citing the owner.
+4. **LOW, torch "is recorded":** fixed in a177f90. The plan amendment behind it
+   is round 2's finding 1.
+5. **LOW, anthropic and Colab:** fixed in a177f90, in requirements.txt:4 and
+   README.md:32-33. The plan amendment behind it is round 2's finding 1.
+6. **LOW, "fits smaller GPUs" is inferred:** kept ("6: keep"). The live check's
+   laptop option settles it.
+7. **LOW, the requirements test checks no versions:** accepted ("7: accept").
+   Mv still survives.
+
+### Mutants (reviewer, round 2)
+`git diff 3b4f8a2..HEAD -- experiments/tagger/train.py tests/` is empty, so
+code and tests are unchanged. a177f90 touched only comment lines of
+`requirements.txt`; the pins are now at lines 9-15.
+
+Each mutant was applied by a byte-level replace that asserts exactly one match,
+with a copy backup and `git diff --quiet` non-zero first. The full suite ran,
+and each file was restored by copy. `git status --short` was clean.
+
+| Mutant | File:line | Change | Result |
+| --- | --- | --- | --- |
+| M1 | train.py:126 | `model.generate(inputs, …)` | killed: `test_predict_passes_token_ids_to_generate` |
+| M2 | train.py:128 | `out[0][0:]` | killed: predict test |
+| M3 | train.py:110 | drop `use_kernels=False` | killed: predict test |
+| M4 | train.py:109 | `torch_dtype=` | killed: predict test |
+| M5 | train.py:75 | `model_init_kwargs={"revision": args.revision}` | killed: fit test `[None-true]` and `[false-false]` |
+| M6 | train.py:50 | `setdefault(...)` → `pass` | killed: fit test `[None-true]` |
+| M7 | train.py:50 | `os.environ[...] = "true"` | killed: fit test `[false-false]` |
+| M10 | train.py:126 | `max_new_tokens=50` | killed: predict test |
+| M8 | requirements.txt:11 | `peft==0.22.0` → `peft` | killed: requirements test |
+| Mv | requirements.txt:10 | `transformers==5.27.1` → `5.27.0` | survived: accepted (round-1 finding 7) |
+
+## Not checked
+- **Real-library behaviour,** carried from round 1. These rest on fakes and a
+  source read:
+  - transformers 5.27.1 skipping Hub kernels with `use_kernels=False`;
+  - `apply_chat_template(..., return_dict=True)` with the real Qwen tokenizer,
+    through `.to()` and `generate(**inputs)`;
+  - PEFT loading the saved adapter on the fp16 base;
+  - 200 output lines.
+- **Whether `pip install -r requirements.txt` resolves on Colab** next to the
+  image's torch.
+- **That the pins equal the Colab set** (taken on trust).
+- **The `MLFLOW_ALLOW_FILE_STORE=true mlflow ui …` command, and its PowerShell
+  form,** never run: source read only.
+- **"`train fit` and `train predict` need no environment variables",** proven on
+  fakes only.
+- **"predict fits smaller GPUs",** inferred and kept by the owner.
+- **Round-1 mutants not re-run this round:** M1b, M2b, M6b, Md, Mr, Ms, M9 and
+  Mn. The code and tests are unchanged.
+
+## Live check
+- **owed:** rule 3. A real install of the pinned set, and the real-library
+  behaviour in the first Not-checked item.
+- **steps (Colab T4, fresh runtime):**
+  1. Upload a bundle made from the reviewed branch (`experiments/` and
+     `data/tagger/splits/`) and `tagger-adapter.zip`. Unzip both, so the
+     adapter is at `data/tagger/adapter/`.
+  2. Run `pip install -r experiments/tagger/requirements.txt` with no `%env`
+     lines.
+  3. Run `python -m experiments.tagger.train predict --revision 989aa7980e4cf806f80c7fef2b1adb7bc71aa306`.
+  4. Run `wc -l data/tagger/student_predictions.jsonl` and `pip show torch`.
+- **or on the laptop (6 GB, which also settles round-1 finding 6):**
+  1. Reinstall `C:\Users\eric\.venvs\tagger` from the pinned `requirements.txt`
+     (torch stays).
+  2. Unzip the adapter into `data/tagger/`.
+  3. From the repo root, with neither `USE_HUB_KERNELS` nor
+     `MLFLOW_ALLOW_FILE_STORE` set, run the same `predict` command.
+- **optional fit smoke (T4 only):** `… train fit --revision <same> --epochs 1
+  --adapter /content/fit-smoke --mlruns /content/mlruns-smoke`. Stop it after
+  the first `'loss'` line. Never run it with the default `--adapter`.
+- **optional `mlflow ui` (laptop):** `$env:MLFLOW_ALLOW_FILE_STORE="true"`, then
+  `mlflow ui --backend-store-uri data/tagger/mlruns`, then open the printed URL.
+- **you should see:**
+  - no `kernels-community/liger-kernels` download;
+  - no `torch_dtype is deprecated` warning;
+  - no traceback;
+  - `200` lines;
+  - for the fit smoke, no MLflow "maintenance mode" exception;
+  - for `mlflow ui`, the `tagger-distillation` experiment listed.
+
+## Verified myself vs. taken on trust
+- **Coordinator, re-run:** `git diff --stat 3b4f8a2..HEAD -- experiments/tagger/train.py tests/`
+  is empty, so code and tests are unchanged since round 1.
+- **Coordinator, re-run:** `npm run verify` at cf53074: exit 0, 964 passed. This
+  matches the reviewer and the implementer.
+- **Coordinator, re-run:** `npm run check:intent`: exit 1, failing only on the
+  owed live check (output above). This matches the reviewer.
+- **Coordinator, re-run:** each mutant was applied with a one-match byte
+  replace, the full suite run, and the file restored by copy. `git status
+  --short` was clean at the end. All three match the reviewer:
+  - M1 (`model.generate(inputs`): 1 failed, 963 passed. **Killed.**
+  - M5 (drop `"use_kernels": False`): 2 failed, 962 passed. **Killed**, by both
+    fit cases.
+  - Mv (`transformers==5.27.0`): 964 passed. **Survived**, accepted.
+- **Reviewer:**
+  - commits 9f153b2, b28ded2, a177f90 and cf53074 read in full;
+  - 10 mutants counted (above);
+  - the installed mlflow 3.18.1 source read (`environment_variables.py:2054`,
+    `store/tracking/file_store.py:253`,
+    `store/model_registry/file_store.py:136`, `cli/__init__.py:610-785`);
+  - `npm run sdlc:scan -- --sample-due auto --exclude 21` → `sampled: no`;
+  - `main` untouched at ccaea7a, and no remote head for §21.
+- **Taken on trust:** the run history and dates, that the laptop venv equals
+  Colab's versions, and anthropic 2.18.0 as the label run's version.
+- **Rework resolutions:** a177f90 was docs-only, so no mutant was expected to
+  change result, and none did.
+
+# Round 1 (history)
+
+- verdict: rework
+- tier: attested
+- reviewed-commit: 3b4f8a2a3830d61a3a105211505d79c088e693a0
+- round: 1
+- sampled: no
+- run: auto
+- live-check: owed
+
+Tier: set by the path table. `experiments/tagger/**` and `tests/**` are not
+Reviewed paths, `review_tier:` is empty, and no CRITICAL or HIGH finding raises
+it.
+
+### Passes
 | # | Pass | Result |
 | --- | --- | --- |
 | 1 | Intent and plan match | pass |
@@ -36,7 +227,7 @@ Notes on the passing passes:
 - **Pass 10:** `experiments/` is outside the layer table, and `src/` is
   untouched.
 
-## Type check
+### Type check
 ```
 > mediathek-assistant@0.0.0 check:intent
 > node scripts/check-intent.mjs
@@ -45,7 +236,7 @@ type-check: PASS (intent 21, fix)
   note:  5 file(s), 181 line(s) changed outside intents/.
 ```
 
-## Findings
+### Findings
 Pass 6 has findings 3 and 5. Pass 7 has findings 1, 2, 4 and 6. Pass 4 has
 finding 7.
 
@@ -144,7 +335,7 @@ copy backup with `git diff --quiet` non-zero first, and restored by copy.
 The reviewer cited Mv at line 8; the `transformers` pin is at line 9 (line 8 is
 `anthropic`). Same mutant, same result; only the line number was off.
 
-## Not checked
+### Not checked
 - **Real-library behaviour.** No GPU, network or heavy-library run was allowed,
   so these rest on the installed source in `C:\Users\eric\.venvs\tagger` (the
   same six versions):
@@ -166,7 +357,7 @@ The reviewer cited Mv at line 8; the `transformers` pin is at line 9 (line 8 is
   has the same guard. The process-wide `setdefault` covers it; this was not
   exercised.
 
-## Live check
+### Live check
 - **owed:** rule 3. A real install, and the real-library behaviour in the first
   Not-checked item.
 - **steps (Colab T4, fresh runtime):**
@@ -196,7 +387,7 @@ The reviewer cited Mv at line 8; the `transformers` pin is at line 9 (line 8 is
   - `200` lines;
   - for the fit smoke, no MLflow "maintenance mode" exception.
 
-## Verified myself vs. taken on trust
+### Verified myself vs. taken on trust
 - **Coordinator, re-run:** `npm run verify` in the worktree at 3b4f8a2: exit 0,
   964 passed. This matches the reviewer and the implementer's Progress entry.
 - **Coordinator, re-run:** `npm run check:intent`: PASS, exit 0 (output above),
