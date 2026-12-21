@@ -1,10 +1,11 @@
 # Experiment-only dependencies (§6). NOT part of the product's pyproject.toml and not
 # installed by `npm run verify`. Install on the owner's machine / the notebook GPU only:
 #   pip install -r experiments/tagger/requirements.txt
-# Pinned to the set that trained §6's student on Colab (2026-12-16). torch is not pinned here:
+# anthropic is pinned to the paid label run's version (2.18.0); the other six to the set that
+# trained §6's student on Colab (2026-12-16, and the saved adapter's run on 2026-12-21). torch is not pinned here:
 # on Colab use the build the notebook image ships (do not reinstall it); on another machine
-# install a CUDA build of torch first (the laptop ran 2.14.1+cu126). Colab's torch version is
-# recorded in notes/distillation.md.
+# install a CUDA build of torch first (the laptop ran 2.14.1+cu126). Record Colab's torch version
+# in notes/distillation.md.
 anthropic==2.18.0   # the paid teacher run (label.py run)
 transformers==5.27.1
 peft==0.22.0

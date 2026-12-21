@@ -88,7 +88,8 @@ owner the candidates; the owner picks. Record the model and its commit hash.
 
 **Steps 6–7 on the notebook:**
 - install `experiments/tagger/requirements.txt` there, not in this repo's
-  environment (pinned versions; no environment variables are needed);
+  environment (pinned versions; `train fit` and `train predict` need no environment
+  variables);
 - `fit` needs a GPU with about 16 GB (a T4 or bigger), because the student
   loads in float32; `predict` loads in float16 and fits smaller GPUs;
 - upload `experiments/` and `data/tagger/splits/`;
@@ -99,7 +100,8 @@ owner the candidates; the owner picks. Record the model and its commit hash.
   versions for the notes.
 
 You can look at the runs with
-`mlflow ui --backend-store-uri data/tagger/mlruns`.
+`MLFLOW_ALLOW_FILE_STORE=true mlflow ui --backend-store-uri data/tagger/mlruns`
+(in PowerShell set `$env:MLFLOW_ALLOW_FILE_STORE="true"` first).
 
 ## Rules
 

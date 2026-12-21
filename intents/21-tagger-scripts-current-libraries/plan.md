@@ -294,3 +294,18 @@ preset to `"false"`; `test_tagger_requirements_are_pinned` is new. The full
 suite went 961 to 964 passed. Mutants M1-M10 (plus M2b, M6b variants) all
 killed by the predict, fit or requirements test as planned. Divergence: none in
 behaviour; `import contextlib`, `os` and `re` were added to the test file.
+
+### 2026-12-21: review round 1 rework
+
+Commit: see `git log` (docs only, one commit: "§21: rework review round 1
+(docs)"). No code or test change. Findings: 1 fixed (README drops the "6 GB
+laptop GPU ran it"); 2 fixed (the `mlflow ui` command carries
+`MLFLOW_ALLOW_FILE_STORE=true`, with the PowerShell form first, in README and
+HANDOVER; "no environment variables" is scoped to `train fit` and
+`train predict`); 3 fixed as decided (requirements.txt names both runs,
+2026-12-16 and the saved adapter's 2026-12-21; HANDOVER keeps 2026-12-16 as
+the lost one); 4 fixed (torch note is the imperative "Record Colab's torch
+version in notes/distillation.md"); 5 fixed (anthropic is pinned to the paid
+label run's 2.18.0, the other six to the Colab set, in requirements.txt and
+README); 6 unchanged by decision (the float16 line stays; the live check
+settles it); 7 unchanged by decision (requirements test untouched).
