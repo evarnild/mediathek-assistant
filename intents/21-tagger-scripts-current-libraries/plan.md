@@ -145,7 +145,7 @@ Re-read on `main` at `e2e002b`.
      machine install a CUDA build of torch first (the laptop ran
      `2.14.1+cu126`); the Colab version is recorded in `notes/distillation.md`.
    - Replace line 4's "Pin exact versions when …" with what the pins are:
-     the set that trained §6's student on Colab (2026-12-16).
+     the set that trained §6's student on Colab (2026-12-16, and the saved adapter's run on 2026-12-21; amended after review round 1, owner: "3: as proposed").
    - Add `test_tagger_requirements_are_pinned`. Commit.
 4. **Docs.**
    - `README.md`:
