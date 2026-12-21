@@ -13,6 +13,7 @@ The heavy libraries are imported inside the functions, so the repo's tests never
 import argparse
 import importlib
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -45,6 +46,8 @@ def _lib(name: str) -> Any:
 def fit(args: argparse.Namespace) -> None:
     datasets, peft, trl, mlflow = _lib("datasets"), _lib("peft"), _lib("trl"), _lib("mlflow")
     transformers = _lib("transformers")
+    # mlflow >= 3.18 refuses the file store unless opted in; it keeps the Colab mlruns/ readable
+    os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
     mlflow.set_tracking_uri(f"file:{args.mlruns.resolve()}")
     mlflow.set_experiment("tagger-distillation")
     manifest = json.loads((args.splits / "manifest.json").read_text(encoding="utf-8"))
@@ -67,7 +70,9 @@ def fit(args: argparse.Namespace) -> None:
         seed=args.seed,
         fp16=True,
         assistant_only_loss=False,
-        model_init_kwargs={"revision": args.revision},  # the base weights, not just the tokenizer
+        # revision: the base weights, not just the tokenizer. use_kernels off: transformers 5
+        # otherwise downloads and runs Hub kernels, which need triton.
+        model_init_kwargs={"revision": args.revision, "use_kernels": False},
         report_to=["mlflow"],
     )
     lora = peft.LoraConfig(

@@ -3,6 +3,7 @@
 import contextlib
 import csv
 import json
+import os
 import sys
 import types
 from datetime import UTC, datetime
@@ -876,11 +877,21 @@ def test_evaluate_ignores_foreign_ids_and_counts_missing() -> None:
     assert result["student_vs_hand"]["topic:music"]["recall"] == 0.0
 
 
+@pytest.mark.parametrize(("preset", "expected"), [(None, "true"), ("false", "false")])
 def test_fit_applies_the_revision_to_the_base_model(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, preset: str | None, expected: str
 ) -> None:
-    """With fake heavy libraries: the pinned revision reaches the base model load too."""
+    """With fake heavy libraries: the pinned revision reaches the base model load too.
+
+    Also: Hub kernels are off in the model load, and the MLflow file store is allowed
+    (unless the owner set the variable) at the moment MLflow would read it.
+    """
     import argparse
+
+    if preset is None:
+        monkeypatch.delenv("MLFLOW_ALLOW_FILE_STORE", raising=False)
+    else:
+        monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", preset)
 
     seen: dict[str, Any] = {}
 
@@ -911,8 +922,12 @@ def test_fit_applies_the_revision_to_the_base_model(
             SFTConfig=lambda **kw: seen.setdefault("config", kw), SFTTrainer=Trainer
         ),
         "mlflow": types.SimpleNamespace(
-            set_tracking_uri=lambda uri: None,
-            set_experiment=lambda name: None,
+            set_tracking_uri=lambda uri: seen.setdefault(
+                "env_at_uri", os.environ.get("MLFLOW_ALLOW_FILE_STORE")
+            ),
+            set_experiment=lambda name: seen.setdefault(
+                "env_at_experiment", os.environ.get("MLFLOW_ALLOW_FILE_STORE")
+            ),
             start_run=lambda run_name: Run(),
             log_params=lambda params: seen.setdefault("params", params),
         ),
@@ -934,7 +949,8 @@ def test_fit_applies_the_revision_to_the_base_model(
         epochs=1, lr=1e-4, seed=1,
     )  # fmt: skip
     train.fit(args)
-    assert seen["config"]["model_init_kwargs"] == {"revision": "abc123"}
+    assert seen["config"]["model_init_kwargs"] == {"revision": "abc123", "use_kernels": False}
+    assert seen["env_at_uri"] == expected and seen["env_at_experiment"] == expected
     assert seen["tok_rev"] == "abc123" and seen["params"]["revision"] == "abc123"
     trainer = seen["trainer"]
     assert trainer["model"] == "m"
