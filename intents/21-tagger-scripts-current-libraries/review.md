@@ -156,6 +156,26 @@ restored by copy. `git status --short` was empty at the end.
   Colab's versions, anthropic 2.18.0 as the label run's version, and the library
   source citations from rounds 1 and 2.
 
+## KonMari check
+- **outcome:** `nothing to tidy` (`konmari.md`, base `fa69322`). The only
+  commit is 4d37a3c, "§21: konmari record", which adds `konmari.md` alone. There
+  are no tidy-up commits, so nothing needs reverting.
+- **Coordinator, re-run:** `git diff --stat fa69322..HEAD` shows only
+  `konmari.md` (+18). No code, test or doc file moved.
+- **Coordinator, re-run:** `npm run verify`: exit 0, 964 passed. The test count
+  is unchanged from round 3, and no lint warning appeared.
+- **Coordinator, re-run:** `npm run check:intent`: FAIL only on the owed live
+  check, the same as round 3.
+- **Mutants:** none re-applied. The tidy-up changed no target file, so every
+  mutant round 3 recorded as killed stays killed.
+- **Size baseline:** untouched; no budgeted file changed.
+- **Reviewer's read:** not delegated. The coordinator read the KonMari commits
+  itself: there is one, and it adds only the record. It changes no test
+  assertion, adds no dependency or lint suppression, and goes beyond no reach.
+- **Proposed (by KonMari, not acted on):** a small refactor intent to make
+  `requirements.txt` the one home for the dependency story, with the README and
+  HANDOVER pointing to it (principle 4).
+
 # Round 2 (history)
 
 - verdict: rework
