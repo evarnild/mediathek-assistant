@@ -19,8 +19,8 @@ the paid, networked or GPU steps has been run.**
 | 3 | Label with the teacher | set `ANTHROPIC_API_KEY` (environment or `.env`), then `uv run --with anthropic python -m experiments.tagger.label run --token-budget <N>` (default 2000000; see open point 2) | **PAID** (teacher defaults to `model_strong` in `config.py`; rerun resumes; the budget covers the whole run across reruns; a reply cut off at the 120-token cap is recorded with `stop_reason` and `cut_off`, counted apart from schema failures, and retried on a rerun while its tokens still count; thinking is sent off, so the teacher must be a model in `THINKING_OFF` in `label.py`, any other is refused before a call) |
 | 4 | Split by series | `uv run python -m experiments.tagger.split` | free, local |
 | 5 | Blind hand check (50 items of the holdout) | `uv run python -m experiments.tagger.label sample` writes a sheet **without** the teacher labels; fill `topics` (`a\|b`) and `genre` yourself, then `uv run python -m experiments.tagger.label score-sheet` | **owner's hand work**; free |
-| 6 | Check the hub first (see "Before step 6"), then train the LoRA adapter | `python -m experiments.tagger.train fit --revision <model commit hash>` on a notebook GPU | **GPU** (free T4 first) |
-| 7 | Student predictions on the holdout | `python -m experiments.tagger.train predict --revision <same hash>` | **GPU** |
+| 6 | Check the hub first (see "Before step 6"), then train the LoRA adapter | `python -m experiments.tagger.train fit --revision <model commit hash>` on a notebook GPU with about 16 GB (a T4 or bigger: the student loads in float32) | **GPU** (free T4 first) |
+| 7 | Student predictions on the holdout | `python -m experiments.tagger.train predict --revision <same hash>` (loads in float16: fits smaller GPUs, a 6 GB laptop GPU ran it) | **GPU** |
 | 8 | Score and write the table | `uv run python -m experiments.tagger.evaluate --teacher-usd-per-m-input <p> --teacher-usd-per-m-output <p> --student-usd-per-gpu-hour <p>` | free, local |
 | 9 | Fill `notes/distillation.md` | quote `data/tagger/results/results.md`; write the three sentences | owner |
 
@@ -29,8 +29,11 @@ Qwen2.5-1.5B-Instruct, and record the model and revision you chose in the notes.
 
 `anthropic` comes with `langchain-anthropic` once §4 merges; until then `uv run --with` supplies it
 for that one command. `datasets` and `accelerate` in `requirements.txt` are TRL's own requirements.
-`requirements.txt` is unpinned on purpose for now: at the first GPU run, `pip freeze` the eight
-packages there and record the versions in `notes/distillation.md`.
+`requirements.txt` pins the seven packages (anthropic, transformers, peft, trl, datasets,
+accelerate, mlflow) to the set that trained the student on Colab. torch is not pinned: on Colab
+use the image's build, elsewhere install a CUDA build first (the laptop ran 2.14.1+cu126), and
+record the torch version in `notes/distillation.md`. No environment variables are needed:
+`train.py` allows MLflow's file store and turns off transformers' Hub kernels itself.
 
 Steps 6 and 7: install `experiments/tagger/requirements.txt` on the notebook (not in this
 repo's environment) and upload `experiments/` and `data/tagger/splits/`. Copy
