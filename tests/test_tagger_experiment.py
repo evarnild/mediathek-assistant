@@ -4,6 +4,7 @@ import contextlib
 import csv
 import json
 import os
+import re
 import sys
 import types
 from datetime import UTC, datetime
@@ -1035,3 +1036,19 @@ def test_predict_passes_token_ids_to_generate(
         "m",
         {"revision": "abc123", "dtype": float16, "use_kernels": False, "device_map": "auto"},
     )
+
+
+def test_tagger_requirements_are_pinned() -> None:
+    """Every package line is `name==version`; torch is left to the notebook image."""
+    path = Path(__file__).parent.parent / "experiments" / "tagger" / "requirements.txt"
+    lines = [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    pattern = re.compile(r"^([A-Za-z0-9_.-]+)==[0-9][^\s#]*(\s+#.*)?$")
+    matches = [pattern.match(line) for line in lines]
+    assert all(matches), f"unpinned line in requirements.txt: {lines}"
+    names = {m.group(1) for m in matches if m}
+    assert names == {"anthropic", "transformers", "peft", "trl", "datasets", "accelerate", "mlflow"}
+    assert "torch" not in names
