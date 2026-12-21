@@ -99,22 +99,28 @@ def predict(args: argparse.Namespace) -> None:
     torch, peft, transformers = _lib("torch"), _lib("peft"), _lib("transformers")
     tokenizer = transformers.AutoTokenizer.from_pretrained(args.model, revision=args.revision)
     base = transformers.AutoModelForCausalLM.from_pretrained(
-        args.model, revision=args.revision, torch_dtype=torch.float16, device_map="auto"
+        args.model,
+        revision=args.revision,
+        dtype=torch.float16,
+        use_kernels=False,  # transformers 5 otherwise fetches and runs Hub kernels (need triton)
+        device_map="auto",
     )
     model = peft.PeftModel.from_pretrained(base, str(args.adapter))
     model.eval()
     rows: list[dict[str, Any]] = []
     for record in read_jsonl(args.splits / "holdout.jsonl"):
-        prompt = tokenizer.apply_chat_template(
+        # transformers 5.x returns a mapping (input_ids, attention_mask), not a tensor
+        inputs = tokenizer.apply_chat_template(
             build_messages(record, with_answer=False),
             add_generation_prompt=True,
             return_tensors="pt",
+            return_dict=True,
         ).to(model.device)
         started = time.perf_counter()
         with torch.no_grad():
-            out = model.generate(prompt, max_new_tokens=100, do_sample=False)
+            out = model.generate(**inputs, max_new_tokens=100, do_sample=False)
         latency = time.perf_counter() - started
-        raw = tokenizer.decode(out[0][prompt.shape[-1] :], skip_special_tokens=True)
+        raw = tokenizer.decode(out[0][inputs["input_ids"].shape[-1] :], skip_special_tokens=True)
         rows.append({"id": record["id"], "raw": raw, "latency_s": round(latency, 4)})
     write_jsonl(args.out, rows)
 
