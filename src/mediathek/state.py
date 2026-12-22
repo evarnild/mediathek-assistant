@@ -23,6 +23,7 @@ from pydantic import (
 )
 
 from mediathek.search import TERMS_MAX, Hit, SearchQuery, SearchResult
+from mediathek.spend import SpendLine, Tally, add_tallies
 from mediathek.subtitles import Cue
 
 OPEN_QUESTIONS_MAX = 5
@@ -321,31 +322,6 @@ def validate_plan(raw: object, *, max_briefs: int, channels: Sequence[str]) -> P
     return problems or Plan(briefs=tuple(briefs))
 
 
-class Tally(_Frozen):
-    """What the run has spent: model calls and tokens (spec B10).
-
-    Interpretation (spec I6): several nodes spend, so each returns only its own increment
-    and the graph adds it (`add_tallies` is the reducer); no node overwrites another's
-    spend. Cost in money is computed from tokens at report time, not stored.
-    """
-
-    model_calls: int = Field(default=0, ge=0)
-    input_tokens: int = Field(default=0, ge=0)
-    output_tokens: int = Field(default=0, ge=0)
-
-    @property
-    def total_tokens(self) -> int:
-        return self.input_tokens + self.output_tokens
-
-
-def add_tallies(left: Tally, right: Tally) -> Tally:
-    return Tally(
-        model_calls=left.model_calls + right.model_calls,
-        input_tokens=left.input_tokens + right.input_tokens,
-        output_tokens=left.output_tokens + right.output_tokens,
-    )
-
-
 # --- the search workers' condensed results (§9) -------------------------------------------
 
 WORKER_HITS_MAX = 8
@@ -498,3 +474,4 @@ class GraphState(BaseModel):
     loop_count: int = Field(default=0, ge=0)  # verifier (session 3)
     approval: Literal["pending", "approved", "revise"] = "pending"  # editor_review (session 3)
     tally: Annotated[Tally, add_tallies] = Tally()  # every model-calling node, by adding
+    spend: Annotated[tuple[SpendLine, ...], operator.add] = ()  # model-calling nodes, by adding

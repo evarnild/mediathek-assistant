@@ -22,6 +22,7 @@ LAYERS: dict[str, int] = {
     "subtitles": CORE,
     "search": CORE,
     "answering": CORE,
+    "spend": CORE,
     "api": ADAPTER,
     "tracing": ADAPTER,
     "config": ADAPTER,

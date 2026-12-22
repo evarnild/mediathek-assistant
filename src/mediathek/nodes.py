@@ -22,15 +22,14 @@ from pydantic import ValidationError
 from mediathek.baseline import hit_line, make_model, wrap_result
 from mediathek.config import Settings
 from mediathek.search import Hit, MediathekError, SearchQuery, SearchResult, broader_terms
+from mediathek.spend import Tally, add_tallies
 from mediathek.state import (
     Brief,
     GraphState,
     Plan,
-    Tally,
     WorkerReply,
     WorkerResult,
     WorkerTask,
-    add_tallies,
     build_worker_result,
     candidates,
     validate_plan,

@@ -15,12 +15,12 @@ from mediathek.answering import ReadEntry, ReadTask
 from mediathek.baseline import BaselineError
 from mediathek.config import Settings
 from mediathek.search import MediathekError
+from mediathek.spend import Tally
 from mediathek.state import (
     Brief,
     CondensedHit,
     GraphState,
     Quote,
-    Tally,
     WorkerResult,
 )
 from mediathek.subtitles import Cue, Subtitles, SubtitlesUnavailable, parse_ttml

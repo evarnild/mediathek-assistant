@@ -36,7 +36,12 @@ from mediathek.baseline import TEXTS, _line, make_model, wrap_result
 from mediathek.config import Settings
 from mediathek.nodes import Searcher, ask_checked
 from mediathek.search import MediathekError, format_duration
-from mediathek.state import Draft, GraphState, Tally, build_answer
+from mediathek.spend import Tally
+from mediathek.state import (
+    Draft,
+    GraphState,
+    build_answer,
+)
 from mediathek.subtitles import Subtitles, SubtitlesUnavailable, format_timestamp
 
 

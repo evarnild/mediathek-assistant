@@ -12,7 +12,10 @@ from fakes import KeyedChatModel, Recorder, reply, scripted
 from mediathek.config import Settings
 from mediathek.graph import RUN_NAME, build_graph, run_graph
 from mediathek.search import Hit, SearchQuery, SearchResult
-from mediathek.state import GraphState, Tally
+from mediathek.spend import Tally
+from mediathek.state import (
+    GraphState,
+)
 from mediathek.subtitles import Cue, Subtitles
 
 TODAY = date(2026, 12, 9)

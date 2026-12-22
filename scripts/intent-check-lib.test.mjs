@@ -129,7 +129,7 @@ describe('checkChange', () => {
   it('knows which mediathek modules are core code', () => {
     const adj = { branch: 'adjust/27-copy', metadata: meta({ type: 'adjustment' }), intentFiles: ['intent.md', 'metadata.yml'] };
     const touch = (path) => checkChange(base({ ...adj, diff: [{ path, added: 1, deleted: 1 }] })).routes.join();
-    for (const core of ['state', 'subtitles', 'search', 'answering', 'api', 'nodes', 'graph', 'baseline', 'synthesis']) {
+    for (const core of ['state', 'subtitles', 'search', 'answering', 'api', 'nodes', 'graph', 'baseline', 'synthesis', 'spend']) {
       expect(touch(`src/mediathek/${core}.py`), core).toMatch(/core code/);
     }
     expect(touch('src/mediathek/prompts/planner.md')).toMatch(/core code/);

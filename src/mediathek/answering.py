@@ -12,6 +12,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from mediathek.search import Hit
+from mediathek.spend import Tally
 from mediathek.state import (
     OPEN_QUESTIONS_MAX,
     QUOTE_START_TOLERANCE_S,
@@ -22,7 +23,6 @@ from mediathek.state import (
     Group,
     Item,
     Quote,
-    Tally,
     WorkerResult,
     _matching_cue,
     _normal,

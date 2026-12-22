@@ -7,16 +7,15 @@ import pytest
 from pydantic import ValidationError
 
 from mediathek.search import Hit, SearchQuery, SearchResult
+from mediathek.spend import Tally, add_tallies
 from mediathek.state import (
     Brief,
     CondensedHit,
     Draft,
     GraphState,
     Plan,
-    Tally,
     WorkerReply,
     WorkerResult,
-    add_tallies,
     build_answer,
     build_worker_result,
     candidates,

@@ -23,7 +23,12 @@ from mediathek.nodes import (
     worker_model,
 )
 from mediathek.search import FORMAT_WORDS, SearchQuery, SearchResult, parse_response
-from mediathek.state import Brief, GraphState, Tally, WorkerTask
+from mediathek.spend import Tally
+from mediathek.state import (
+    Brief,
+    GraphState,
+    WorkerTask,
+)
 
 TODAY = date(2026, 12, 9)
 SETTINGS = Settings()
