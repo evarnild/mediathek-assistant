@@ -8,6 +8,7 @@ from typing import Any, Self
 
 import httpx
 import pytest
+from langchain_core.callbacks import BaseCallbackHandler
 
 from fakes import FakeChatModel, KeyedChatModel, reply, scripted
 from harness import SUBTITLES, MockClientFactory, fixture_response
@@ -1737,3 +1738,72 @@ def test_ask_prices_its_one_baseline_group(
     assert list(group) == GROUP_KEYS
     assert (group["node"], group["model"], group["model_calls"]) == ("baseline", "fake-model", 3)
     assert group["seconds"] == stats["latency_s"]
+
+
+# -- a trace that was not sent (§17: B11, AC7) -----------------------------------------------
+
+NOT_SENT = "trace not sent: Langfuse at http://localhost:3000 could not be reached"
+
+
+def without_times(text: str) -> str:
+    return re.sub(r"\d+\.\d s", "s", text)
+
+
+def untraced(monkeypatch: pytest.MonkeyPatch, reachable: bool) -> None:
+    """Keys set, with a fake Langfuse client and handler: nothing is sent anywhere."""
+
+    class Client:
+        def auth_check(self) -> bool:
+            if not reachable:
+                raise httpx.ConnectError("refused")
+            return True
+
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-junk")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-junk")
+    monkeypatch.setenv("LANGFUSE_HOST", "http://localhost:3000")
+    monkeypatch.setattr("mediathek.tracing.Langfuse", lambda **_: Client())
+    monkeypatch.setattr("mediathek.tracing._Handler", lambda **_: BaseCallbackHandler())
+
+
+@pytest.mark.parametrize("command", ["ask", "plan", "research"])
+@pytest.mark.parametrize("as_json", [False, True])
+def test_a_trace_that_was_not_sent_adds_one_line_on_stderr(
+    asking: Any,
+    planning: Any,
+    researching: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    as_json: bool,
+) -> None:
+    setup = {"ask": asking, "plan": planning, "research": researching}[command]
+    argv = [command, "q", *(["--json"] if as_json else [])]
+    setup()
+    code = main(argv)
+    plain = capsys.readouterr()
+    assert plain.err == ""
+    untraced(monkeypatch, reachable=False)
+    setup()
+    assert main(argv) == code == 0
+    traced = capsys.readouterr()
+    assert traced.err.splitlines() == [NOT_SENT]
+    if as_json:
+        assert set(json.loads(traced.out)) == set(json.loads(plain.out))
+        assert "trace not sent" not in traced.out
+    else:
+        assert without_times(traced.out) == without_times(plain.out)
+    untraced(monkeypatch, reachable=True)
+    setup()
+    assert main(argv) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_a_failed_command_keeps_its_exit_code_and_the_line_comes_last(
+    planning: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    untraced(monkeypatch, reachable=False)
+    planning(scripted(TimeoutError("slow")))
+    assert main(["plan", "q"]) == 1
+    err = capsys.readouterr().err
+    assert err.splitlines()[-1] == NOT_SENT
+    assert "Traceback" not in err

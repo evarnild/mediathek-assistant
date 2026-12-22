@@ -23,7 +23,7 @@ from mediathek.search import (
 from mediathek.spend import cost_suffix, spend_block
 from mediathek.state import Answer, CondensedHit, GraphState, Item, Quote
 from mediathek.subtitles import Cue, SubtitlesUnavailable, format_timestamp
-from mediathek.tracing import tracing_enabled
+from mediathek.tracing import trace_problem, tracing_enabled
 
 HONESTY_LINE = "Prototype on public film-list data (MediathekViewWeb); not a ZDF system."
 
@@ -409,6 +409,20 @@ def _research(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    if args.command == "ask":
+        return _ask(args)
+    if args.command == "plan":
+        return _plan(args)
+    if args.command == "research":
+        return _research(args)
+    if args.command == "search":
+        return _search(args, parser)
+    if args.command == "subtitles":
+        return _subtitles(args)
+    return _config()
+
+
 def main(argv: list[str] | None = None) -> int:
     # Redirected output is cp1252 on Windows; titles, subtitles and model prose are not.
     for stream in (sys.stdout, sys.stderr):
@@ -451,17 +465,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     commands.add_parser("config", help="show the effective settings")
     args = parser.parse_args(argv)
-    if args.command == "ask":
-        return _ask(args)
-    if args.command == "plan":
-        return _plan(args)
-    if args.command == "research":
-        return _research(args)
-    if args.command == "search":
-        return _search(args, parser)
-    if args.command == "subtitles":
-        return _subtitles(args)
-    return _config()
+    code = _run(args, parser)
+    problem = trace_problem()  # §17 B11: after the output, and the exit code stays
+    if problem is not None:
+        print(_clean(problem), file=sys.stderr)
+    return code
 
 
 if __name__ == "__main__":

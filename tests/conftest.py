@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from harness import FakeClock, Handler, Harness, MockClientFactory
+from mediathek import tracing
 from mediathek.api import MediathekClient
 from mediathek.config import Settings
 
@@ -18,6 +19,7 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
         if name.startswith(("MEDIATHEK_", "ANTHROPIC_", "LANGFUSE_", "LANGSMITH_", "LANGCHAIN_")):
             monkeypatch.delenv(name)
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(tracing, "_built", None)  # no earlier test's client is checked
 
 
 @pytest.fixture

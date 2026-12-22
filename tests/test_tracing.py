@@ -2,8 +2,10 @@ import json
 from typing import Any
 from uuid import uuid4
 
+import httpx
 import pytest
 from langchain_core.callbacks import BaseCallbackHandler
+from langfuse.api.core.api_error import ApiError
 from langfuse.langchain import CallbackHandler
 
 from fakes import Recorder
@@ -150,3 +152,61 @@ def test_a_value_that_cannot_be_converted_goes_on_untouched() -> None:
     handler.on_chain_end(odd, run_id=run)
     assert handler.chain_inputs == [odd]
     assert handler.chain_outputs == {run: odd}
+
+
+# --- the trace that was not sent (§17 B11, AC7) -------------------------------------------
+
+HOST = "http://localhost:3000"
+
+
+class Client:
+    def __init__(self, outcome: bool | Exception) -> None:
+        self.outcome, self.checks = outcome, 0
+
+    def auth_check(self) -> bool:
+        self.checks += 1
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
+
+
+def built(monkeypatch: pytest.MonkeyPatch, client: Client) -> None:
+    """Build a handler for the run, as `run_callbacks` does, on a fake client and handler."""
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-junk")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-junk")
+    monkeypatch.setenv("LANGFUSE_HOST", HOST)
+    monkeypatch.setattr(tracing, "Langfuse", lambda **_: client)
+    monkeypatch.setattr(tracing, "_Handler", lambda **_: FakeHandler())
+    tracing.run_callbacks(Settings())
+
+
+def test_without_a_run_there_is_no_problem() -> None:
+    assert tracing.trace_problem() is None
+
+
+@pytest.mark.parametrize(
+    ("outcome", "reason"),
+    [
+        (httpx.ConnectError("refused"), "could not be reached"),
+        (ApiError(status_code=401), "rejected the keys"),
+        (ApiError(status_code=403), "rejected the keys"),
+        (ApiError(status_code=500), "could not be reached"),
+        (Exception("no project found"), "could not be reached"),
+        (False, "could not be reached"),
+    ],
+)
+def test_the_problem_names_the_host_and_the_reason_once(
+    monkeypatch: pytest.MonkeyPatch, outcome: bool | Exception, reason: str
+) -> None:
+    client = Client(outcome)
+    built(monkeypatch, client)
+    assert tracing.trace_problem() == f"trace not sent: Langfuse at {HOST} {reason}"
+    assert tracing.trace_problem() is None
+    assert client.checks == 1
+
+
+def test_a_passing_check_is_no_problem(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = Client(True)
+    built(monkeypatch, client)
+    assert tracing.trace_problem() is None
+    assert client.checks == 1

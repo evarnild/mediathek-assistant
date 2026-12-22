@@ -1,5 +1,5 @@
 """Tracing adapter: the LangChain callbacks for one run, off without Langfuse keys, and what
-their spans carry."""
+their spans carry and whether the trace could be sent."""
 
 from contextlib import suppress
 from typing import Any
@@ -7,12 +7,16 @@ from uuid import UUID
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langfuse import Langfuse
+from langfuse.api.core.api_error import ApiError
 from langfuse.langchain import CallbackHandler
 from pydantic_core import to_jsonable_python
 
 from mediathek.answering import ReadTask
 from mediathek.config import Settings
 from mediathek.state import WorkerTask
+
+# The host and client of the latest handler built, until `trace_problem` takes them.
+_built: tuple[str, Langfuse] | None = None
 
 
 def tracing_enabled(settings: Settings) -> bool:
@@ -95,13 +99,15 @@ def _make_handler(settings: Settings) -> BaseCallbackHandler:
     """
     assert settings.langfuse_public_key is not None
     assert settings.langfuse_secret_key is not None
+    global _built
     public_key = settings.langfuse_public_key.get_secret_value()
     # base_url, not host: the SDK lets LANGFUSE_BASE_URL in the environment beat `host`.
-    Langfuse(
+    client = Langfuse(
         public_key=public_key,
         secret_key=settings.langfuse_secret_key.get_secret_value(),
         base_url=settings.langfuse_host,
     )
+    _built = (settings.langfuse_host, client)
     return _Handler(public_key=public_key)
 
 
@@ -110,3 +116,28 @@ def run_callbacks(settings: Settings) -> list[BaseCallbackHandler]:
     if not tracing_enabled(settings):
         return []
     return [_make_handler(settings)]
+
+
+def trace_problem() -> str | None:
+    """The line saying the latest run's trace was not sent, or None (§17 B11). It never raises.
+
+    Interpretation (spec I6): the SDK reports no flush result and the exporter only logs its
+    failure, so this asks the trace's own host whether it is there and takes the keys. An
+    export that fails while both hold is not reported; any other failure, a 5xx or "no project
+    found" among them, reads as `could not be reached`.
+    """
+    global _built
+    built, _built = _built, None
+    if built is None:
+        return None
+    host, client = built
+    reason = "could not be reached"
+    try:
+        if client.auth_check():
+            return None
+    except ApiError as error:
+        if error.status_code in (401, 403):
+            reason = "rejected the keys"
+    except Exception:  # anything else: not reached
+        pass
+    return f"trace not sent: Langfuse at {host} {reason}"
