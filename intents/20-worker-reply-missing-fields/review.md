@@ -115,6 +115,13 @@ Optional at this tier. The one hunk that decides behaviour:
      — you should see: a stop reason other than `max_tokens`, 0 reasoning tokens, and output below 1,024 tokens.
   5. [owner only — needs the output of steps 2 and 3] Judge whether each worker's picks and their `why` still suit the brief, compared with the §15 and §16 runs of 2026-12-13.
 - If a gap says `reply: cut off at the output cap of 1024 tokens`, record it. The plan says this isn't a failure of this fix; the cap is then the next question.
+- result: pass pending owner
+  - step 1 [agent]: pass, in both modes, at `c8ac5e9` (2026-12-22). **Coordinator, re-run:** both modes, output identical.
+  - step 2 [owner only]: open
+  - step 3 [owner only]: open
+  - step 4 [owner only]: open
+  - step 5 [owner only]: open
+  - evidence: [live-check/result.md](live-check/result.md) and the private page <https://claude.ai/artifact/1nmfPqTohWKAwc6F9kzc1N>. The step has only console output, so there are no screenshots.
 
 ## Not checked
 
