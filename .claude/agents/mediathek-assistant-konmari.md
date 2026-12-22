@@ -51,7 +51,7 @@ commits `konmari.md` lists (`## Tidied`, `## Reverted`) and the record's own
 commit, and blocks any other commit after the review.
 
 **The record.** Write `intents/<id>-<slug>/konmari.md`, first line
-`<!-- generated-by: mediathek-assistant/konmari@0.1.0 -->`, then:
+`<!-- generated-by: mediathek-assistant/konmari@0.1.1 -->`, then:
 
 ```
 # §<id> KonMari record

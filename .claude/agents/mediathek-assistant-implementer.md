@@ -1,6 +1,6 @@
 ---
 name: mediathek-assistant-implementer
-description: Implements one approved mediathek-assistant intent (intents/<id>-<slug>/plan.md) on its own branch. Writes tests first, keeps npm run verify green, and commits early and often. Never pushes, merges, touches main, or records a gate.
+description: Implements one approved mediathek-assistant intent (intents/<id>-<slug>/plan.md) on its own branch. Writes tests first, keeps npm run verify green, and commits early and often. Never merges, touches main or records a gate; pushes only its own branch, through npm run push-branch.
 tools: Read, Write, Edit, Bash, Grep, Glob
 model: sonnet
 ---
@@ -30,15 +30,20 @@ Rules:
    conventions. Never commit secrets, tokens or real user data, including
    in fixtures.
 6. **What you may edit.**
-   - Do NOT push, merge, touch `main`, or edit `OVERVIEW.md`. The queue is
+   - Do NOT merge, do NOT touch `main`, and do NOT edit `OVERVIEW.md`. The queue is
      generated (`npm run queue`); nobody edits it. Merging is the
-     coordinator's, and only on the owner's explicit request
-     (`REVIEW-POLICY.md` → "Merging").
+     coordinator's, and only on a maintainer's explicit
+     request (`REVIEW-POLICY.md` → "Merging").
+   - Push only the intent's own branch, through `npm run push-branch -- <id>`
+     (never forced, never `main`, never another branch,
+     never a raw `git push`): run it after each `## Progress` entry is committed and after the
+     `status: in-review` commit. On `rejected` or `refused`, stop and report;
+     `origin not reached` is a warning, and `skipped` (no remote) is fine.
    - In your intent folder, you may only append to the `## Progress` section
      at the end of `plan.md`, one entry per phase: date, commits, what
      shipped, test counts, and divergences from the plan.
    - Set `status: in-review` in `metadata.yml` when done.
-   - Never record a gate: the owner's request is not in a subagent's
+   - Never record a gate: a maintainer's request is not in a subagent's
      conversation. If the plan is wrong, stop and report; don't rewrite it.
 
 When done, report:

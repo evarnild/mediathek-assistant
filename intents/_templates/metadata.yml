@@ -2,19 +2,23 @@
 # scripts/intent-check-lib.mjs parses it without a YAML dependency.
 id: 0
 slug: short-kebab-name
+holder:                  # <handle>@<computer> of the clone that does the work; written on main by /intent, /spawn, /auto or `npm run hold`, never on a branch
 type: feature            # feature | fix | refactor | adjustment | experiment
 status: draft            # draft | accepted | in-progress | in-review | done | abandoned | deferred
 title: One-line title as `npm run queue` prints it
 review_tier:             # empty = REVIEW-POLICY.md's path table decides; set only to raise it (attested | reviewed)
-# Gates: the date you passed each one (a bare date), or `<date> by-agent` when
-# an agent recorded it on your request. Leave empty until passed.
+# Gates: `YYYY-MM-DDTHH:MMZ <handle>@<computer>` (UTC, to the minute) when a maintainer
+# recorded it, or `YYYY-MM-DDTHH:MMZ by-agent <handle>@<computer>` when an agent did on
+# that person's words (`npm run whoami` prints the person). Old `YYYY-MM-DD` and
+# `YYYY-MM-DD by-agent` stay valid. Leave empty until passed.
 intent_accepted:
 spec_accepted:           # feature only
 plan_approved:           # feature, fix, refactor
-live_checked:            # only when review.md says live-check: owed — the day you ran it yourself
+live_checked:            # only when review.md says live-check: owed — the day you approved the live-check result (review.md -> ## Live check links its page)
 merged:                  # merge commit hash
+delivered:               # written by `npm run deliver`: YYYY-MM-DDTHH:MMZ <handle>@<computer> of the person who asked
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
-auto_authorized:         # /auto only: the date the owner typed /auto <id> (a bare date, or `<date> by-agent`); NOT a gate
+auto_authorized:         # /auto only: the stamp of the maintainer who typed /auto <id> (the same forms as a gate); NOT a gate
 auto_round:              # /auto only: the review round a stopped run is in, 1 to 3
 auto_stopped:            # /auto only: why it stopped, written without ` #`; cleared on resume
 follows_up:              # fix only: id of the intent whose change caused this defect, if known

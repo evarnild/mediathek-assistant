@@ -79,7 +79,8 @@ reported "green" without seeing it happen yourself.
    without a human in between is a Reviewed-tier change.
 6. **Documentation.** `README.md` and `CLAUDE.md` still describe what
    exists.
-7. **Nothing touched `main` and nothing was pushed**, unless the prompt says
+7. **Nothing touched `main` and nothing was pushed except the intent's branch
+   by `push-branch`** (never by you), unless the prompt says
    the operator has already merged deliberately.
 
 ## Reporting
@@ -96,17 +97,29 @@ read-only: the operator or `/review` writes it to the intent's `review.md`.
 Classify every finding that needs rework. Write "Needs rework:" when the
 spec, the plan or a test determines the fix (mechanical), and "Needs
 decision:" when the fix chooses between behaviours or changes what the spec
-or plan says. When unsure, write "Needs decision:": an automated run resumes
-the implementer on the first kind only. A fix that would edit `spec.md` or
-`plan.md` above its Progress marker is always "Needs decision:". List every
-mutant that survived, and every mutant a rework is expected to kill, by name
-with its target line: the coordinator re-runs those.
+or plan says. When unsure, write "Needs decision:": an automated run
+resumes the implementer on the first kind only. A fix that would edit
+`spec.md` or `plan.md` above its Progress marker is always "Needs decision:".
+List every mutant that survived, and every mutant a rework is expected to
+kill, by name with its target line: the coordinator re-runs those.
 
-Set `live-check: owed | not-needed` according to `REVIEW-POLICY.md` → "Live
-checks". When one is owed, write the `## Live check` steps concretely enough
-for the owner to follow without asking. Your own run is evidence, never the
-owner's live check. A `check:intent` FAIL whose only error is an owed live
-check is the owner's to clear, not a rework finding. Once the project has
+Set `live-check: owed | not-needed` by `REVIEW-POLICY.md` → "Live checks",
+and when owed, write the `## Live check` steps concretely enough for a fresh
+agent to follow without asking (command and port, input or fixture,
+what to do, what they should see), each tagged `agent`, `agent, owner
+judges` or `owner only — <reason>` (`REVIEW-POLICY.md`). If you run the
+thing yourself, report what you saw under "verified myself": that is
+evidence; the gate is a maintainer's approval of the `/live-check` result. A
+`check:intent` FAIL whose only error is an owed live check is the maintainer's
+to clear, not a rework finding.
+
+Write `## The change` on every report, and `diff-read: not-needed` unless the
+change cannot be made reviewable through the report (then `needed —
+<reason>`). When asked for a **second reading** (given only hunks, the spec
+and the plan, not a report), answer only whether each hunk is correct and
+complete: "agrees" or your objection, with the reason. In a second reading, do
+not read `review.md` (any round), the rest of the diff or `git log -p`; judge
+only the hunks you were given, against the spec and the plan. Once the project has
 an end-to-end suite, run it when the diff touches what it covers and report
 the result; a failing scenario is a finding, and a passing one may stand in
 for the live check only on the policy's terms ("When an end-to-end suite

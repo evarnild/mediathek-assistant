@@ -1,13 +1,15 @@
 // End-to-end tests for `npm run deliver`, against throwaway git repositories (a
 // main checkout, a bare `origin` and the worktree folder beside it) in the OS temp
 // dir. Never the real repository: the script merges and pushes.
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after as afterAll, before as beforeAll, describe, it } from 'node:test';
 import { expect } from './expect.mjs';
+import { hashEmail } from './maintainers-lib.mjs';
+import { assertInTemp } from './test-support/two-clones.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SHIP = join(here, 'deliver.mjs');
@@ -28,13 +30,19 @@ let sandbox;
 let repo;
 let origin;
 const wt = (name) => join(sandbox, 'mediathek-assistant-wt', name);
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, env: GIT_ENV, encoding: 'utf8' }).trim();
-const ship = (args, verify = VERIFY_OK, opts = {}) =>
-  spawnSync(process.execPath, [SHIP, ...args], {
+// A sandbox git or script never runs outside the OS temp dir: a stray cwd would be the real repository.
+const git = (cwd, ...args) => {
+  assertInTemp(cwd);
+  return execFileSync('git', args, { cwd, env: GIT_ENV, encoding: 'utf8' }).trim();
+};
+const ship = (args, verify = VERIFY_OK, opts = {}) => {
+  assertInTemp(opts.cwd ?? repo);
+  return spawnSync(process.execPath, [SHIP, ...args], {
     cwd: opts.cwd ?? repo,
     env: { ...GIT_ENV, SDLC_SHIP_VERIFY: verify },
     encoding: 'utf8',
   });
+};
 const out = (r) => `${r.stdout}\n${r.stderr}`;
 const read = (...p) => readFileSync(join(repo, ...p), 'utf8');
 const branchExists = (b) => {
@@ -103,6 +111,9 @@ beforeAll(() => {
   git(repo, 'init', '-q', '-b', 'main');
   git(repo, 'config', 'core.autocrlf', 'false'); // byte-exact whatever the machine's global setting
   writeFileSync(join(repo, 'README.md'), 'probe\n');
+  writeFileSync(join(repo, 'maintainers.yml'), `maintainers:\n  - tester  ${hashEmail('t@example.com')}  desk\n`);
+  git(repo, 'config', 'user.email', 't@example.com');
+  git(repo, 'config', 'mediathek-assistant.computer', 'desk'); // worktrees share it
   git(repo, 'add', '.');
   git(repo, 'commit', '-q', '-m', 'init');
   git(repo, 'remote', 'add', 'origin', origin);
@@ -130,6 +141,25 @@ describe('npm run deliver', { timeout: 90_000 }, () => {
     expect(r.stderr).toMatch(/usage/);
   });
 
+  it('stops at start, writing nothing, when this clone has no computer name', () => {
+    const w = makeIntent(10, { liveCheck: 'owed' });
+    const before = git(repo, 'rev-parse', 'main');
+    git(repo, 'config', '--unset', 'mediathek-assistant.computer');
+    try {
+      const r = ship(['10', '--live-checked', 'fine']);
+      expect(r.status).toBe(1);
+      expect(out(r)).toMatch(/STOPPED\s+start\s+This clone has no computer name/);
+    } finally {
+      git(repo, 'config', 'mediathek-assistant.computer', 'desk');
+    }
+    expect(git(repo, 'rev-parse', 'main')).toBe(before);
+    expect(git(w.path, 'status', '--porcelain')).toBe('');
+    expect(git(repo, 'log', '-1', '--format=%s', w.branch)).toBe('§10: review');
+    expect(branchExists(w.branch)).toBe(true);
+    git(repo, 'worktree', 'remove', '--force', w.path);
+    git(repo, 'branch', '-D', w.branch);
+  });
+
   it('records the live check, merges, verifies, books, pushes and removes worktree and branch', () => {
     const w = makeIntent(11, { liveCheck: 'owed', eol: '\r\n' });
     const r = ship(['11', '--live-checked', 'it looks "right"', '--trailer', TRAILER]);
@@ -145,7 +175,9 @@ describe('npm run deliver', { timeout: 90_000 }, () => {
     const meta = read('intents', '11-t11', 'metadata.yml');
     expect(meta).toContain('status: done\r\n');
     expect(meta).toContain(`merged: ${merge}    # `);
-    expect(meta).toContain(`by-agent    # owner: "it looks 'right'"\r\n`);
+    expect(meta).toMatch(/live_checked: \d{4}-\d\d-\d\dT\d\d:\d\dZ by-agent tester@desk {4}# tester@desk: "it looks 'right'"\r\n/);
+    expect(meta).toMatch(/merged: \w+ {4}# merged on tester@desk's explicit request\r\ndelivered: \d{4}-\d\d-\d\dT\d\d:\d\dZ tester@desk\r\n/);
+    expect(git(repo, 'log', '-1', '--format=%s', 'main')).toBe(`§11: merged (${merge}); status done; delivered by tester@desk`);
     expect(meta.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/); // every line ending stayed CRLF
     expect(git(repo, 'status', '--porcelain')).toBe('');
     expect(git(repo, 'log', '-1', '--format=%B')).toContain(TRAILER);
@@ -228,6 +260,63 @@ describe('npm run deliver', { timeout: 90_000 }, () => {
     expect(git(repo, 'status', '--porcelain')).toBe('');
     expect(git(w.path, 'status', '--porcelain')).toBe('');
     expect(existsSync(w.path)).toBe(true);
+  });
+
+  it("deletes the intent's live-check evidence folders and no other, and a dry run only says so", () => {
+    const w = makeIntent(51);
+    const live = join(sandbox, 'mediathek-assistant-wt', 'live-checks');
+    for (const d of ['51-r1', '51-r1-coord', '151-r1-coord', '5-r1', '510-r1']) {
+      mkdirSync(join(live, d), { recursive: true });
+      writeFileSync(join(live, d, 'result.md'), 'evidence\n');
+    }
+    writeFileSync(join(live, '51-r2'), 'a plain file, not a folder\n');
+
+    const dry = ship(['51', '--dry-run']);
+    expect(dry.status, out(dry)).toBe(0);
+    expect(dry.stdout).toContain('would delete live-check evidence 51-r1');
+    expect(dry.stdout).toContain('51-r1-coord');
+    expect(existsSync(join(live, '51-r1', 'result.md'))).toBe(true);
+    expect(existsSync(join(live, '51-r1-coord', 'result.md'))).toBe(true);
+
+    const r = ship(['51']);
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stdout).toContain('deleted live-check evidence 51-r1');
+    expect(r.stdout).toContain('51-r1-coord');
+    expect(existsSync(join(live, '51-r1-coord'))).toBe(false);
+    expect(existsSync(join(live, '151-r1-coord', 'result.md'))).toBe(true);
+    expect(existsSync(join(live, '51-r1'))).toBe(false);
+    expect(existsSync(join(live, '5-r1', 'result.md'))).toBe(true);
+    expect(existsSync(join(live, '510-r1', 'result.md'))).toBe(true);
+    expect(existsSync(join(live, '51-r2'))).toBe(true);
+    expect(existsSync(w.path)).toBe(false);
+  });
+
+  it('reports an evidence folder it cannot delete as left for the owner, and does not stop the run', async (ctx) => {
+    // a read-only parent does not stop root, so the non-Windows way of holding the folder fails for it
+    if (process.platform !== 'win32' && process.getuid?.() === 0) return ctx.skip();
+    const w = makeIntent(52);
+    const live = join(sandbox, 'mediathek-assistant-wt', 'live-checks');
+    const stuck = join(live, '52-r1');
+    mkdirSync(stuck, { recursive: true });
+    writeFileSync(join(stuck, 'result.md'), 'evidence\n');
+    // Windows: a process whose working directory is the folder holds it; elsewhere: a read-only parent.
+    let holder = null;
+    if (process.platform === 'win32') {
+      holder = spawn(process.execPath, ['-e', 'console.log("up");setInterval(()=>{},1000)'], { cwd: stuck });
+      await new Promise((ok) => holder.stdout.once('data', ok));
+    } else chmodSync(live, 0o555);
+    try {
+      const r = ship(['52']);
+      expect(r.status, out(r)).toBe(0);
+      expect(r.stdout).toMatch(/LEFT\s+remove/);
+      expect(r.stdout).toMatch(/Left for you: delete .*live-checks\/52-r1 by hand/);
+      expect(r.stdout).not.toContain('deleted live-check evidence');
+      expect(existsSync(process.platform === 'win32' ? join(stuck, 'result.md') : stuck)).toBe(true);
+      expect(existsSync(w.path)).toBe(false);
+    } finally {
+      holder?.kill();
+      if (process.platform !== 'win32') chmodSync(live, 0o755);
+    }
   });
 
   it('reports a worktree it cannot remove, and --cleanup finishes once it can', () => {
@@ -461,7 +550,7 @@ describe('npm run deliver: preconditions, wiring and refusals', { timeout: 90_00
     for (const words of ['', '   ']) {
       const r = ship(['11', '--live-checked', words]);
       expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(/--live-checked needs the owner/);
+      expect(r.stderr).toMatch(/--live-checked needs the maintainer/);
     }
   });
 
@@ -675,7 +764,7 @@ describe('npm run deliver: leftovers and what a commit may hold', { timeout: 90_
   });
 });
 
-describe('npm run deliver: KonMari commits after the review (§61 F1)', { timeout: 90_000 }, () => {
+describe('npm run deliver: KonMari commits after the review', { timeout: 90_000 }, () => {
   const commitFile = (p, rel, text, message) => {
     mkdirSync(dirname(join(p, rel)), { recursive: true });
     writeFileSync(join(p, rel), text);
@@ -713,5 +802,109 @@ describe('npm run deliver: KonMari commits after the review (§61 F1)', { timeou
     expect(stray.stdout).toMatch(/WOULD STOP\s+preconditions\s+unreviewed-changes/);
     expect(stray.stdout).toContain('docs/unlisted.md');
     expect(stray.stdout).not.toContain('docs/tidied.md');
+  });
+});
+
+describe('npm run deliver: the intent\'s remote branch', { timeout: 90_000 }, () => {
+  const originHas = (b) => {
+    try {
+      git(origin, 'rev-parse', '--verify', '--quiet', `refs/heads/${b}`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it('deletes origin/<b> after the local branch, and reports it', () => {
+    const w = makeIntent(130);
+    git(repo, 'push', '-q', 'origin', w.branch);
+    expect(originHas(w.branch)).toBe(true);
+    const r = ship(['130']);
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stdout).toContain(`deleted origin/${w.branch}`);
+    expect(originHas(w.branch)).toBe(false);
+    expect(branchExists(w.branch)).toBe(false);
+  });
+
+  it('says skipped when origin has no such branch', () => {
+    const w = makeIntent(131);
+    const r = ship(['131']);
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stdout).toContain(`skipped origin/${w.branch}`);
+  });
+
+  it('stops at start, merging nothing, when origin\'s branch has commits the local one lacks', () => {
+    const w = makeIntent(132);
+    git(repo, 'push', '-q', 'origin', w.branch);
+    git(w.path, 'commit', '-q', '--allow-empty', '-m', 'from the other computer');
+    git(w.path, 'push', '-q', 'origin', w.branch);
+    const theirs = git(origin, 'rev-parse', `refs/heads/${w.branch}`);
+    git(w.path, 'reset', '-q', '--hard', 'HEAD~1'); // the local branch is behind origin's
+    const mainBefore = git(repo, 'rev-parse', 'main');
+    const r = ship(['132']);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(new RegExp(`STOPPED\\s+start\\s+the other computer pushed to ${w.branch.replace(/[/]/g, '\\/')}; bring it here first: git merge --ff-only origin/${w.branch.replace(/[/]/g, '\\/')}`));
+    expect(git(repo, 'rev-parse', 'main')).toBe(mainBefore);
+    expect(git(origin, 'rev-parse', `refs/heads/${w.branch}`)).toBe(theirs);
+    git(w.path, 'merge', '-q', '--ff-only', `origin/${w.branch}`);
+    expect(ship(['132']).status).toBe(0); // brought here: it ships
+  });
+
+  it('is LEFT with the exact command when origin refuses the delete, and --cleanup retries it', () => {
+    const w = makeIntent(133);
+    git(repo, 'push', '-q', 'origin', w.branch);
+    git(origin, 'config', 'receive.denyDeletes', 'true');
+    try {
+      const r = ship(['133']);
+      expect(r.status, out(r)).toBe(0);
+      expect(r.stdout).toMatch(/LEFT\s+remove/);
+      expect(r.stdout).toContain(`git push origin --delete ${w.branch}`);
+      expect(originHas(w.branch)).toBe(true);
+    } finally {
+      git(origin, 'config', '--unset', 'receive.denyDeletes');
+    }
+    const retry = ship(['133', '--cleanup']);
+    expect(retry.status, out(retry)).toBe(0);
+    expect(retry.stdout).toContain(`deleted origin/${w.branch}`);
+    expect(originHas(w.branch)).toBe(false);
+  });
+
+  it('LEFT, not deleted, when origin\'s tip is not in main (the guard, not the push), and --cleanup deletes nothing', () => {
+    const w = makeIntent(135);
+    git(repo, 'push', '-q', 'origin', w.branch);
+    git(origin, 'config', 'receive.denyDeletes', 'true');
+    try {
+      const first = ship(['135']);
+      expect(first.status, out(first)).toBe(0);
+      expect(first.stdout).toMatch(/LEFT\s+remove/);
+    } finally {
+      git(origin, 'config', '--unset', 'receive.denyDeletes');
+    }
+    // Deletes are allowed again; the other computer pushes one more commit to origin's branch.
+    const other = join(sandbox, 'other-clone');
+    git(sandbox, 'clone', '-q', origin, other);
+    git(other, 'checkout', '-q', '-b', w.branch, `origin/${w.branch}`);
+    git(other, 'commit', '-q', '--allow-empty', '-m', 'pushed after delivery');
+    git(other, 'push', '-q', 'origin', w.branch);
+    const theirs = git(origin, 'rev-parse', `refs/heads/${w.branch}`);
+    const r = ship(['135', '--cleanup']);
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stdout).toContain(`LEFT origin/${w.branch} (its tip is not in main)`);
+    expect(r.stdout).toContain(`git push origin --delete ${w.branch}`);
+    expect(originHas(w.branch)).toBe(true);
+    expect(git(origin, 'rev-parse', `refs/heads/${w.branch}`)).toBe(theirs);
+  });
+
+  it('--dry-run says would delete origin/<b> (or that there is none) and changes nothing', () => {
+    const w = makeIntent(134);
+    git(repo, 'push', '-q', 'origin', w.branch);
+    const r = ship(['134', '--dry-run']);
+    expect(r.status, out(r)).toBe(0);
+    expect(r.stdout).toContain(`would delete origin/${w.branch}`);
+    expect(originHas(w.branch)).toBe(true);
+    expect(branchExists(w.branch)).toBe(true);
+    git(origin, 'update-ref', '-d', `refs/heads/${w.branch}`);
+    git(repo, 'fetch', '-q', '--prune', 'origin');
+    expect(ship(['134', '--dry-run']).stdout).toContain(`no origin/${w.branch} (as last fetched)`);
   });
 });

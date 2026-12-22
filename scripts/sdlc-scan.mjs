@@ -12,7 +12,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GATE_FIELDS, parseMetadata } from './intent-check-lib.mjs';
-import { artefactOrigins, gateShares, metadataProblems, qualityByRun, parseReviewFields, qualityByTier, sampleDueCommand } from './scan-lib.mjs';
+import { readMaintainersText } from './maintainers-io.mjs';
+import { parseMaintainers } from './maintainers-lib.mjs';
+import { artefactOrigins, gateShares, metadataProblems, qualityByRun, parseReviewFields, qualityByTier, sampledReads, sampleDueCommand } from './scan-lib.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name) => {
@@ -22,6 +24,7 @@ const flag = (name) => {
 const since = flag('--since') ?? isoDaysAgo(365);
 const asJson = args.includes('--json');
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
+const people = parseMaintainers(readMaintainersText(process.cwd())).people;
 
 function isoDaysAgo(n) {
   return new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
@@ -59,7 +62,7 @@ if (existsSync('intents')) {
     const followsUp = typeof meta.follows_up === 'string' ? meta.follows_up : null;
     const merged = typeof meta.merged === 'string' ? meta.merged : null;
     const gates = Object.fromEntries(GATE_FIELDS.map((k) => [k, meta[k]]));
-    intents.push({ dir, id: meta.id, type: meta.type, status: meta.status, files, stamps, review, followsUp, merged, gates });
+    intents.push({ dir, id: meta.id, type: meta.type, status: meta.status, files, stamps, review, followsUp, merged, gates, holder: meta.holder, delivered: meta.delivered });
   }
 }
 // --- `--sample-due`: the sampling rule, nothing else -----------------------
@@ -103,7 +106,7 @@ const isCommit = (hash) => {
     return false; // hash not in this clone
   }
 };
-const problems = metadataProblems(intents, isCommit);
+const problems = metadataProblems(intents, isCommit, people);
 const mergedInWindow = (i) => {
   if (!i.merged || !isCommit(i.merged)) return false;
   return git('show', '-s', '--format=%as', i.merged) >= since;
@@ -162,7 +165,9 @@ if (asJson) {
   for (const [file, o] of Object.entries(r.intents.artefactOrigins)) {
     console.log(`${file}: ${o.skill} by /${file === 'spec.md' ? 'spec' : 'build-plan'} · ${o.hand} hand (old stamp) · ${o.unstamped} unstamped`);
   }
-  for (const rv of r.intents.reviews) console.log(`  review §${rv.id}: verdict ${rv.verdict}, tier ${rv.tier}, round ${rv.round}, sampled ${rv.sampled}, run ${rv.run ?? 'manual'}`);
+  for (const rv of r.intents.reviews) console.log(`  review §${rv.id}: verdict ${rv.verdict}, tier ${rv.tier}, round ${rv.round}, sampled ${rv.sampled}, run ${rv.run ?? 'manual'}, diff-read ${rv.diffRead ?? 'n/a'}, sample-result ${rv.sampleResult ?? 'none'}`);
+  const sr = sampledReads(r.intents.reviews);
+  console.log(`Sampled reads: ${sr.sampled} sampled · ${sr.clean} clean · ${sr.found} found`);
   console.log('\n## Gates recorded (owner / agent)');
   for (const [field, n] of Object.entries(r.gateShares)) console.log(`${field}: ${n.owner} owner · ${n.agent} agent`);
   console.log('\n## Outcome (first-parent commits on main, plan-only commits excluded)');

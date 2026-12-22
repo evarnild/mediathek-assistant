@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseBranch, parseMetadata } from './intent-check-lib.mjs';
 import { blockerState, parseBlockers } from './blockers-lib.mjs';
-import { EVENT_LOG } from './session-lib.mjs';
+import { EVENT_LOG, parseEvents } from './session-lib.mjs';
 
 /** Runs git in `cwd` and returns trimmed stdout. Throws on a non-zero exit. */
 export function git(cwd, ...args) {
@@ -16,6 +16,12 @@ export function git(cwd, ...args) {
 /** The shared log: one file in the git common dir, reachable from every worktree. */
 export function eventLogPath(cwd) {
   return join(resolve(cwd, git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir')), EVENT_LOG);
+}
+
+/** Every event in the shared log, oldest first; none when the log does not exist yet. */
+export function readEvents(cwd) {
+  const logFile = eventLogPath(cwd);
+  return existsSync(logFile) ? parseEvents(readFileSync(logFile, 'utf8')) : [];
 }
 
 /** The main checkout: the first entry `git worktree list` reports. */

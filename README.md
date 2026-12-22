@@ -16,6 +16,7 @@ npm run setup:worktree  # uv sync --locked: the Python environment
 npm run verify        # the one check before a change is done
 npm run check:intent  # does this branch match its intent?
 npm run queue         # every intent by status, generated from metadata.yml
+npm run inbox         # what waits on you, and the words that move it
 uv run mediathek ask "<question>"  # the single-agent baseline: needs ANTHROPIC_API_KEY (--model cheap, --json)
 uv run mediathek plan "<question>" [--json]  # the planner's search briefs for a question: needs ANTHROPIC_API_KEY
 uv run mediathek research "<question>" [--json]  # the plan, one search worker per brief, subtitle readers and a sourced answer in ask's layout: needs ANTHROPIC_API_KEY

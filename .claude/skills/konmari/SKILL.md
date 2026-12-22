@@ -3,7 +3,7 @@ name: konmari
 description: Run the KonMari tidy-up step on one mediathek-assistant intent in its worktree — an Opus agent simplifies the intent's own change without changing behaviour, the coordinator re-checks it, and a failed check discards the tidy-up. Use after a review round reaches attest or escalate, from /auto or by hand. Coordinator only. Invoke as /konmari <id>.
 metadata:
   owner: eric.varnild
-  version: 0.1.0
+  version: 0.5.0
   scope: repository
   status: experimental
   review-tier: reviewed
@@ -78,14 +78,15 @@ of `docs/architecture.md`?
 
 Append (never rewrite) a section to the round's `review.md` holding each step 3
 result marked **Coordinator, re-run**, and the reviewer's read. Commit it as
-`§<id>: konmari check`. The review that clears the branch has then seen the
+`§<id>: konmari check`. At the end the coordinator runs `npm run push-branch -- <id>` to push the
+agent's commits too (the konmari agent itself never pushes). The review that clears the branch has then seen the
 tidy-up, and pass 1 doesn't count the commits in `konmari.md` as refactoring
 mixed in.
 
 `reviewed-commit` does not move. `npm run deliver` and `REVIEW-POLICY.md` →
 "Merging" rule 1 accept, after it, the commits `konmari.md` lists under
-`## Tidied` and `## Reverted`, `konmari.md` itself and the usual `review.md`
-and `metadata.yml` commits, and nothing else. So `konmari.md` is committed in
+`## Tidied` and `## Reverted`, `konmari.md` itself and the usual `review.md`,
+`review-history.md` and `metadata.yml` commits, and nothing else. So `konmari.md` is committed in
 its own commit (`§<id>: konmari record`, only that file), separate from the
 `§<id> konmari:` tidy-up commits: a discard `git revert`s the tidy-up commits
 and must never delete the record.
@@ -111,7 +112,8 @@ Nothing here sends the run back to rework or stops it.
 
 ## Safety
 
-Never run `npm run deliver`; never merge, push, rebase or delete a branch or
-worktree; never record a gate; never write `konmari: skip` (only the owner, or
-an agent on the owner's words in a comment); never raise the lint warning cap; restore mutants by copy; finish with
+Never run `npm run deliver`; never merge, rebase or delete a branch or
+worktree; never push (the coordinator alone runs `npm run push-branch -- <id>` at the end: never forced, never `main`, never another branch); never record a gate; never write `konmari: skip` (only the owner, or
+an agent on the owner's words in a comment); never touch real user
+data; never raise the lint warning cap; restore mutants by copy; finish with
 `git status --short` clean.
