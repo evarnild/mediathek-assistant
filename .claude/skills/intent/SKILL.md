@@ -3,7 +3,7 @@ name: intent
 description: Draft or sharpen a mediathek-assistant intent (intents/<id>-<slug>/intent.md + metadata.yml) for a fix, feature, refactor, adjustment or experiment. Use when starting any new piece of mediathek-assistant work, turning a defect or a review finding into work, or backfilling an intent for a plan that came first. Invoke as /intent --fix|--feature|--refactor|--adjust|--exp <what you have>.
 metadata:
   owner: eric.varnild
-  version: 0.3.0
+  version: 0.5.0
   scope: repository
   status: experimental
   review-tier: reviewed
@@ -17,8 +17,8 @@ user has into an intent good enough to accept. Follow `intents/README.md` →
 "Drafting an artefact" for what the drafting skills share; this file adds
 only what is the intent's own.
 
-Stamp: `<!-- generated-by: mediathek-assistant/intent@0.3.0 -->` as line 1 of
-`intent.md`, and `# generated-by: mediathek-assistant/intent@0.3.0` as line 1 of
+Stamp: `<!-- generated-by: mediathek-assistant/intent@0.5.0 -->` as line 1 of
+`intent.md`, and `# generated-by: mediathek-assistant/intent@0.5.0` as line 1 of
 `metadata.yml`.
 
 ## 1. Settle the type
@@ -69,8 +69,10 @@ draft it", fill the gaps with your best reading and list each one under
    `main`, on every local branch and on disk here, so an id taken on an
    unmerged branch or in an uncommitted draft is not taken twice. Slug:
    short kebab-case.
-2. Create `intents/<id>-<slug>/intent.md` from the template, keeping only
-   this type's question block.
+2. Create `intents/<id>-<slug>/intent.md` from the template with its
+   headings `## Problem`, `## Outcome`, `## Constraints`,
+   `## Type-specific questions` and `## Assumptions I made`, keeping only this
+   type's question block.
 3. Create `metadata.yml` from `intents/_templates/metadata.yml` with:
    - id, slug, type, `status: draft` and the title;
    - `review_tier`: from `REVIEW-POLICY.md`'s path table for the files the
@@ -88,7 +90,12 @@ draft it", fill the gaps with your best reading and list each one under
      faulty line). That key, not `links:`, is how the scan counts follow-ups
      per review tier, so set it only for a real cause.
 
-   **Leave every gate empty.**
+   **Leave every gate empty.** Set `holder:` to this clone's
+   `<handle>@<computer>` (`npm run whoami`; if it fails, leave it empty and
+   say so): it is written on `main` with the drafting commit, never by a
+   branch. Always commit the draft (`intent.md` and `metadata.yml`, with
+   `holder:`) on `main`; do not leave it uncommitted for spawn to carry into
+   a branch.
 4. There is no queue row to add: `npm run queue` is generated from the
    `metadata.yml` you just wrote, and lists the intent under Queued once it
    is committed.
@@ -110,6 +117,7 @@ End with:
 - the folder path;
 - the type, and why;
 - the open assumptions;
-- the next step: "accept by setting `intent_accepted: <date>` in
-  metadata.yml, or say yes and I record it". After that comes `/spec <id>`
+- the next step: "accept by setting `intent_accepted: <stamp>`
+  (`YYYY-MM-DDTHH:MMZ <handle>@<computer>`) in metadata.yml, or say yes and I
+  record it". After that comes `/spec <id>`
   for a feature, or `/build-plan <id>` for a fix or refactor.

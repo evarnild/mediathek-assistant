@@ -10,6 +10,7 @@ import {
   parseGate,
   parseMetadata,
   parseReviewHeader,
+  liveCheckResult,
 } from './intent-check-lib.mjs';
 
 const meta = (over = {}) => ({
@@ -306,6 +307,47 @@ describe('parseReviewHeader', () => {
   });
 });
 
+describe('review header values', () => {
+  const feature = (review) =>
+    base({
+      branch: 'feat/27-drift-log',
+      metadata: meta({ type: 'feature', spec_accepted: '2026-10-07' }),
+      intentFiles: ['intent.md', 'spec.md', 'plan.md', 'metadata.yml', 'review.md'],
+      review,
+    });
+  const errorsFor = (review) => checkChange(feature(review)).errors;
+
+  it('passes diff-read: not-needed and both dash forms of needed', () => {
+    expect(errorsFor({ 'diff-read': 'not-needed' })).toEqual([]);
+    expect(errorsFor({ 'diff-read': 'needed — five hunks across save and undo' })).toEqual([]);
+    expect(errorsFor({ 'diff-read': 'needed - five hunks' })).toEqual([]);
+  });
+
+  it('fails diff-read: needed without a reason, and other values', () => {
+    for (const v of ['needed', 'needed —', 'needed — ', 'needed:why', 'neededx — y', 'yes', 'not-needed — x', '']) {
+      expect(errorsFor({ 'diff-read': v }).join(), v).toMatch(/review\.md: diff-read:.*not-needed.*needed — <reason>/);
+    }
+  });
+
+  it('passes a report with no diff-read or sample-result line (old reports)', () => {
+    expect(errorsFor({ verdict: 'attest' })).toEqual([]);
+    expect(errorsFor(null)).toEqual([]);
+  });
+
+  it('accepts sample-result: clean and found — <what>, and fails other values', () => {
+    expect(errorsFor({ 'sample-result': 'clean' })).toEqual([]);
+    expect(errorsFor({ 'sample-result': 'found — §105' })).toEqual([]);
+    for (const v of ['', 'ok', 'found', 'found — ', 'clean — fine', 'needed — x']) {
+      expect(errorsFor({ 'sample-result': v }).join(), v).toMatch(/sample-result:.*clean.*found — <what>/);
+    }
+  });
+
+  it('does not accept the two lists swapped', () => {
+    expect(errorsFor({ 'diff-read': 'clean' })).toHaveLength(1);
+    expect(errorsFor({ 'sample-result': 'not-needed' })).toHaveLength(1);
+  });
+});
+
 describe('live checks', () => {
   const featureMeta = (over = {}) =>
     meta({ type: 'feature', spec_accepted: '2026-10-07', ...over });
@@ -412,6 +454,12 @@ describe('auto fields', () => {
     expect(parseAuto({ auto_authorized: value }).authorized.state).toBe('malformed');
   });
 
+  it("auto_authorized recorded by a /drain carries its comment and parses as recorded", () => {
+    const text = 'id: 9\nauto_authorized: 2026-12-20 by-agent    # owner: "/drain"\nauto_round: 1\nauto_stopped: live check owed\n';
+    expect(parseAuto(parseMetadata(text))).toMatchObject({ authorized: { state: 'recorded', date: '2026-12-20', by: 'agent' }, round: 1, stopped: 'live check owed' });
+    expect(parseMetadata('plan_approved: 2026-12-20 by-agent    # owner: "/drain 9"\n').plan_approved).toBe('2026-12-20 by-agent');
+  });
+
   it('T1: parseAuto reads the round and the reason', () => {
     expect(parseAuto({ auto_round: '2', auto_stopped: 'live check owed' })).toMatchObject({ round: 2, stopped: 'live check owed' });
     expect(parseAuto({ auto_round: [], auto_stopped: [] })).toMatchObject({ round: null, stopped: null });
@@ -419,7 +467,7 @@ describe('auto fields', () => {
 
   it('T2: a malformed auto_authorized is an error naming the field', () => {
     const r = withAuto({ auto_authorized: 'yes' });
-    expect(r.errors.join('\n')).toMatch(/auto_authorized must be empty, a YYYY-MM-DD date/);
+    expect(r.errors.join('\n')).toMatch(/auto_authorized must be empty, YYYY-MM-DDTHH:MMZ <handle>@<computer>/);
     expect(withAuto({ auto_authorized: '2026-10-24 by-agent' }).errors).toEqual([]);
   });
 
@@ -477,7 +525,7 @@ describe('checkChange and blocked_by', () => {
   });
 });
 
-describe('konmari key (§61 AC8)', () => {
+describe('konmari key', () => {
   const withKonmari = (value) => checkChange(base({ metadata: meta({ konmari: value }) }));
 
   each([['skip'], [[]]])('accepts %j', (value) => {
@@ -493,5 +541,28 @@ describe('konmari key (§61 AC8)', () => {
 
   each(['maybe', 'Skip', 'no', 'true', '2026-11-06'])('rejects %j', (value) => {
     expect(withKonmari(value).errors.join('\n')).toMatch(/konmari must be empty or "skip"/);
+  });
+});
+
+describe('liveCheckResult', () => {
+  const doc = (live, history = '') =>
+    ['verdict: attest', 'live-check: owed', '', '## Findings', '- x', '', '## Live check', ...live, '', '## Next', 'result: fail', history].join('\n');
+  it('reads result: with or without the bullet', () => {
+    expect(liveCheckResult(doc(['- owed: rule 1', 'result: pass']))).toBe('pass');
+    expect(liveCheckResult(doc(['- result: pass pending owner']))).toBe('pass pending owner');
+    expect(liveCheckResult(doc(['result: fail']))).toBe('fail');
+  });
+  it('is null with no section, no result line or an unknown value', () => {
+    expect(liveCheckResult('verdict: attest\n## Findings\nresult: pass\n')).toBeNull();
+    expect(liveCheckResult(doc(['- owed: rule 1']))).toBeNull();
+    expect(liveCheckResult(doc(['result: maybe']))).toBeNull();
+  });
+  it('reads a result under a subheading of the section', () => {
+    expect(liveCheckResult(doc(['### Result', '- result: pass pending owner']))).toBe('pass pending owner');
+  });
+  it('reads only the current round', () => {
+    const history = '# Round 1 (history)\n## Live check\n- result: pass\n';
+    expect(liveCheckResult(doc(['- owed: x'], history))).toBeNull();
+    expect(liveCheckResult(doc(['result: fail'], history))).toBe('fail');
   });
 });

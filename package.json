@@ -7,12 +7,16 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "test:kit": "node --test \"scripts/*.test.mjs\"",
+    "whoami": "node scripts/whoami.mjs",
+    "hold": "node scripts/hold.mjs",
+    "push-branch": "node scripts/push-branch.mjs",
     "check:intent": "node scripts/check-intent.mjs",
     "size:baseline": "node scripts/size-budget.mjs",
     "sdlc:scan": "node scripts/sdlc-scan.mjs",
-    "queue": "node scripts/queue.mjs",
     "spawn": "node scripts/spawn-intent.mjs",
     "sessions": "node scripts/sessions.mjs",
+    "queue": "node scripts/queue.mjs",
+    "inbox": "node scripts/inbox.mjs",
     "deliver": "node scripts/deliver.mjs",
     "verify": "npm run test:kit"
   }

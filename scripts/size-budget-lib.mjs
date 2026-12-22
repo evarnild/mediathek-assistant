@@ -6,7 +6,7 @@
 
 /** The file-length limit (keep it equal to the linter's max-lines, once there is one). */
 export const LIMIT = 500;
-/** The most a ceiling may rise, or a new entry sit over LIMIT, per intent (B9). */
+/** The most a ceiling may rise, or a new entry sit over LIMIT, per intent. */
 export const ALLOWANCE = 50;
 
 /**
@@ -59,7 +59,7 @@ const BUDGET_RE = /^[\s>*-]*budget:\s+`?([^\s`]+)`?\s+\+(\d+):\s*(\S.*?)\s*$/;
 
 /**
  * `budget: <path> +<n>: <reason>` lines from the plan's `## Where this goes`
- * section only (B10); the same text elsewhere in the plan is ignored.
+ * section only; the same text elsewhere in the plan is ignored.
  */
 export function budgetLines(planText) {
   const out = [];
@@ -77,7 +77,7 @@ export function budgetLines(planText) {
 }
 
 /**
- * B8's five failures.
+ * The five failures.
  *
  * @param {object} input
  * @param {Record<string, number>} input.measured    lines of every budgeted file now present

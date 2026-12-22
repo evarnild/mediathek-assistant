@@ -13,6 +13,7 @@ and `npm run queue` for what is queued.
 npm run verify        # the one check before a change is done
 npm run check:intent  # does this branch match its intent?
 npm run queue         # every intent by status, generated from metadata.yml
+npm run inbox         # what waits on you, and the words that move it
 ```
 
 The kit needs Node ≥ 22 and nothing else.

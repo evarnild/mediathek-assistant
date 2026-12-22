@@ -1,0 +1,9 @@
+# Who the maintainers are. One item per git email:
+#   <handle>    sha256:<hash of the lowercased git user.email>    <computer>[,<computer>...]
+# Handles and computer labels are [a-z0-9-]+. The email itself is never written
+# here (the repo may be public). The hash is not secret, only not an address: a known
+# address can be checked against it. To add yourself or a computer, run
+# `npm run whoami -- --hash` in the clone and paste the line it prints.
+# Each clone sets its own label once: git config mediathek-assistant.computer <label>
+maintainers:
+  - eric-varnild    sha256:a8bec2f5a1cd2a4c4cd33db300557bd2934223927945a70f4bb9e0ac2a849bf1    laptop-ddhcbne9

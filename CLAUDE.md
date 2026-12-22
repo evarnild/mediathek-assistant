@@ -19,7 +19,11 @@ npm run verify        # THE check before a change is done (today: the kit's own 
 npm run check:intent  # does this branch's change match its intent? (intents/README.md)
 npm run size:baseline  # measure the size budget; --write rewrites scripts/size-baseline.json (a shrinking change runs it)
 npm run sdlc:scan     # the evidence behind docs/sdlc-grid.md
+npm run whoami        # who this clone is: <handle>@<computer> (maintainers.yml + git config mediathek-assistant.computer); -- --hash prints this clone's line to add
 npm run queue         # the intent queue, generated from metadata.yml (--next-id, --json); nobody edits it
+npm run inbox         # everything that waits on a maintainer, ranked, with the words that move it (--json)
+npm run hold -- <id>  # take an intent over (its holder, on main and on its branch); -- --check only reports (intents/README.md, "The holder")
+npm run push-branch -- <id>  # push the intent's own branch to origin: never forced, never main, never another branch; the one push an agent may make
 npm run spawn -- <id> # parallel session for an intent (see "Parallel sessions")
 npm run sessions      # what every worktree/session is doing (--json for data, --log for the event tail)
 npm run deliver -- <id>  # merge a reviewed intent, bookkeep, push, remove worktree and branch (the /deliver skill)
@@ -44,42 +48,62 @@ rules below or with `intents/README.md` and `REVIEW-POLICY.md`, those win.
   branch naming (`feat/2-…`, `fix/2-…`).
 - No code before the plan's gate is recorded in `metadata.yml`.
 - `/intent` drafts an intent, `/spec` a feature's spec, `/build-plan` a
-  plan, `/review` runs `REVIEW-POLICY.md` and writes `review.md`, `/grid`
+  plan, `/review` runs `REVIEW-POLICY.md` and writes `review.md`,
+  `/live-check` runs an owed live check with a fresh agent, `/grid`
   refreshes `docs/sdlc-grid.md`, `/spawn` and `/sessions` run parallel work
   (below), `/konmari <id>` tidies a reviewed change before the live check,
-  and `/deliver <id>` merges a reviewed intent when the owner asks
+  `/drain` (coordinator only) runs `/auto`'s steps for every intent that can
+  move, and `/deliver <id>` merges a reviewed intent when a maintainer asks
   (`REVIEW-POLICY.md` → "Merging").
 - The `mediathek-assistant-implementer` agent builds an approved plan, and the
-  `mediathek-assistant-reviewer` agent does the adversarial passes for `/review`.
+  `mediathek-assistant-reviewer` agent does the adversarial passes for `/review`, and the
+  `mediathek-assistant-live-checker` agent runs an owed live check.
 - `/auto <id>` (coordinator only) carries one accepted intent through the
-  steps above: spec (a feature stops once, for the owner's `spec_accepted`),
+  steps above: spec (a feature stops once, for the maintainer's `spec_accepted`),
   plan, spawn, implement, review, and rework, for at most three review
-  rounds. The owner's `/auto <id>` is a request to record that intent's
+  rounds. The maintainer's `/auto <id>` is a request to record that intent's
   `plan_approved` and nothing else (`intents/README.md` → "Who edits what").
-  It stops for the owner's questions, a "Needs decision:" finding, an
-  `escalate` verdict (the owner reads the diff; the next `/auto <id>` goes
-  on), a spec or plan amendment, running out of rounds, the live check, a
-  CRITICAL finding, any red it cannot trace, a re-check mismatch, a plan
-  that exists unapproved, a ship dry-run that is blocked, a worktree held by
-  another session, a fourth open session or an agent error, and ends at
-  "ready: `/deliver <id>`". It never ships, and never records `spec_accepted`
-  or `live_checked` without the owner's yes; the `/auto` authorisation
-  covers neither. A stop shows in `npm run sessions` as
-  `auto · r<n> · <reason>`.
-- An agent records a gate (`metadata.yml`) only on the owner's request in
-  the current conversation, with `by-agent` after the date; a subagent never
-  does (`intents/README.md` → "Who edits what").
+  It stops for the maintainer's questions, a "Needs decision:" finding, an
+  `escalate` verdict whose report says `diff-read: needed` (the maintainer reads
+  the diff; the next `/auto <id>` goes on), a spec or plan amendment, running out of rounds, the live check, a
+  CRITICAL finding, any red it cannot trace, a re-check mismatch or a live check mismatch, a plan that exists unapproved, an open `blocked_by`
+  blocker or a broken record (before it spawns), a ship dry-run that
+  is blocked, a worktree held by another session, a fourth open session or an
+  agent error, and ends at "ready:
+  `/deliver <id>`"; it never ships, and never records `spec_accepted` or
+  `live_checked` without the maintainer's yes; the `/auto` authorisation covers neither. A stop shows in `npm run sessions` as `auto · r<n> · <reason>`.
+  A maintainer's `/drain` (or `/drain <id> …`) message is the same request for each intent whose `intent_accepted` is recorded and which is not merged at that message (narrowed to the ids the message names, if any): `auto_authorized` and `plan_approved`, that run only, recorded as `# <who>: "<the message>"`. An intent accepted later needs a new `/drain`. `/drain` (`.claude/skills/drain/SKILL.md`, coordinator only) runs `/auto`'s steps for every intent that can move, at most three runs and one heavy step at a time, and ends with `npm run inbox`: every stop that waits on a maintainer, with the words that move it. It leaves out an intent another person holds.
+- An agent records a gate (`metadata.yml`) only on a maintainer's request in
+  the current conversation, as `YYYY-MM-DDTHH:MMZ by-agent <handle>@<computer>`
+  (the person is `npm run whoami`, never taken from a message); a subagent never
+  does (`intents/README.md` → "Who edits what"). Old `YYYY-MM-DD` and
+  `YYYY-MM-DD by-agent` values stay valid. Each intent has a `holder:` on
+  `main`; `/spawn` and `/auto` refuse one another person holds (`npm run hold`).
 - Merges into `main` are local. An agent merges, pushes, deletes a branch
-  or removes a worktree only when the owner explicitly asks for that action
+  or removes a worktree only when a maintainer explicitly asks for that action
   in the current conversation, never on its own initiative, and only after
-  the preconditions in `REVIEW-POLICY.md` → "Merging".
+  the preconditions in `REVIEW-POLICY.md` → "Merging". One exception:
+  an agent may push the intent's own branch through `npm run push-branch -- <id>`
+  (never forced, never `main`, never another branch, never a raw `git push`).
+  Three callers push, nobody else: `npm run spawn` once the worktree exists; the
+  coordinator after each commit it makes on an intent branch (`/auto`'s run
+  start, round starts, `review.md`, stops and the ship stop; `/review`'s and
+  `/live-check`'s commits; the end of `/konmari`); and the implementer after
+  each `## Progress` commit and its `in-review` commit. The reviewer, live
+  checker and KonMari agents push nothing. A `rejected` or `refused` push stops
+  the caller; `origin not reached` and `skipped` (no remote named `origin`) do
+  not.
 - **Never `git checkout` a branch in the main checkout.** It belongs to the
   coordinator session. Implementers and reviewers work in their own
   worktrees.
 - A change owes a **live check** when `REVIEW-POLICY.md` → "Live checks"
-  says so. The owner runs it; `live_checked: <date>` is recorded, by the
-  owner or by an agent on their request, before the merge. An agent's own
-  run is evidence, never that gate.
+  says so. A fresh `mediathek-assistant-live-checker` agent runs the steps
+  (`/live-check <id>`, which `/auto` calls) and records evidence on a private
+  page; a maintainer approves it. `live_checked: <stamp>` means "I read the
+  live-check result, did the owner-only steps, and approve it", and is
+  recorded, by that maintainer or by an agent on their request, before the
+  merge. The agent's run is the check's evidence; the maintainer's approval
+  is the gate.
 
 ## Parallel sessions
 
@@ -108,8 +132,18 @@ npm run sessions -- --log 30    # the raw event tail
   shows as `needs you`. Claude Code's idle "waiting for your input"
   reminder shows as `idle`, but never hides a prompt still waiting on you:
   only your next prompt, the turn ending or the session ending clears it.
-- **Only the coordinator** runs `/spawn`, `/sessions`, `/review` and
-  `/auto`, and sends "main moved, rebase" notices. The owner merges (or
+- **Branches are pushed while in progress.** An intent's own branch is on
+  `origin` after spawn and after each coordinator write and implementer phase
+  (`npm run push-branch -- <id>`, above). `npm run queue` and `npm run sessions`
+  run `git fetch --prune origin` first (15 s cap; `--no-fetch` skips) and read
+  `origin/<b>` beside the local branch: each intent shows its holder, `here` or
+  `elsewhere`, and `unpushed`, `behind origin`, `diverged` or `stale`; the other
+  computer's intents appear as `elsewhere` rows with no session detail. `/spawn`,
+  `/auto` and `push-branch` refuse an intent held
+  elsewhere (`npm run hold -- <id>` takes it over, through the branch).
+  `npm run deliver` also deletes `origin/<b>`.
+- **Only the coordinator** runs `/spawn`, `/sessions`, `/review`,
+  `/live-check`, `/auto` and `/drain`, and sends "main moved, rebase" notices. A maintainer merges (or
   asks the coordinator to, per "Merging"), one branch at a time, running
   `npm run verify` on `main` after each merge.
 - **A spawned session** works only on its branch and its intent. Its
@@ -129,7 +163,8 @@ npm run sessions -- --log 30    # the raw event tail
   the coordinator's row reflects only the coordinator's own session.
   Progress shows in the worktree's `status`, `dirty` and `ahead` columns
   (the implementer commits early), and `in-review` means it finished.
-- Keep it to about three intent sessions (or launched implementers) at
+- Who the maintainers are is `maintainers.yml`; this clone's person is
+  `npm run whoami`. Keep it to about three intent sessions (or launched implementers) at
   once. Merges and reviews are serial, so more sessions mostly add rebases.
 - Spawned worktrees live outside the repo on purpose, so the project's
   tools never pick up a nested checkout. Each worktree installs its own

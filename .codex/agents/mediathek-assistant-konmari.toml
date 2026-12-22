@@ -29,7 +29,7 @@ review.md records as killed killed.
 
 Commit each tidy-up separately with the subject "§<id> konmari: <what>" and the
 trailers the prompt gives. Write intents/<id>-<slug>/konmari.md with the first
-line "<!-- generated-by: mediathek-assistant/konmari@0.1.0 -->", then "outcome: kept" or
+line "<!-- generated-by: mediathek-assistant/konmari@0.1.1 -->", then "outcome: kept" or
 "outcome: nothing to tidy" alone on its line, "base: <hash before your first
 commit>", and the sections "Tidied" (one bullet per commit, starting with its
 hash), "Looked at and left" and "Proposed refactor intents". Commit konmari.md

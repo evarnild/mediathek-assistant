@@ -15,6 +15,9 @@ import { dirname, join, resolve } from 'node:path';
 import { appendEvent, git, mainCheckout, readBlockers, readIntentMetadata, readIntentMetadataFromBranch } from './session-io.mjs';
 import { branchFor, parseWorktreeList, pathKey, portFor, sessionBrief, worktreePathFor } from './session-lib.mjs';
 import { parseBranch } from './intent-check-lib.mjs';
+import { commitHolder, mainIntent } from './holder-io.mjs';
+import { bringToOrigin, describeBranch, fetchOrigin, hasOrigin, intentRefs, runPushBranch, verdictHere } from './branch-copy-io.mjs';
+import { whoami } from './maintainers-io.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -121,21 +124,65 @@ function refuseIfBlocked(root, metadata) {
   if (problems.length) fail(`§${id} has a broken blocked_by record: ${problems[0]}`);
 }
 
+/**
+ * Refuses (before anything is created) an intent
+ * another <handle>@<computer> holds, as this computer sees it (the branch on
+ * origin included, so a handover made on the other computer counts). An empty
+ * holder is taken by this clone with a commit on main first, so the branch
+ * inherits it. An intent main has no folder for (drafted on a branch only,
+ * or pushed from elsewhere) has no main copy to hold: warned, skipped.
+ */
+function claimHolder(root, seen, branch) {
+  const intent = mainIntent(root, id);
+  if (!intent && !seen) return console.warn(`spawn: main has no intents/${id}-*/ folder, so the holder is not recorded. Commit the intent on main first.`);
+  const me = whoami(root);
+  if (!me.ok) fail(me.error);
+  const verdict = verdictHere(root, id, seen, me.who);
+  if (verdict.state === 'other') fail(verdict.message);
+  if (seen?.pick?.note === 'diverged') {
+    fail(`${branch} and origin/${branch} have diverged; nothing was created or changed. Look: git log ${branch}..origin/${branch} and git log origin/${branch}..${branch}; decide which to keep (nothing is forced).`);
+  }
+  if (verdict.state !== 'free') return;
+  if (!intent) return console.warn(`spawn: main has no intents/${id}-*/ folder, so the holder is not recorded. Commit the intent on main first.`);
+  const trailers = args.flatMap((a, i) => (args[i - 1] === '--trailer' ? [a] : []));
+  const done = commitHolder(root, id, intent, me.who, trailers);
+  if (done.ok) console.log(`§${id} is now held by ${me.who} (${done.hash} on main, not pushed).`);
+  else console.warn(`spawn: the holder was not recorded: ${done.why}.`);
+}
+
+/** once the worktree exists, push the branch (a failure is reported; the worktree is kept). */
+function pushBranch(root) {
+  if (!hasOrigin(root)) return;
+  const r = runPushBranch(root, id);
+  const text = `${r.stdout}${r.stderr}`.trim();
+  if (r.status === 0) console.log(text);
+  else console.warn(`spawn: the branch was not pushed (the worktree is kept). ${text}`);
+}
+
 function spawn() {
   const root = mainCheckout(process.cwd());
   const existing = worktreeFor(root, id);
   if (existing) fail(`§${id} already has a worktree at ${existing.path} (${existing.branch}). See npm run sessions.`);
-  const found = readIntentMetadata(root, id) ?? readIntentMetadataFromBranch(root, id);
+  // Fetch first (a failure is a warning); origin's copy may be the only one here.
+  const fetched = fetchOrigin(root);
+  if (fetched.line) console.warn(`spawn: ${fetched.line}`);
+  const me = whoami(root);
+  const seen = describeBranch(root, id, intentRefs(root).get(id), { me: me.ok ? me.who : null });
+  const found = readIntentMetadata(root, id) ?? readIntentMetadataFromBranch(root, id) ?? (seen && !seen.conflict && seen.metadata ? { dir: seen.dir, metadata: seen.metadata } : null);
   if (!found) fail(`no intents/${id}-*/metadata.yml in ${root} or on any local branch for §${id}. Draft it with /intent first.`);
   const { dir, metadata } = found;
   refuseIfBlocked(root, metadata);
   const path = worktreePathFor(root, id, metadata.slug);
   if (existsSync(path)) fail(`${path} already exists. See npm run sessions.`);
   const branch = branchFor({ type: metadata.type, id, slug: metadata.slug });
+  claimHolder(root, seen && !seen.conflict ? seen : null, branch);
+  const moved = bringToOrigin(root, branch);
+  if (moved.state === 'dirty') fail(`${branch} is checked out at ${moved.path} with uncommitted changes, so it cannot be brought to origin/${branch}. Commit or stash there first.`);
   const port = portFor(id);
 
   if (branchExists(root, branch)) git(root, 'worktree', 'add', path, branch);
   else git(root, 'worktree', 'add', '-b', branch, path, option('--base', 'main'));
+  pushBranch(root);
   carryIntentFolder(root, dir, path);
   ignoreBrief(path);
   writeFileSync(

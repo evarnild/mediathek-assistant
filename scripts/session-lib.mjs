@@ -202,7 +202,7 @@ export function metadataColumns(metadata) {
 }
 
 /** Same rule as check-intent: both forms of a dated gate count (parseGate). */
-function isRecorded(v) {
+export function isRecorded(v) {
   return parseGate(v).state === 'recorded';
 }
 
@@ -211,6 +211,7 @@ const STATE_ORDER = ['needs you', 'idle', 'working', 'started', 'not started', '
 
 export function sortRows(rows) {
   const rank = (r) => {
+    if (r.kind === 'elsewhere') return STATE_ORDER.length + 1; // the other computer's intents come last
     const i = STATE_ORDER.indexOf(r.session.state);
     return i < 0 ? STATE_ORDER.length : i;
   };
@@ -218,11 +219,35 @@ export function sortRows(rows) {
 }
 
 /**
+ * The row for an intent whose holder is the other computer and that has no
+ * worktree here: read from `origin/<b>` alone. It has no path,
+ * port or dirty count, and no session detail: nothing of the other computer's
+ * event log is ever known here.
+ */
+export function elsewhereRow({ id, branch, metadata, ahead, behind, holder, staleDays }) {
+  return {
+    kind: 'elsewhere',
+    id,
+    branch: `origin/${branch}`,
+    path: null,
+    ...metadataColumns(metadata),
+    ahead,
+    behind,
+    dirty: null,
+    port: null,
+    pushed: null,
+    holder,
+    staleDays: staleDays ?? null,
+    session: { state: `elsewhere (${holder})`, since: null, detail: '' },
+  };
+}
+
+/**
  * Renders the coordinator's table. Each row:
- * `{id, branch, path, status, gates, auto, ahead, behind, dirty, session:{state,since,detail}, port}`.
+ * `{id, branch, path, status, gates, auto, ahead, behind, pushed, holder, dirty, session:{state,since,detail}, port}`.
  */
 export function formatStatusTable(rows, now) {
-  const header = ['§', 'branch', 'status', 'gates', 'auto', '±main', 'dirty', 'session', 'port'];
+  const header = ['§', 'branch', 'status', 'gates', 'auto', '±main', 'pushed', 'dirty', 'session', 'holder', 'port'];
   const body = sortRows(rows).map((r) => [
     r.id ? `§${r.id}` : '—',
     r.branch ?? '(detached)',
@@ -230,8 +255,10 @@ export function formatStatusTable(rows, now) {
     r.gates ?? '',
     r.auto ?? '',
     r.ahead == null ? '' : `+${r.ahead}/-${r.behind}`,
+    r.pushed ?? '',
     r.dirty ? String(r.dirty) : '',
-    describeSession(r.session, now),
+    describeSession(r.session, now) + (r.staleDays ? ` stale ${r.staleDays}d` : ''),
+    r.holder ?? '',
     r.port ? String(r.port) : '',
   ]);
   const widths = header.map((h, i) => Math.max(h.length, ...body.map((row) => row[i].length)));
@@ -251,6 +278,7 @@ export function formatStatusTable(rows, now) {
  */
 export function sessionsData(rows, now) {
   return sortRows(rows).map((r) => ({
+    kind: r.kind ?? 'worktree',
     id: r.id ?? null,
     branch: r.branch ?? null,
     path: r.path ?? null,
@@ -259,6 +287,9 @@ export function sessionsData(rows, now) {
     auto: r.auto ?? '',
     ahead: r.ahead ?? null,
     behind: r.behind ?? null,
+    pushed: r.pushed ?? null,
+    holder: r.holder ?? null,
+    staleDays: r.staleDays ?? null,
     dirty: r.dirty ?? null,
     port: r.port ?? null,
     session: {
@@ -310,7 +341,9 @@ export function sessionBrief({ id, slug, type, branch, intentDir, port, coordina
   your type needs are recorded. If they are missing, draft the missing
   artefact and stop for the owner.
 - **Nobody edits the queue**: \`npm run queue\` generates it from \`metadata.yml\`.
-- **Do not merge into \`main\`** and do not rebase other branches.
+- **Do not merge into \`main\`** and do not rebase other branches. Never push, except this
+  intent's own branch through \`npm run push-branch -- ${id}\`: never forced, never \`main\`, never another branch;
+  never a raw \`git push\` (after each \`## Progress\` commit and after the \`in-review\` commit).
 - When \`npm run verify\` is green and the work is done, set \`status: in-review\` in
   \`metadata.yml\`, commit, and say so. The coordinator runs \`/review\` and the owner merges.
 - If you are told \`main\` moved, rebase this branch on it and re-run \`npm run verify\`.

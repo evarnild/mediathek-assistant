@@ -3,7 +3,8 @@
 // of git/fs calls so it can be unit-tested; see queue-lib.test.mjs. The git
 // half is queue.mjs.
 import { findCycles, isMerged, openChain, parseBlockers } from './blockers-lib.mjs';
-import { autoSummary, gateSummary } from './session-lib.mjs';
+import { autoSummary, gateSummary, isRecorded } from './session-lib.mjs';
+import { holderParts } from './branch-copy-lib.mjs';
 
 /** Status → the group it is listed under. Anything else lands in `other`. */
 export const GROUP_OF_STATUS = {
@@ -113,6 +114,8 @@ export function queueLine(entry, blocked = '') {
   const auto = autoSummary(m);
   if (auto) parts.push(auto);
   if (blocked) parts.push(blocked);
+  // who holds it and where it stands against origin; a finished intent has nothing to hand over
+  if (!TERMINAL_STATUSES.includes(m.status)) parts.push(...holderParts(entry));
   parts.push(entry.source);
   if (m.status === 'done' && m.merged) parts.push(m.merged);
   return parts.join('  ');
@@ -122,6 +125,7 @@ export function queueLine(entry, blocked = '') {
 export function formatQueue(entries, { knownIds = [] } = {}) {
   const groups = groupIntents(entries);
   const report = blockerReport(entries, knownIds);
+  report.problems.push(...entries.flatMap((e) => e.problems ?? []));
   const line = (e) => queueLine(e, blockedText(report.byId[String(Number(e.id))]));
   const blocks = [];
   GROUPS.forEach(([key, heading], i) => {
@@ -137,20 +141,26 @@ export function formatQueue(entries, { knownIds = [] } = {}) {
 export function queueData(entries, { knownIds = [] } = {}) {
   const groups = groupIntents(entries);
   const report = blockerReport(entries, knownIds);
+  report.problems.push(...entries.flatMap((e) => e.problems ?? []));
   const flat = (e) => {
     const info = report.byId[String(Number(e.id))];
     return {
-    id: Number(e.id),
-    slug: e.metadata.slug ?? null,
-    title: e.metadata.title ?? null,
-    type: e.metadata.type ?? null,
-    status: e.metadata.status ?? null,
-    gates: gateSummary(e.metadata),
-    auto: autoSummary(e.metadata),
-    source: e.source,
-    merged: e.metadata.status === 'done' ? e.metadata.merged || null : null,
-    blocked_by: (info?.items ?? []).map((it) => ({ id: Number(it.id), reason: it.reason })),
-    blocked_by_open: info ? [...info.direct, ...info.further].map(Number) : [],
+      id: Number(e.id),
+      slug: e.metadata.slug ?? null,
+      title: e.metadata.title ?? null,
+      type: e.metadata.type ?? null,
+      status: e.metadata.status ?? null,
+      gates: gateSummary(e.metadata),
+      live_checked: isRecorded(e.metadata.live_checked),
+      auto: autoSummary(e.metadata),
+      source: e.source,
+      holder: e.holder ?? null,
+      where: e.where ?? null,
+      remote: e.remote ?? null,
+      staleDays: e.staleDays ?? null,
+      merged: e.metadata.status === 'done' ? e.metadata.merged || null : null,
+      blocked_by: (info?.items ?? []).map((it) => ({ id: Number(it.id), reason: it.reason })),
+      blocked_by_open: info ? [...info.direct, ...info.further].map(Number) : [],
     };
   };
   const out = Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, v.map(flat)]));

@@ -3,6 +3,7 @@
 // intent-check-lib.test.mjs. The rules it encodes are written down for
 // humans in intents/README.md — change both together.
 import { parseBlockers } from './blockers-lib.mjs';
+import { isKnownPerson, parseNamedStamp } from './maintainers-lib.mjs';
 
 /** Branch prefix → intent type. */
 export const PREFIX_TO_TYPE = {
@@ -92,24 +93,51 @@ export const GATE_FIELDS = ['intent_accepted', 'spec_accepted', 'plan_approved',
 const GATE_RE = /^(\d{4}-\d{2}-\d{2})( by-agent)?$/;
 
 /**
- * Reads one gate value. Empty (absent, `[]`) is not recorded; a bare date was
- * written by the owner; `<date> by-agent` was written by an agent on the
- * owner's request (intents/README.md → "Who edits what"); anything else
- * (TBD, yes, ~, a date plus another token) is malformed, never "not recorded".
+ * Reads one gate value. Empty (absent, `[]`) is not recorded. Four forms are
+ * recorded: `YYYY-MM-DD` (the original owner), `YYYY-MM-DD
+ * by-agent`, `YYYY-MM-DDTHH:MMZ <handle>@<computer>` (the person wrote it) and
+ * `YYYY-MM-DDTHH:MMZ by-agent <handle>@<computer>` (an agent, on that person's
+ * words). With `people` (the parsed maintainers list) a named person missing
+ * from it is malformed. Anything else (TBD, yes, ~, seconds, no `Z`, `by-agent`
+ * plus a time and no person) is malformed, never "not recorded".
  *
- * @returns {{state:'empty'}|{state:'recorded',date:string,by:'owner'|'agent'}|{state:'malformed',value:unknown}}
+ * @returns {{state:'empty'}|{state:'recorded',date:string,by:'owner'|'agent',time?:string,who?:string}|{state:'malformed',value:unknown,reason?:string}}
  */
-export function parseGate(value) {
+export function parseGate(value, people = null) {
   if (value === undefined || (Array.isArray(value) && value.length === 0)) return { state: 'empty' };
   const m = typeof value === 'string' ? GATE_RE.exec(value) : null;
-  if (!m) return { state: 'malformed', value };
-  return { state: 'recorded', date: m[1], by: m[2] ? 'agent' : 'owner' };
+  if (m) return { state: 'recorded', date: m[1], by: m[2] ? 'agent' : 'owner' };
+  const named = parseNamedStamp(value);
+  if (!named) return { state: 'malformed', value };
+  if (people && !isKnownPerson(people, named.who)) {
+    return { state: 'malformed', value, reason: `${named.who} is not in maintainers.yml` };
+  }
+  return { state: 'recorded', date: named.date, time: named.stamp.slice(11, 16), by: named.by, who: named.who };
+}
+
+/** A named field left unset: absent, `''` or the empty `[]`. */
+const isUnset = (value) => value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
+
+/** `holder:` is empty or a `<handle>@<computer>` in the list (when a list is given). */
+export function holderProblem(value, people = null) {
+  if (isUnset(value)) return null;
+  if (typeof value !== 'string' || !/^[a-z0-9-]+@[a-z0-9-]+$/.test(value)) return 'must be empty or <handle>@<computer>';
+  if (people && !isKnownPerson(people, value)) return `${value} is not in maintainers.yml`;
+  return null;
+}
+
+/** `delivered:` is empty or the self-written stamp of the person who asked for the delivery. */
+export function deliveredProblem(value, people = null) {
+  if (isUnset(value)) return null;
+  const g = parseGate(value, people);
+  if (g.state !== 'recorded' || !g.who || g.by !== 'owner') return 'must be empty or YYYY-MM-DDTHH:MMZ <handle>@<computer>';
+  return null;
 }
 
 /**
  * Auto-mode fields (intents/README.md → "Who edits what").
- * `auto_authorized` reuses the gate grammar (a date, or a date plus
- * "by-agent") and is NOT a gate: nothing waits on it. `auto_round` is the
+ * `auto_authorized` takes a date, `<date> by-agent`, or a named stamp
+ * (`YYYY-MM-DDTHH:MMZ by-agent <who>`) and is NOT a gate: nothing waits on it. `auto_round` is the
  * review round a stopped run is in (1 to 3, the cap); `auto_stopped` is the
  * reason, written without " #" because stripComment would cut it there.
  */
@@ -123,14 +151,14 @@ const ROUND_RE = /^[1-9]\d*$/;
 /**
  * @returns {{authorized: ReturnType<typeof parseGate>, round: number|null, stopped: string|null}}
  */
-export function parseAuto(metadata) {
+export function parseAuto(metadata, people = null) {
   const m = metadata ?? {};
   const rawRound = m.auto_round;
   const hasRound = typeof rawRound === 'string' && rawRound !== '';
   const roundOk = hasRound && ROUND_RE.test(rawRound);
   const stopped = typeof m.auto_stopped === 'string' && m.auto_stopped !== '' ? m.auto_stopped : null;
   return {
-    authorized: parseGate(m.auto_authorized),
+    authorized: parseGate(m.auto_authorized, people),
     round: roundOk ? Number(rawRound) : null,
     stopped,
   };
@@ -174,7 +202,7 @@ const isSource = (p) => !isIntentArtefact(p) && !p.startsWith('docs/') && !p.end
  *   errors block the change; routes say the declared type does not fit what
  *   arrived (the change should take the fuller path); notes are informational.
  */
-export function checkChange({ branch, metadata, intentDir, intentFiles, diff, review = null, blockers = [] }) {
+export function checkChange({ branch, metadata, intentDir, intentFiles, diff, review = null, blockers = [], maintainers = null }) {
   const errors = [];
   const routes = [];
   const notes = [];
@@ -207,26 +235,25 @@ export function checkChange({ branch, metadata, intentDir, intentFiles, diff, re
   }
   const touchesSource = diff.some((d) => isSource(d.path));
   for (const gate of rules.gates) {
-    if (parseGate(metadata[gate]).state === 'recorded') continue;
+    if (parseGate(metadata[gate], maintainers).state === 'recorded') continue;
     // A gate not passed yet is fine while only artefacts change; it is a gate
     // violation once code arrives. A malformed one is reported below either way.
-    if (parseGate(metadata[gate]).state === 'malformed') continue;
-    const msg = `Gate "${gate}" is not recorded (as YYYY-MM-DD) in ${intentDir}/metadata.yml.`;
+    if (parseGate(metadata[gate], maintainers).state === 'malformed') continue;
+    const msg = `Gate "${gate}" is not recorded (as YYYY-MM-DDTHH:MMZ <handle>@<computer>, or an old YYYY-MM-DD form) in ${intentDir}/metadata.yml.`;
     if (touchesSource) errors.push(`${msg} Code changed before the gate was passed.`);
     else notes.push(msg);
   }
   for (const gate of GATE_FIELDS) {
-    if (parseGate(metadata[gate]).state === 'malformed') {
-      errors.push(
-        `${intentDir}/metadata.yml: ${gate} must be empty, a YYYY-MM-DD date (you recorded it), or a date plus "by-agent" (an agent recorded it on your request); got ${JSON.stringify(metadata[gate])}.`,
-      );
-    }
+    const g = parseGate(metadata[gate], maintainers);
+    if (g.state === 'malformed') errors.push(`${intentDir}/metadata.yml: ${gate} ${GATE_FORMS}; got ${JSON.stringify(metadata[gate])}${g.reason ? ` (${g.reason})` : ''}.`);
   }
 
-  checkAuto(metadata, intentDir, errors);
+  checkAuto(metadata, intentDir, errors, maintainers);
+  checkNamedFields(metadata, intentDir, errors, maintainers);
   checkKonmari(metadata, intentDir, errors);
   checkBlockers({ metadata, intentDir, id, blockers }, errors, notes);
   checkLiveCheck({ review, metadata, intentDir }, errors);
+  checkReviewHeaderValues({ review, intentDir }, errors);
   checkShape(declared, diff, routes, notes);
   return { errors, routes, notes, type: declared, id };
 }
@@ -247,13 +274,22 @@ function checkBlockers({ metadata, intentDir, id, blockers }, errors, notes) {
   }
 }
 
-/** A malformed auto field is an error; a gate's own grammar is untouched. */
-function checkAuto(metadata, intentDir, errors) {
-  const auto = parseAuto(metadata);
+const GATE_FORMS =
+  'must be empty, YYYY-MM-DDTHH:MMZ <handle>@<computer> (the person wrote it), YYYY-MM-DDTHH:MMZ by-agent <handle>@<computer> (an agent, on their words), or an old YYYY-MM-DD / YYYY-MM-DD by-agent';
+
+/** `holder:` and `delivered:` are named fields; a malformed one fails. */
+function checkNamedFields(metadata, intentDir, errors, maintainers) {
+  const h = holderProblem(metadata.holder, maintainers);
+  if (h) errors.push(`${intentDir}/metadata.yml: holder ${h}; got ${JSON.stringify(metadata.holder)}.`);
+  const d = deliveredProblem(metadata.delivered, maintainers);
+  if (d) errors.push(`${intentDir}/metadata.yml: delivered ${d}; got ${JSON.stringify(metadata.delivered)}.`);
+}
+
+/** Spec §50 AC1: a malformed auto field is an error; a gate's own grammar is untouched. */
+function checkAuto(metadata, intentDir, errors, maintainers = null) {
+  const auto = parseAuto(metadata, maintainers);
   if (auto.authorized.state === 'malformed') {
-    errors.push(
-      `${intentDir}/metadata.yml: auto_authorized must be empty, a YYYY-MM-DD date, or a date plus "by-agent"; got ${JSON.stringify(metadata.auto_authorized)}.`,
-    );
+    errors.push(`${intentDir}/metadata.yml: auto_authorized ${GATE_FORMS}; got ${JSON.stringify(metadata.auto_authorized)}.`);
   }
   const raw = metadata.auto_round;
   const present = raw !== undefined && !(Array.isArray(raw) && raw.length === 0);
@@ -266,7 +302,7 @@ const LIVE_CHECK_VALUES = ['owed', 'not-needed'];
 
 /**
  * REVIEW-POLICY.md → "Live checks": a review that says `live-check: owed`
- * blocks the merge until the owner records `live_checked: <date>` (or an agent on their request). Unlike
+ * blocks the merge until a maintainer records `live_checked: <stamp>` (or an agent on their request). Unlike
  * the plan gates this does not wait for source code to change: it is a
  * condition on the merge, and a docs-only change can owe one too.
  */
@@ -279,7 +315,32 @@ function checkLiveCheck({ review, metadata, intentDir }, errors) {
     errors.push(`${intentDir}/review.md: live-check: "${state}" is not a value; use live-check: "owed" or "not-needed".`);
   } else if (state === 'owed' && !recorded) {
     errors.push(
-      `A live check is owed and not recorded. Do the steps in ${intentDir}/review.md → ## Live check, then set live_checked: <date> in ${intentDir}/metadata.yml.`,
+      `A live check is owed and not recorded. Do the steps in ${intentDir}/review.md → ## Live check, then set live_checked: <stamp> in ${intentDir}/metadata.yml.`,
+    );
+  }
+}
+
+/**
+ * the report-first header lines. `diff-read:` is `not-needed` or
+ * `needed — <reason>`; `sample-result:` is `clean` or `found — <what>`. An
+ * em dash is the written form; " - " is accepted too, as either may be typed.
+ * A report without the line passes (older reports).
+ */
+const DASH_REASON = /^ (?:—|-) \S/;
+function dashedValue(value, word) {
+  return value.startsWith(word) && DASH_REASON.test(value.slice(word.length));
+}
+function checkReviewHeaderValues({ review, intentDir }, errors) {
+  const diffRead = review?.['diff-read'];
+  if (diffRead !== undefined && diffRead !== 'not-needed' && !dashedValue(diffRead, 'needed')) {
+    errors.push(
+      `${intentDir}/review.md: diff-read: "${diffRead}" is not a value; use "diff-read: not-needed" or "diff-read: needed — <reason>" (an em dash; " - " is accepted too).`,
+    );
+  }
+  const sample = review?.['sample-result'];
+  if (sample !== undefined && sample !== 'clean' && !dashedValue(sample, 'found')) {
+    errors.push(
+      `${intentDir}/review.md: sample-result: "${sample}" is not a value; use "sample-result: clean" or "sample-result: found — <what>" (an em dash; " - " is accepted too).`,
     );
   }
 }
@@ -298,6 +359,33 @@ export function parseReviewHeader(text) {
     if (kv) out[kv[1]] = kv[2];
   }
   return out;
+}
+
+/**
+ * the current round's live-check result: the first `result: <value>` line
+ * (with or without a leading `- `) in the `## Live check` section, before the
+ * first `# Round <n> (history)` heading. Returns `pass`, `fail`,
+ * `pass pending owner` or null.
+ */
+export function liveCheckResult(text) {
+  const current = text.split(/^# Round \d+ \(history\)/m)[0];
+  let inSection = false;
+  for (const raw of current.split(/\r?\n/)) {
+    if (/^## /.test(raw)) inSection = /^## Live check\s*$/.test(raw);
+    else if (inSection) {
+      const m = /^(?:- )?result:\s*(pass pending owner|pass|fail)\s*$/.exec(raw);
+      if (m) return m[1];
+    }
+  }
+  return null;
+}
+
+/**
+ * does a review header's `diff-read:` ask the owner to read the
+ * diff? Any value starting with the word `needed` does.
+ */
+export function diffReadNeeded(header) {
+  return /^needed\b/.test(header?.['diff-read'] ?? '');
 }
 
 /** Compares what arrived against what the declared type should look like. */
@@ -370,7 +458,7 @@ export function formatResult(r) {
 }
 
 /**
- * `konmari:` (§61 B19) is empty, or `skip` to skip the KonMari tidy-up step
+ * `konmari:` is empty, or `skip` to skip the KonMari tidy-up step
  * for this intent. It is the owner's choice, not a gate: nothing waits on it.
  * Any other value is a mistake that would silently run (or not run) the step.
  */

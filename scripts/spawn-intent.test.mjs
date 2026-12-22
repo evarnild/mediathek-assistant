@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after as afterAll, before as beforeAll, describe, it } from 'node:test';
 import { expect } from './expect.mjs';
+import { hashEmail } from './maintainers-lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SPAWN = join(here, 'spawn-intent.mjs');
@@ -54,6 +55,10 @@ beforeAll(() => {
   git(repo, 'config', 'core.autocrlf', 'false');
   // A base with no .gitignore line for the brief, like an old --base ref.
   writeFileSync(join(repo, 'README.md'), 'probe\n');
+  // a spawn of an intent committed on main resolves who holds it.
+  writeFileSync(join(repo, 'maintainers.yml'), `maintainers:\n  - tester  ${hashEmail('t@example.com')}  desk\n`);
+  git(repo, 'config', 'user.email', 't@example.com');
+  git(repo, 'config', 'mediathek-assistant.computer', 'desk');
   git(repo, 'add', '.');
   git(repo, 'commit', '-q', '-m', 'init');
   // Intents drafted in the main checkout but never committed.

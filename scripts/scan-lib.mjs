@@ -1,7 +1,7 @@
 // Pure logic behind the metadata checks of `npm run sdlc:scan`. Kept
 // free of git/fs calls so it can be unit-tested; see scan-lib.test.mjs. The
 // git lookup is injected as `isCommit`.
-import { GATE_FIELDS, parseGate, parseReviewHeader } from './intent-check-lib.mjs';
+import { deliveredProblem, diffReadNeeded, GATE_FIELDS, holderProblem, parseGate, parseReviewHeader } from './intent-check-lib.mjs';
 
 // Anything else never reaches git: a value starting with `-` would be read as an option.
 const HASH_RE = /^[0-9a-f]{7,40}$/;
@@ -14,7 +14,7 @@ const HASH_RE = /^[0-9a-f]{7,40}$/;
  * @param {(hash:string) => boolean} isCommit
  * @returns {{id:unknown, field:string, value:unknown, why:string}[]}
  */
-export function metadataProblems(intents, isCommit) {
+export function metadataProblems(intents, isCommit, people = null) {
   const problems = [];
   for (const i of intents) {
     if (i.merged) {
@@ -22,10 +22,14 @@ export function metadataProblems(intents, isCommit) {
       else if (!isCommit(i.merged)) problems.push({ id: i.id, field: 'merged', value: i.merged, why: 'does not resolve to a commit' });
     }
     for (const field of GATE_FIELDS) {
-      if (parseGate(i.gates[field]).state === 'malformed') {
-        problems.push({ id: i.id, field, value: i.gates[field], why: 'not empty, a date, or a date plus "by-agent"' });
+      if (parseGate(i.gates[field], people).state === 'malformed') {
+        problems.push({ id: i.id, field, value: i.gates[field], why: 'not empty, a date (plus "by-agent"), or a UTC stamp naming a listed <handle>@<computer>' });
       }
     }
+    const h = holderProblem(i.holder, people);
+    if (h) problems.push({ id: i.id, field: 'holder', value: i.holder, why: h });
+    const d = deliveredProblem(i.delivered, people);
+    if (d) problems.push({ id: i.id, field: 'delivered', value: i.delivered, why: d });
   }
   return problems;
 }
@@ -118,23 +122,30 @@ export function qualityByRun(input) {
   return { auto: qualityByTier(input, 'auto'), manual: qualityByTier(input, 'manual') };
 }
 
-/** Sampling rate per run kind: every Nth attested change gets a full diff read (REVIEW-POLICY.md → "Sampling"). */
+/** Sampling rate per run kind: every Nth approved change (attested or reviewed) gets a full diff read after merge (REVIEW-POLICY.md → "Sampling"). */
 export const SAMPLE_EVERY = { auto: 3, manual: 5 };
 
 /**
- * Is the next attested change of this run kind the one to sample? Counts the
- * attested reviews already recorded for that run kind, separately from the
- * other kind; `excludeId` leaves out the intent under review, whose earlier
- * rounds must not count as another change.
+ * Is the next approved change of this run kind the one to sample? Counts the
+ * `attest` and `escalate` reviews already recorded for that run kind
+ * (both tiers; an escalate is a Reviewed change the owner approved from the
+ * report), separately from the other kind. A review with `diffRead ===
+ * 'needed'` is skipped: the owner already read that diff before merging.
+ * `excludeId` leaves out the intent under review, whose earlier rounds must
+ * not count as another change.
  *
- * @param {{reviews: {id?:unknown, verdict:string|null, run?:string|null}[], run:'auto'|'manual', excludeId?:unknown}} input
+ * @param {{reviews: {id?:unknown, verdict:string|null, run?:string|null, diffRead?:string|null}[], run:'auto'|'manual', excludeId?:unknown}} input
  * @returns {{nth:number, due:boolean, every:number}}
  */
 export function sampleDue({ reviews, run, excludeId = null }) {
   const every = SAMPLE_EVERY[run];
   if (!every) throw new Error(`unknown run kind "${run}"`);
   const prior = reviews.filter(
-    (r) => r.verdict === 'attest' && runOf(r) === run && (excludeId === null || String(r.id) !== String(excludeId)),
+    (r) =>
+      (r.verdict === 'attest' || r.verdict === 'escalate') &&
+      r.diffRead !== 'needed' &&
+      runOf(r) === run &&
+      (excludeId === null || String(r.id) !== String(excludeId)),
   ).length;
   const nth = prior + 1;
   return { nth, due: nth % every === 0, every };
@@ -148,13 +159,30 @@ export function sampleDue({ reviews, run, excludeId = null }) {
  */
 export function parseReviewFields(text) {
   const field = (k) => new RegExp(`^${k}:\\s*(\\S+)`, 'm').exec(text)?.[1] ?? null;
-  const run = parseReviewHeader(text).run;
+  const header = parseReviewHeader(text);
+  const run = header.run;
+  // `diff-read:` and `sample-result:` come from the header only, like `run`.
+  const diffRead = diffReadNeeded(header) ? 'needed' : header['diff-read'] === 'not-needed' ? 'not-needed' : null;
+  const sample = header['sample-result'] ?? '';
+  const sampleResult = sample === 'clean' ? 'clean' : /^found\b/.test(sample) ? 'found' : null;
   return {
     verdict: field('verdict'),
     tier: field('tier'),
     round: field('round'),
     sampled: field('sampled'),
     run: run === 'auto' || run === 'manual' ? run : null,
+    diffRead,
+    sampleResult,
+  };
+}
+
+/** how many sampled reads are recorded, and how many were clean or found something. */
+export function sampledReads(reviews) {
+  const sampled = reviews.filter((r) => r.sampleResult === 'clean' || r.sampleResult === 'found');
+  return {
+    sampled: sampled.length,
+    clean: sampled.filter((r) => r.sampleResult === 'clean').length,
+    found: sampled.filter((r) => r.sampleResult === 'found').length,
   };
 }
 
@@ -178,5 +206,5 @@ export function sampleDueCommand(args, intents) {
   if (ex >= 0 && (excludeId === undefined || excludeId.startsWith('--'))) return { exit: 2, stderr: SAMPLE_USAGE };
   const reviews = intents.filter((i) => i.review).map((i) => ({ id: i.id, ...i.review }));
   const s = sampleDue({ reviews, run, excludeId });
-  return { exit: 0, stdout: `sample-due ${run}: nth attested ${run} change = ${s.nth}, every ${s.every}, sampled: ${s.due ? 'yes' : 'no'}` };
+  return { exit: 0, stdout: `sample-due ${run}: nth approved ${run} change = ${s.nth}, every ${s.every}, sampled: ${s.due ? 'yes' : 'no'}` };
 }

@@ -4,6 +4,8 @@
 **Originator:** <who noticed or asked: "me", a user report, a review finding>
 **Source:** <link: an earlier intent, an issue, a review.md finding, or "none">
 
+<!-- Aim for 80 lines or fewer. -->
+
 ## Problem
 
 <The problem in the originator's own words. What is wrong or missing, for
@@ -18,7 +20,9 @@ three bullets.>
 
 <What binds this: the architecture boundaries in CLAUDE.md, data handling
 (personal data, retention), cost and latency budgets, what the agent may or
-may not do on its own, and anything out of scope.>
+may not do on its own, and anything out of scope. For kit tooling:
+the records other scripts read, git safety, sentences kept identical across
+files. Hard prerequisites go in `blocked_by:`.>
 
 ## Type-specific questions
 
@@ -32,7 +36,7 @@ may not do on its own, and anything out of scope.>
 - **The test that will fail first:** <file and what it asserts>
 
 ### Feature
-- **Users:** <end users, operators, the owner>
+- **Users:** <end users, operators, maintainers, the skills and agents>
 - **What exists today:** <current behaviour or workaround, or "nothing">
 - **Open design questions:** <for spec.md to settle>
 

@@ -1,9 +1,9 @@
 ---
 name: auto
-description: Carry one accepted mediathek-assistant intent from acceptance to a merge-ready branch without a prompt between the steps, stopping only for the owner's questions and decisions, the feature's spec acceptance, the live check and the ship. Use only when the owner types /auto <id> in the coordinator session. Invoke as /auto <id>.
+description: Carry one accepted mediathek-assistant intent from acceptance to a merge-ready branch without a prompt between the steps, stopping only for a maintainer's questions and decisions, the feature's spec acceptance, the live check and the ship. Use only when a maintainer types /auto <id> in the coordinator session. Invoke as /auto <id>.
 metadata:
   owner: eric.varnild
-  version: 0.3.0
+  version: 0.5.0
   scope: repository
   status: experimental
   review-tier: reviewed
@@ -17,17 +17,17 @@ the existing steps in order: `/spec`, the plan, `/spawn`, the implementer,
 `/review` and rework. Read `intents/README.md` → "Who edits what" and
 `REVIEW-POLICY.md` before you start, every time: they change.
 
-## What the owner's message authorises
+## What the maintainer's message authorises
 
-`/auto <id>` is the owner's request, in this conversation and for intent
+`/auto <id>` is the maintainer's request, in this conversation and for intent
 §id only, to record **that intent's `plan_approved`**. That is
 the whole authorisation. It is not a standing instruction, it does not carry
-to another id, and it covers none of these, which stay the owner's:
+to another id, and it covers none of these, which stay the maintainer's:
 
 - `intent_accepted` (the run starts from an accepted intent);
 - `spec_accepted` (a feature stops once for it, step 2);
-- `live_checked` (the owner runs the check, step 7);
-- `/deliver` and every merge, push, branch deletion and worktree removal.
+- `live_checked` (the maintainer approves the live-check result, step 7);
+- `/deliver` and every merge, push, branch deletion and worktree removal (the one push you do make is the intent's own branch through `npm run push-branch -- <id>`, steps 1, 5, 5a, 8 and 9: never forced, never `main`, never another branch).
 
 You never run `/deliver` or `npm run deliver` except `npm run deliver -- <id>
 --dry-run` at step 8. A subagent never records a gate: you write the one gate
@@ -37,11 +37,19 @@ this skill allows, in this conversation.
 
 - You are the coordinator: `git rev-parse --show-toplevel` is the first
   entry of `git worktree list`, and `git branch --show-current` is `main`.
-- The owner gave an id. With no id, stop and say so; do not guess one from
+- The maintainer gave an id. With no id, stop and say so; do not guess one from
   `npm run queue`.
+- `npm run whoami` prints this clone's `<handle>@<computer>`. If it fails, stop
+  with its message (never fall back to a bare date).
+- `npm run hold -- <id> --check` exits 0 (the intent is yours or free; it
+  reads the holder through the intent's branch, local or origin). If
+  another person holds the intent, stop and say who and `npm run hold -- <id>`
+  (a handover is only on the person's explicit request).
 - `intents/<id>-*/metadata.yml` exists (on `main`, or on the intent's
   branch in its worktree once spawned: read the worktree's copy then) and
-  `intent_accepted` is recorded, as a bare date or `<date> by-agent`. If
+  `intent_accepted` is recorded, in any of the four forms (`YYYY-MM-DDTHH:MMZ
+  <handle>@<computer>`, the same with `by-agent`, or an old `YYYY-MM-DD` or
+  `YYYY-MM-DD by-agent`). If
   not, stop: a run starts from an accepted intent (`/intent` drafts one).
 - `npm run sessions` shows fewer than three other open intent sessions or
   runs (`CLAUDE.md`, "about three"). If a fourth would open, stop.
@@ -52,11 +60,12 @@ this skill allows, in this conversation.
 ## 1. Start or resume
 
 1. Read `metadata.yml`: `auto_authorized`, `auto_round`, `auto_stopped`.
-2. Write `auto_authorized: <today> by-agent`, with the owner's words in a
-   comment, the way a gate is recorded:
-   `auto_authorized: 2026-11-03 by-agent    # owner: "/auto 5"`.
+2. Write `auto_authorized: <stamp> by-agent <who>` (the current UTC time to the
+   minute, `YYYY-MM-DDTHH:MMZ`, and `npm run whoami`'s person), with the
+   person's words in a comment, the way a gate is recorded:
+   `auto_authorized: 2026-11-03T09:05Z by-agent ada@desk    # ada@desk: "/auto 5"`.
    This is written on every `/auto <id>`, including a second one that
-   resumes a stopped run; the owner's new message is the new request.
+   resumes a stopped run; the maintainer's new message is the new request.
 3. Keep `auto_round`: a resumed run continues from the recorded round and
    does not get a fresh budget. Keep `auto_stopped` too, until the
    resumed step has moved on: clear it (empty) in the first commit that step
@@ -64,7 +73,13 @@ this skill allows, in this conversation.
    live check, or the ship stop of step 8. A session that closes right
    after the resume then still finds the reason.
 4. Commit it (on `main` before the branch exists, on the branch after), with
-   a subject `§<id>: auto run started` or `§<id>: auto run resumed`.
+   a subject `§<id>: auto run started` or `§<id>: auto run resumed`. When the
+   commit is on the branch, run `npm run push-branch -- <id>`.
+5. When the run resumes an intent that is already spawned and its `holder:` on
+   `main` is empty, take it yourself with `npm run hold -- <id>` (the `/auto
+   <id>` message is the person's request) before going on; the holder is never
+   left empty under a running intent. A holder that is someone else's was
+   already a stop in step 0.
 
 Where the metadata lives: write only while no implementer is running in the
 worktree. All of this skill's writes happen at a stop, a start or a round
@@ -88,17 +103,19 @@ the build step, then round 1.
 
 | `auto_stopped` | Resume |
 | --- | --- |
-| spec questions, spec drafted | step 2: the owner's answers or yes, then step 3 |
-| plan found the spec incomplete, plan.md exists unapproved | step 3 again, only after the owner has settled it; never approve a plan this run did not draft |
 | blocked by N, blocked_by record broken | once every blocker is cleared (merged on `main`) or the record is fixed, step 4: spawn; **no new round** |
-| decision needed, spec or plan amendment needed | give the implementer the owner's answer (a new `mediathek-assistant-implementer` if it cannot be resumed), wait, then **a new round** `auto_round` + 1 (step 5, item 1) |
+| spec questions, spec drafted | step 2: the maintainer's answers or yes, then step 3 |
+| plan found the spec incomplete, plan.md exists unapproved | step 3 again, only after the maintainer has settled it; never approve a plan this run did not draft |
+| decision needed, spec or plan amendment needed | give the implementer the maintainer's answer (a new `mediathek-assistant-implementer` if it cannot be resumed), wait, then **a new round** `auto_round` + 1 (step 5, item 1) |
 | re-check mismatch | redo the re-check (step 6) for round `auto_round` and write that round's `review.md`; **no new round**. If the reviewer's report is not in this conversation (a new session), redo the review as the same round, then the re-check |
-| escalate | the owner's `/auto <id>` means "diff read": go on to the live-check stop (step 7) or the ship stop (step 8) from that review's `live-check:`; **no new round** |
-| live check owed | step 7: if the owner says it passed and `live_checked` is recorded, step 8; a defect they describe goes to the implementer, then a new round |
+| live check mismatch | re-run `/live-check` (step 7) for the same round; **no new round** |
+| escalate (only with `diff-read: needed`) | the maintainer's `/auto <id>` means "I have read the diff": go on to the live check (step 7) or the ship stop (step 8) from that review's `live-check:`; **no new round** |
+| live check owed | step 7: if the maintainer approves the live-check result and `live_checked` is recorded, step 8; a defect they describe goes to the implementer, then a new round |
 | out of rounds | report the open findings again; the intent continues by hand |
 | ready for /deliver | run the dry-run (step 8) again and report |
-| critical finding | like a decision: give the implementer the owner's answer, wait, then **a new round** (never a re-review of an unchanged branch) |
-| red verify, red check:intent, agent error, worktree held, too many sessions | clear the cause (the owner says it is), then redo the step that stopped; a failed implementer is relaunched, a failed review is redone as the same round |
+| critical finding | like a decision: give the implementer the maintainer's answer, wait, then **a new round** (never a re-review of an unchanged branch) |
+| branch push rejected, branch push refused | clear the cause (the maintainer says it is: fetch and look, or `npm run hold`), then `npm run push-branch -- <id>` again and redo the step that stopped |
+| red verify, red check:intent, agent error, worktree held, too many sessions | clear the cause (the maintainer says it is), then redo the step that stopped; a failed implementer is relaunched, a failed review is redone as the same round |
 
 A new round always passes the cap in step 5, item 1. Never redo a recorded
 gate or a finished step.
@@ -109,13 +126,13 @@ A fix or refactor has no spec, and an adjustment or experiment has no plan:
 skip to step 3 (fix, refactor) or step 4 (adjustment, experiment).
 
 - If `spec.md` is missing, draft it as `/spec` does, including its single
-  question round. If it asks the owner questions, **stop** with
+  question round. If it asks the maintainer questions, **stop** with
   `auto_stopped: spec questions` and wait.
 - With the spec drafted and `spec_accepted` not recorded, **stop once**:
   `auto_stopped: spec drafted, waiting for spec_accepted`. Report the
   spec's weak points as `/spec` does.
-- `spec_accepted` is the owner's, recorded as today: their own date, or
-  `<date> by-agent` on their yes **to this stop's message**. The `/auto`
+- `spec_accepted` is the maintainer's, recorded as today: their own stamp, or
+  `YYYY-MM-DDTHH:MMZ by-agent <handle>@<computer>` on their yes **to this stop's message**. The `/auto`
   authorisation does not cover it. On the yes, record it, then continue by
   yourself to step 3.
 
@@ -127,7 +144,7 @@ experiment.
 0. If a `plan.md` already exists and `plan_approved` is not recorded, this
    run did not draft it (it may be hand-edited or from an earlier session):
    **stop** with `auto_stopped: plan exists unapproved, owner decides`
-   and ask the owner to approve it themselves or to say to redraft. Record
+   and ask the maintainer to approve it themselves or to say to redraft. Record
    `plan_approved` only for a `plan.md` this run drafted.
 1. Draft the plan as `/build-plan` does. If `/build-plan` step 3 finds the
    spec (or, for a fix or refactor, the intent) incomplete, **stop** with
@@ -136,11 +153,12 @@ experiment.
 2. Otherwise record, in `metadata.yml`, only when step 1 recorded
    `auto_authorized` for this id in this run (and, for a feature,
    `spec_accepted` is recorded):
-   `plan_approved: <today> by-agent    # auto: owner "/auto <id>" (auto_authorized <date>)`.
-   The `by-agent` form is the one `check:intent` accepts; do not invent any
-   other value.
+   `plan_approved: <stamp> by-agent <who>    # auto: <who> "/auto <id>" (auto_authorized <stamp>)`,
+   with `<stamp>` the current UTC `YYYY-MM-DDTHH:MMZ` and `<who>` from
+   `npm run whoami`. These are the forms `check:intent` accepts; do not invent
+   any other value.
 3. Commit the plan and the metadata on `main`: `§<id>: plan drafted (by
-   /build-plan)` and `§<id>: plan approved (auto: owner "/auto <id>")`.
+   /build-plan)` and `§<id>: plan approved (auto: maintainer "/auto <id>")`.
 
 ## 4. Build
 
@@ -174,9 +192,8 @@ table marks "no new round" does not come through here):
    most `check:intent` accepts): at this stop, step 9 writes 3, never 4.
 2. Write `auto_round: <n>` into the branch's `metadata.yml` and commit it
    (the implementer has finished; the worktree is yours). Writing it at
-   each round start means a closed session resumes at the right round. The
-   same commit clears
-   `auto_stopped` if a resume left it set (step 1, item 3).
+   each round start means a closed session resumes at the right round. The same commit clears
+   `auto_stopped` if a resume left it set (step 1, item 3). Then `npm run push-branch -- <id>`.
 3. Delegate `/review` to `mediathek-assistant-reviewer`, telling it `run: auto` and
    that every finding needing rework must say "Needs rework:" or "Needs
    decision:" (`REVIEW-POLICY.md` → "The report").
@@ -184,16 +201,27 @@ table marks "no new round" does not come through here):
    `.claude/skills/review/SKILL.md` and write `review.md` as its step 4 does:
    its stamp line as the first line (`<!-- generated-by:
    mediathek-assistant/review@<the version that skill states> -->`, copied from the
-   skill, never remembered), the format of `REVIEW-POLICY.md` → "The report",
-   including `## Type check` with the pasted `npm run check:intent` output and
-   the `## Verified myself vs. taken on trust` heading, with `run: auto`.
-   Commit it on the branch.
+   skill, never remembered), the layout of `intents/_templates/review.md`
+   (`REVIEW-POLICY.md` → "The report" points to it), including `## Type check`
+   with the pasted `npm run check:intent` output and the `## Verified myself vs.
+   taken on trust` heading, with `run: auto`; round n moves to
+   `review-history.md` as `/review` step 0 says.
+   **On the Reviewed tier, launch the second reading yourself here**,
+   as `/review` step 4 says (the reviewer agent cannot launch an agent): a
+   fresh `mediathek-assistant-reviewer` given only the hunks of `## Read before
+   approving`, the spec and the plan, never the report; record each answer
+   under its hunk ("second reading: agrees" or its objection) before you
+   commit. Commit it on the branch, then `npm run push-branch -- <id>`.
 5. Act on the verdict. For `attest` and `escalate`, **first run the KonMari
    step (5a)**, then act:
-   - **`escalate`**: always stop, `auto_stopped: escalate, owner reads the
-     diff`. The Reviewed tier needs the owner's diff read. The owner's next
-     `/auto <id>` means "diff read" and goes on to the live-check or ship
-     stop with no new round.
+   - **`escalate`**: with `diff-read: not-needed` it goes on, like
+     `attest`, to the live check (step 7) or the ship stop (step 8), and the
+     stop report names the tier and points to `## Read before approving`.
+     Only with `diff-read: needed` stop, `auto_stopped: escalate, owner reads
+     the diff`; the maintainer's next `/auto <id>` means "I have read the diff"
+     and goes on with no new round. On the Reviewed tier you ran the
+     second reading at item 4; check the report has it under `## Read
+     before approving`, and that an objection is a finding, before you go on.
    - **`rework`**: every finding needing rework must be "Needs rework:"
      (step 7 defines mechanical). Resume the implementer with the findings
      (same agent if it can be resumed, else a new `mediathek-assistant-implementer`
@@ -204,10 +232,10 @@ table marks "no new round" does not come through here):
 
 ### 5a. The KonMari step
 
-Before the stop or the ship stop that an `attest` or `escalate` verdict
+Before the live check or the ship stop that an `attest` or `escalate` verdict
 leads to, run `.claude/skills/konmari/SKILL.md`'s steps 1 to 6 (read the
-skill; do not work from memory), so that the owner's diff read and the live
-check both cover the tidied code.
+skill; do not work from memory), so that the live check and the maintainer's
+reading of the report both cover the tidied code.
 
 - **Which runs.** Every feature, fix and refactor. It never runs for an
   adjustment or experiment, nor with `konmari: skip` in `metadata.yml`.
@@ -225,7 +253,8 @@ check both cover the tidied code.
 - **Never a stop.** A failed check discards the tidy-up (`git revert`,
   `outcome: discarded`) and the run goes on to the stop or the ship stop as if
   nothing had been tidied. The step's heavy commands run one at a time, and
-  the step 6 re-check applies to anything it commits before you act.
+  the step 6 re-check applies to anything it commits before you act. After
+  the step's commits, run `npm run push-branch -- <id>` (the KonMari agent never pushes).
 - **Safety.** Step 10's rules go into the `mediathek-assistant-konmari` brief.
 
 ## 6. The coordinator's re-check
@@ -237,7 +266,8 @@ Before writing each round's `review.md`, re-run in the worktree, yourself:
   call for it (`REVIEW-POLICY.md` → "Live checks");
 - **every mutant the review lists as surviving**;
 - **every mutant the round's resolutions say a rework now kills**, from the
-  implementer's report and the previous round's findings.
+  implementer's report and the previous round's findings (read from
+  `review-history.md`, or below `# Round` in a `review.md` of the old layout).
 
 For a mutant: back up the target file by copy, apply the one-line change, run
 the full suite, restore by copy (never `git checkout --`), and end with `git
@@ -259,16 +289,22 @@ spec, the plan or a test determines the fix. "Needs decision:" is the
 choice between behaviours, or a change to what the spec or plan says. Stop
 on any "Needs decision:" finding, with `auto_stopped: decision needed`. Also
 stop when a mechanical fix would edit `spec.md` or `plan.md` above its
-Progress marker: any amendment is the owner's (`auto_stopped: spec or plan
+Progress marker: any amendment is the maintainer's (`auto_stopped: spec or plan
 amendment needed`). If you doubt a finding's kind, treat it as a decision.
 
-**The live check.** On `live-check: owed`, stop with `auto_stopped: live
-check owed`, and give the owner the report's `## Live check` steps. The
-owner runs them.
-- Pass: the owner says so, and `live_checked` is recorded as today, on the
-  owner's request (`deliver` also takes it with `--live-checked`). Then
-  continue to step 8.
-- Defect: the owner describes it and says to rework. Resume the implementer
+**The live check.** On `live-check: owed`, run
+`.claude/skills/live-check/SKILL.md` for the intent (read the skill; do not
+work from memory): a fresh `mediathek-assistant-live-checker` runs the steps, you
+re-check two of them, publish the private page and write the result into
+`## Live check`. Then stop with `auto_stopped: live check owed` (the reason
+text is unchanged), and report the page link, the `result:` line and the
+owner-only steps, if any. A `fail` result is not a stop: the skill makes it
+a finding, and it goes to rework first (step 5, against the same cap).
+- Pass: the maintainer approves the result in the conversation, and `live_checked`
+  is recorded as today, on the maintainer's request (`deliver` also takes it with
+  `--live-checked`); it means "I read the live-check result, did the
+  owner-only steps, and approve it". Then continue to step 8.
+- Defect: the maintainer describes it and says to rework. Resume the implementer
   with that description and continue the loop at step 5 (it is the next
   round, against the same cap).
 
@@ -277,13 +313,17 @@ red `verify` or `check:intent` you cannot trace to a finding the implementer
 is fixing (`red verify` or `red check:intent`); an agent error or a stopped
 agent (`agent error`); a worktree held by a session you didn't start
 (`worktree held by another session`); a fourth open intent session or run
-(`too many sessions`).
+(`too many sessions`); a `rejected` or `refused` `npm run push-branch` (
+`auto_stopped: branch push rejected` or `auto_stopped: branch push refused`, written in a local commit that
+is not pushed, with `push-branch`'s text in the report). `origin not reached`
+is not a stop: the run goes on and the next push carries the commits. Nor is
+`skipped` (the repository has no remote named `origin`).
 
 ## 8. The ship stop
 
 The run ends at a merge-ready branch: the verdict is `attest`, or
-`escalate` after the owner's diff read (`/auto <id>` after an escalate
-stop), the live
+`escalate` (with `diff-read: needed`, after the maintainer's diff read: `/auto <id>`
+after that stop), the live
 check is recorded or `not-needed`, and `npm run deliver -- <id> --dry-run`
 (run from the main checkout) shows nothing in the way. It changes nothing
 and does not even fetch. Report:
@@ -294,11 +334,13 @@ with the verdict, tier, round count, the dry-run's report, and the
 sampling line (`sampled: yes` means a post-merge full read is due). If the
 dry-run shows something in the way, stop with `auto_stopped: ship dry-run
 blocked` and relay it. Set `auto_stopped: ready for /deliver` and commit it, so
-`npm run sessions` shows the end state.
+`npm run sessions` shows the end state, then `npm run push-branch -- <id>`.
 
-Never run `/deliver`, `npm run deliver` without `--dry-run`, or any merge, push,
-branch deletion or worktree removal, even if the owner seems to imply it:
-only a `/deliver <id>` message does.
+Never run `/deliver`, `npm run deliver` without `--dry-run`, or any merge,
+branch deletion or worktree removal, even if the maintainer seems to imply it:
+only a `/deliver <id>` message does. The only push is the intent's own branch
+through `npm run push-branch -- <id>`: never forced, never `main`, never
+another branch, never a raw `git push`.
 
 ## 9. Every stop is visible
 
@@ -307,13 +349,20 @@ On each stop, before you report:
 1. Write `auto_round: <n>` (the number of the round in progress or just
    finished, never above 3) and `auto_stopped: <reason>` into the branch's
    `metadata.yml` (on `main` before the branch exists) and commit it,
-   subject `§<id>: auto stopped: <reason>`. **No `#` in the reason**: a `#`
+   subject `§<id>: auto stopped: <reason>`, then `npm run push-branch -- <id>`
+   (on a branch, and not for `branch push rejected` or `branch push refused`,
+   whose stop is a local commit that is not pushed; a stop before the branch
+   exists is not pushed). **No `#` in the reason**: a `#`
    starts a comment in `metadata.yml` and would cut the reason short. Keep it
    short; the stop report carries the detail.
 2. If your session has a push-notification tool, send one naming the intent
    and the reason. If not, `npm run sessions` is enough.
-3. Report to the owner: the reason, what is open, and exactly what to say or
-   do next (for example "answer the question, then `/auto <id>`").
+3. Report to the maintainer: the reason, what is open, and exactly what to say or
+   do next (for example "answer the question, then `/auto <id>`"), naming
+   the place the answer goes: `spec.md` → `## Decisions` (spec questions),
+   `plan.md` → `## Decisions` (plan found the spec incomplete) or `review.md`
+   → `## Findings` (decision needed, spec or plan amendment needed, critical
+   finding). The stop reasons themselves do not change.
 
 `npm run sessions` and `npm run queue` then show `auto · r<n> · <reason>`.
 The run lives in this coordinator session: closing it pauses the run,
@@ -325,7 +374,10 @@ and a later `/auto <id>` resumes from the recorded `auto_round` and
 Put these in the brief of each agent you launch, and keep them yourself:
 
 - never run `npm run deliver` (the coordinator alone runs `--dry-run` at step
-  8), never merge, push, rebase or delete a branch or worktree;
+  8), never merge, rebase or delete a branch or worktree; never push, except
+  (the implementer only) the intent's own branch through `npm run push-branch
+  -- <id>`: never forced, never `main`, never another branch, never a raw
+  `git push`. The reviewer, KonMari and live-checker briefs say they push nothing (you push for them);
 - never record a gate: only this skill's coordinator writes `plan_approved`
   (step 3), `auto_authorized`, `auto_round` and `auto_stopped`;
 - never touch real user data or a live external system;
@@ -340,5 +392,5 @@ Put these in the brief of each agent you launch, and keep them yourself:
 
 Every `review.md` of a run says `run: auto`. `sampled:` comes from
 `npm run sdlc:scan -- --sample-due auto --exclude <id>`: every third
-attested auto-run change gets a post-merge full read. `npm run sdlc:scan`
+approved (attested or reviewed) auto-run change gets a post-merge full read. `npm run sdlc:scan`
 splits follow-up fixes and reverts by tier and run kind.

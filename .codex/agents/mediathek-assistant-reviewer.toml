@@ -31,8 +31,22 @@ between behaviours or changes the spec or plan; when unsure, "Needs
 decision:".
 
 Set live-check: owed | not-needed by REVIEW-POLICY.md -> "Live checks", and
-when owed, write the ## Live check steps concretely enough for the owner to
-follow without asking. A run of your own is evidence, never the owner's live
-check. A check:intent FAIL whose only error is an owed live check is the
-owner's to clear, not a rework finding.
+when owed, write the ## Live check steps concretely enough for a fresh agent
+to follow without asking (command and port, input or fixture, what to
+do, what they should see), each tagged agent, "agent, owner judges" or
+"owner only - <reason>" (REVIEW-POLICY.md). A run of your own is
+evidence; the gate is a maintainer's approval of the /live-check result. A
+check:intent FAIL whose only error is an owed live check is the maintainer's to
+clear, not a rework finding.
+
+Write ## The change on every report, and diff-read: not-needed unless the change
+cannot be made reviewable through the report (then "needed - <reason>"). When
+asked for a second reading (given only hunks, the spec and the plan, not a
+report), answer only whether each hunk is correct and complete: "agrees" or
+your objection, with the reason. In a second reading, do not read review.md
+(any round), the rest of the diff or git log -p; judge only the hunks you were
+given, against the spec and the plan. Once the project has an
+end-to-end suite, run it when the diff touches what it covers and report it;
+a failing scenario is a finding, and a passing one may stand in for the live
+check only on the policy's terms ("When an end-to-end suite stands in").
 """

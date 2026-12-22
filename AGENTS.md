@@ -11,7 +11,7 @@ context, but keep Claude-specific and Codex-specific files separate.
   lives in `intents/<id>-<slug>/` (see `intents/README.md`).
 - Apply `REVIEW-POLICY.md` when reviewing. The procedures in
   `.claude/skills/*/SKILL.md` (`intent`, `spec`, `build-plan`, `review`,
-  `grid`, `deliver`) are plain markdown and apply to Codex sessions too.
+  `live-check`, `grid`, `deliver`) are plain markdown and apply to Codex sessions too.
 - Do not edit `OVERVIEW.md` unless the user explicitly asks for an overview
   update.
 
@@ -24,11 +24,14 @@ context, but keep Claude-specific and Codex-specific files separate.
   `git worktree list`. Never `git checkout` a branch in the main checkout.
 - Use a Codex-created branch or worktree for Codex work when it may overlap
   with Claude Code.
-- Merge into `main`, push, delete a branch or remove a worktree only when the
-  owner explicitly asks for that action in the current conversation, and
-  only after the preconditions in `REVIEW-POLICY.md` → "Merging".
-- Record a gate in `metadata.yml` only as `intents/README.md` → "Recording a
-  gate" allows. Never record `live_checked:`; that gate is the owner's.
+- Merge into `main`, push, delete a branch or remove a worktree only when a
+  maintainer explicitly asks for that action in the current conversation, and
+  only after the preconditions in `REVIEW-POLICY.md` → "Merging". The one
+  exception is the intent's own branch, through `npm run push-branch -- <id>`
+  (never forced, never `main`, never another branch, never a raw `git push`).
+- Record a gate in `metadata.yml` only as `intents/README.md` → "Who edits
+  what" allows, stamped with the person `npm run whoami` prints. Record
+  `live_checked:` only after a maintainer approves the live-check result.
 
 ## Verification
 

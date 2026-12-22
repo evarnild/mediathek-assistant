@@ -5,6 +5,7 @@ import {
   autoSummary,
   branchFor,
   clip,
+  elsewhereRow,
   eventRecordFrom,
   formatEvent,
   formatStatusTable,
@@ -297,7 +298,7 @@ describe('status table', () => {
       now,
     );
     const lines = text.split('\n');
-    expect(lines[0]).toMatch(/^§\s+branch\s+status\s+gates\s+auto\s+±main\s+dirty\s+session\s+port$/);
+    expect(lines[0]).toMatch(/^§\s+branch\s+status\s+gates\s+auto\s+±main\s+pushed\s+dirty\s+session\s+holder\s+port$/);
     expect(lines[2]).toMatch(/^§28\s+feat\/28-y\s+in-progress\s+I·P\s+\+2\/-0\s+3\s+needs you \(2m\)\s+5227$/);
     expect(lines[3]).toMatch(/^§27\s+refactor\/27-x .* working \(4m\)\s+5227$/);
     expect(lines[4]).toMatch(/^—\s+main\s+no events$/);
@@ -385,19 +386,44 @@ describe('sessionsData (sessions --json)', () => {
     expect(sessionsData(rows, now)).toEqual([
       {
         id: '30', branch: 'feat/30-y', path: 'C:/wt/30-y', status: 'accepted', gates: 'I·-·-', auto: 'auto · r1',
-        ahead: 0, behind: 1, dirty: 0, port: 5230,
+        ahead: 0, behind: 1, dirty: 0, port: 5230, kind: 'worktree', pushed: null, holder: null, staleDays: null,
         session: { state: 'needs you', since: '2026-10-07T11:59:30Z', ageSeconds: 30, detail: 'Claude needs permission' },
       },
       {
         id: '27', branch: 'refactor/27-x', path: 'C:/wt/27-x', status: 'in-progress', gates: 'I·P', auto: '',
-        ahead: 2, behind: 0, dirty: 3, port: 5227,
+        ahead: 2, behind: 0, dirty: 3, port: 5227, kind: 'worktree', pushed: null, holder: null, staleDays: null,
         session: { state: 'working', since: '2026-10-07T11:56:00Z', ageSeconds: 240, detail: '' },
       },
       {
         id: null, branch: 'main', path: 'C:/repo', status: null, gates: '', auto: '',
-        ahead: null, behind: null, dirty: null, port: null,
+        ahead: null, behind: null, dirty: null, port: null, kind: 'worktree', pushed: null, holder: null, staleDays: null,
         session: { state: 'no events', since: null, ageSeconds: null, detail: '' },
       },
     ]);
+  });
+});
+
+describe('the other computer in sessions', () => {
+  const elsewhere = () => elsewhereRow({ id: '27', branch: 'feat/27-x', metadata: { status: 'in-progress', plan_approved: '2026-12-01' }, ahead: 3, behind: 1, holder: 'ada@old-laptop', staleDays: 9 });
+  const here = { id: '30', branch: 'feat/30-y', path: 'C:/wt/30-y', status: 'accepted', gates: '', auto: '', ahead: 1, behind: 0, dirty: 0, port: 5230, pushed: '\u21912', holder: 'ada@new-laptop', session: { state: 'working', since: null, detail: '' } };
+
+  it('an elsewhere row has no path, port, dirty count or session detail, and the holder in its state', () => {
+    const r = elsewhere();
+    expect(r).toMatchObject({ kind: 'elsewhere', id: '27', branch: 'origin/feat/27-x', path: null, port: null, dirty: null, status: 'in-progress', ahead: 3, behind: 1, holder: 'ada@old-laptop', staleDays: 9 });
+    expect(r.session).toEqual({ state: 'elsewhere (ada@old-laptop)', since: null, detail: '' });
+  });
+  it('sessionsData carries kind, pushed, holder and staleDays, and puts elsewhere rows last', () => {
+    const data = sessionsData([elsewhere(), { ...here, session: { state: 'closed', since: null, detail: '' } }], 0);
+    expect(data.map((r) => r.kind)).toEqual(['worktree', 'elsewhere']);
+    expect(data[0]).toMatchObject({ pushed: '\u21912', holder: 'ada@new-laptop' });
+    expect(data[1]).toMatchObject({ path: null, port: null, dirty: null, pushed: null, staleDays: 9, session: { state: 'elsewhere (ada@old-laptop)', since: null, ageSeconds: null, detail: '' } });
+  });
+  it('the table has pushed and holder columns, and shows stale on an elsewhere row', () => {
+    const table = formatStatusTable([here, elsewhere()], 0);
+    const [head] = table.split('\n');
+    expect(head).toMatch(/\u00b1main\s+pushed\s+dirty\s+session\s+holder\s+port/);
+    expect(table).toContain('\u21912');
+    expect(table).toContain('elsewhere (ada@old-laptop) stale 9d');
+    expect(table).toContain('origin/feat/27-x');
   });
 });

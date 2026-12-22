@@ -4,9 +4,9 @@
 // prove the CLI actually reads review.md (from the branch and from the
 // working tree) and refuses a merge check that can't see what's uncommitted.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after as afterAll, afterEach, before as beforeAll, describe, it } from 'node:test';
 import { expect } from './expect.mjs';
@@ -27,8 +27,19 @@ const GIT_ENV = {
 
 let sandbox;
 let repo;
-const git = (...args) => execFileSync('git', args, { cwd: repo, env: GIT_ENV, encoding: 'utf8' }).trim();
-const check = (...args) => spawnSync(process.execPath, [CHECK, ...args], { cwd: repo, env: GIT_ENV, encoding: 'utf8' });
+// Guard: every git or check run happens in a sandbox under the OS
+// temp folder, never in this repository. Real paths on both sides, because on
+// Windows `tmpdir()` can be a short 8.3 name.
+const inside = (root, p) => {
+  const rel = relative(realpathSync.native(root), realpathSync.native(p));
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+};
+const inSandbox = (p, root = sandbox) => {
+  if (!root || !inside(root, p)) throw new Error(`refusing to run git outside the sandbox: ${p}`);
+  return p;
+};
+const git = (...args) => execFileSync('git', args, { cwd: inSandbox(repo), env: GIT_ENV, encoding: 'utf8' }).trim();
+const check = (...args) => spawnSync(process.execPath, [CHECK, ...args], { cwd: inSandbox(repo), env: GIT_ENV, encoding: 'utf8' });
 const write = (name, text) => writeFileSync(join(repo, DIR, name), text);
 const metadata = (liveChecked = '') =>
   [
@@ -44,7 +55,8 @@ const metadata = (liveChecked = '') =>
   ].join('\n');
 
 beforeAll(() => {
-  sandbox = mkdtempSync(join(tmpdir(), 'sa-check-'));
+  sandbox = mkdtempSync(join(tmpdir(), 'sdlc-check-'));
+  if (!inside(tmpdir(), sandbox)) throw new Error('sandbox is not under the OS temp folder');
   repo = join(sandbox, 'repo');
   mkdirSync(repo);
   git('init', '-q', '-b', 'main');
@@ -71,7 +83,7 @@ describe('check:intent and live checks, end to end', { timeout: 60_000 }, () => 
   it('reads a committed review.md in branch mode, from another checkout', () => {
     const r = check(BRANCH);
     expect(r.status, r.stdout + r.stderr).toBe(1);
-    expect(r.stdout).toMatch(/A live check is owed and not recorded.*## Live check/);
+    expect(r.stdout).toMatch(/A live check is owed and not recorded.*## Live check.*set live_checked: <stamp> in/);
   });
 
   it('reads review.md in working-tree mode', () => {
@@ -91,6 +103,22 @@ describe('check:intent and live checks, end to end', { timeout: 60_000 }, () => 
     expect(br.stdout).toMatch(/A live check is owed/); // what git holds still lacks the date
   });
 
+  it('the guard refuses a cwd outside the sandbox and accepts the sandbox', () => {
+    expect(() => inSandbox(process.cwd())).toThrow(/outside the sandbox/);
+    expect(inSandbox(repo)).toBe(repo);
+  });
+
+  it('the git and check helpers themselves refuse a cwd outside the sandbox', () => {
+    const real = repo;
+    repo = process.cwd();
+    try {
+      expect(() => git('status')).toThrow(/outside the sandbox/);
+      expect(() => check('--help')).toThrow(/outside the sandbox/);
+    } finally {
+      repo = real;
+    }
+  });
+
   it("fails the branch-mode check while review.md is changed but not committed, in the branch's own checkout", () => {
     // The round-1 case: a fresh report on disk that the merge check can't see.
     const committed = metadata('2026-12-07');
@@ -104,6 +132,19 @@ describe('check:intent and live checks, end to end', { timeout: 60_000 }, () => 
     } finally {
       git('checkout', '-q', '--', join(DIR, 'review.md'));
     }
+  });
+
+  it("fails the branch-mode check while review-history.md is untracked, in the branch's own checkout", () => {
+    // Runs after the test above has committed the date.
+    write('review-history.md', '# Round 1 (history)\n');
+    try {
+      const r = check(BRANCH);
+      expect(r.status, r.stdout).toBe(1);
+      expect(r.stdout).toMatch(/changes not committed to feat\/97-probe/);
+    } finally {
+      rmSync(join(repo, DIR, 'review-history.md'), { force: true });
+    }
+    expect(git('status', '--porcelain')).toBe('');
   });
 
   it('passes once the date is committed, from either checkout', () => {
@@ -182,7 +223,7 @@ describe('check:intent and blocked_by, end to end', { timeout: 60_000 }, () => {
   });
 });
 
-// The size budget (§61, scripts/size-budget-lib.mjs) end to end: the CLI
+// The size budget end to end: the CLI
 // measures budgeted files from the branch's tree (git cat-file --batch) or the
 // working tree, reads scripts/size-baseline.json on the branch and the merge
 // base, reads plan.md, and joins the failures into its errors and routes. The
@@ -194,8 +235,8 @@ describe('check:intent and the size budget, end to end', { timeout: 120_000 }, (
   const baseline = (n) => `${JSON.stringify({ [BIG]: n }, null, 2)}\n`;
   let box;
   let r; // the sandbox repository
-  const sh = (...args) => execFileSync('git', args, { cwd: r, env: GIT_ENV, encoding: 'utf8' }).trim();
-  const run = (...args) => spawnSync(process.execPath, [CHECK, ...args], { cwd: r, env: GIT_ENV, encoding: 'utf8' });
+  const sh = (...args) => execFileSync('git', args, { cwd: inSandbox(r, box), env: GIT_ENV, encoding: 'utf8' }).trim();
+  const run = (...args) => spawnSync(process.execPath, [CHECK, ...args], { cwd: inSandbox(r, box), env: GIT_ENV, encoding: 'utf8' });
   const put = (rel, text) => {
     mkdirSync(dirname(join(r, rel)), { recursive: true });
     writeFileSync(join(r, rel), text);
@@ -234,6 +275,18 @@ describe('check:intent and the size budget, end to end', { timeout: 120_000 }, (
 
   afterEach(() => {
     rmSync(box, { recursive: true, force: true });
+  });
+
+  it('the sh and run helpers themselves refuse a cwd outside the sandbox', () => {
+    newRepo(true);
+    const real = r;
+    r = process.cwd();
+    try {
+      expect(() => sh('status')).toThrow(/outside the sandbox/);
+      expect(() => run('--help')).toThrow(/outside the sandbox/);
+    } finally {
+      r = real;
+    }
   });
 
   it('fails a branch that grows a budgeted file past its ceiling, in branch and working-tree mode', () => {
