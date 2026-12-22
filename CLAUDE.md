@@ -22,7 +22,7 @@ rest arrives with the intent that first imports it.
 ```
 npm run setup:worktree  # uv sync --locked: the Python environment (spawn runs it in a new worktree)
 npm run verify        # THE check before a change is done: kit tests, ruff check, ruff format --check, mypy, pytest
-uv run mediathek ask "<question>"   # the CLI: ask answers with the single-agent baseline, plan shows the planner's search briefs, research adds one parallel search worker per brief with its condensed result (all need ANTHROPIC_API_KEY); uv run mediathek config shows the settings
+uv run mediathek ask "<question>"   # the CLI: ask answers with the single-agent baseline, plan shows the planner's search briefs, research adds one parallel search worker per brief with its condensed result, subtitle readers and a sourced answer (all need ANTHROPIC_API_KEY, and all print the run's cost); uv run mediathek config shows the settings
 npm run check:intent  # does this branch's change match its intent? (intents/README.md)
 npm run size:baseline  # measure the size budget; --write rewrites scripts/size-baseline.json (a shrinking change runs it)
 npm run sdlc:scan     # the evidence behind docs/sdlc-grid.md
@@ -206,7 +206,9 @@ outline's steps.
   `.env` gitignored, `.env.example` documents them). Prompts live only in
   `src/mediathek/prompts/`.
 - **Tracing** is `tracing.run_callbacks(settings)`: no callbacks unless both
-  Langfuse keys are set. `tracing_enabled` is the one rule for that.
+  Langfuse keys are set. `tracing_enabled` is the one rule for that. Its
+  `ReadableRuns` mixin shapes what a span carries, and `trace_problem` says when a
+  trace could not be sent.
 - **Tests** isolate the environment (`tests/conftest.py`): no developer
   `.env` or key reaches them.
 - **Kit bookkeeping.** `CORE_CODE` (`scripts/intent-check-lib.mjs`) is

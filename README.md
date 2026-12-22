@@ -26,3 +26,40 @@ uv run mediathek subtitles <https url> [--refresh]  # a subtitle file as [hh:mm:
 ```
 
 Prerequisites: Node ≥ 22 for the kit, and [uv](https://docs.astral.sh/uv/) for the Python product.
+
+## Spend and cost
+
+`plan`, `research` and `ask` end their stats line with the run's cost in USD, and `research`
+prints a `Spend:` block with one row per node and model before it. The prices per model are in
+`src/mediathek/config.py` (`MEDIATHEK_MODEL_PRICES` replaces them); a model without a price
+shows as `$?`. `--json` carries the same numbers in `stats`.
+
+## Tracing with a local Langfuse
+
+Tracing is optional and on only when both Langfuse keys are set. Each run gives one trace,
+named `mediathek-graph` (`mediathek-baseline` for `ask`), with the question, the plan, the
+results, the quotes and the answer.
+
+1. Get the Docker Compose file as Langfuse's own self-hosting docs say (Docker Compose guide,
+   <https://langfuse.com/self-hosting>) and start it with `docker compose up`.
+2. Open <http://localhost:3000>, create an account, an organisation and a project.
+3. Create API keys in the project under Settings → API Keys.
+4. Put them in `.env`, with the host:
+
+   ```
+   LANGFUSE_HOST=http://localhost:3000
+   LANGFUSE_PUBLIC_KEY=<public key>
+   LANGFUSE_SECRET_KEY=<secret key>
+   ```
+
+After resetting a Langfuse database (its volumes), the old keys are gone: create new ones.
+
+If something is wrong, the command ends with one line on stderr and keeps its exit code:
+
+```
+trace not sent: Langfuse at http://localhost:3000 could not be reached
+trace not sent: Langfuse at http://localhost:3000 rejected the keys
+```
+
+It comes from a check of the host and the keys after the run, so an export that fails while
+both are fine is not reported; the SDK only logs a warning then.
