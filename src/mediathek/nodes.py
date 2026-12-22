@@ -86,6 +86,14 @@ def _refusal(message: BaseMessage | None) -> str | None:
     return None
 
 
+def _cut_off(message: BaseMessage | None) -> bool:
+    """Whether the reply stopped at its output cap."""
+    return (
+        isinstance(message, AIMessage)
+        and message.response_metadata.get("stop_reason") == "max_tokens"
+    )
+
+
 def _usage(message: object) -> Tally:
     """The tokens of one reply (missing counts as 0), as a tally of no calls."""
     usage = getattr(message, "usage_metadata", None) or {}
@@ -168,6 +176,7 @@ def make_planner(model: BaseChatModel, settings: Settings) -> PlannerNode:
 # --- the search worker (§9) ---------------------------------------------------------------
 
 NO_REPLY = "reply: the reply carried no `WorkerReply` tool call"
+CUT_OFF = "reply: cut off at the output cap of {cap} tokens"  # §20
 
 
 class Searcher(Protocol):
@@ -309,6 +318,8 @@ def make_search_worker(model: BaseChatModel, client: Searcher, settings: Setting
                 built = build_worker_result(n, pool, checked, searches=searches, gaps=gaps)
                 return done(built, spent)
             problems = checked
+            if _cut_off(raw):  # §20: missing fields are the cap's doing, so name the cap
+                problems = [CUT_OFF.format(cap=settings.worker_max_output_tokens)]
             if attempt + 1 < ATTEMPTS:
                 messages.append(_correction(args, problems, "WorkerReply", "result"))
         return partial(

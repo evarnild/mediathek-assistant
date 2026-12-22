@@ -5,7 +5,7 @@ from datetime import date
 from typing import Any
 
 import pytest
-from anthropic.types import Message, TextBlock, Usage
+from anthropic.types import Message, TextBlock, ToolUseBlock, Usage
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -793,6 +793,102 @@ def test_exactly_the_budget_still_runs() -> None:
     (result,) = work(model, worker_task=task(1, exact))["worker_results"]
     assert len(model.calls) == 1
     assert result.hits
+
+
+# -- a reply cut off at the output cap (§20) ----------------------------------------------
+
+
+def cut_gap(cap: int) -> str:
+    return (
+        "worker 1: no valid result after 2 attempts: "
+        f"reply: cut off at the output cap of {cap} tokens"
+    )
+
+
+def cut_off(*calls: tuple[str, dict[str, Any]], text: str = "") -> Any:
+    return reply(*calls, text=text, stop_reason="max_tokens", tokens=(100, 512))
+
+
+def test_a_reply_cut_off_twice_says_so() -> None:
+    model = scripted(cut_off(("WorkerReply", {})), cut_off(("WorkerReply", {})))
+    update = work(model, settings=Settings(worker_max_output_tokens=512))
+    (result,) = update["worker_results"]
+    assert len(model.calls) == 2
+    assert "cut off at the output cap of 512 tokens" in texts(model.calls[1].messages[-1])
+    assert result.gaps == (cut_gap(512),)
+    assert update["tally"] == Tally(model_calls=2, input_tokens=200, output_tokens=1024)
+    assert result.hits == ()
+    assert result.confidence == "low"
+
+
+def test_a_cut_off_reply_then_a_valid_reply_succeeds() -> None:
+    model = scripted(cut_off(("WorkerReply", {})), worker_reply((IDS[0], "x")))
+    (result,) = work(model)["worker_results"]
+    assert len(model.calls) == 2
+    assert [h.id for h in result.hits] == [IDS[0]]
+    assert result.gaps == ()
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        cut_off(("WorkerReply", {})),
+        cut_off(("WorkerReply", {"hits": [{"id": IDS[0]}]})),
+        cut_off(text="Here are the"),
+    ],
+    ids=["empty", "partial", "no tool call"],
+)
+def test_every_cut_off_shape_gets_the_cut_off_gap(shape: Any) -> None:
+    (result,) = work(scripted(shape, shape))["worker_results"]
+    assert result.gaps == (cut_gap(1024),)
+
+
+def test_a_valid_reply_that_stopped_at_max_tokens_is_used() -> None:
+    hits = [{"id": IDS[0], "why": "x"}]
+    model = scripted(cut_off(("WorkerReply", {"hits": hits, "confidence": "high"})))
+    (result,) = work(model)["worker_results"]
+    assert len(model.calls) == 1
+    assert [h.id for h in result.hits] == [IDS[0]]
+    assert result.gaps == ()
+
+
+def test_an_invalid_reply_with_another_stop_reason_names_the_fields() -> None:
+    bad = reply(("WorkerReply", {}), stop_reason="end_turn")
+    (result,) = work(scripted(bad, bad))["worker_results"]
+    assert result.gaps == (
+        "worker 1: no valid result after 2 attempts: "
+        "hits: Field required; confidence: Field required",
+    )
+
+
+def test_a_cut_off_reply_from_the_real_model_class(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Pass 9: langchain-anthropic really does put `stop_reason` into `response_metadata`.
+    payloads: list[dict[str, Any]] = []
+
+    def create(self: ChatAnthropic, payload: dict[str, Any]) -> Any:
+        payloads.append(payload)
+        block = ToolUseBlock(type="tool_use", id="toolu_test", name="WorkerReply", input={})
+        return _Raw(
+            Message(
+                id="msg_test",
+                type="message",
+                role="assistant",
+                model="claude-haiku-5-5",
+                content=[block],
+                stop_reason="max_tokens",
+                stop_sequence=None,
+                usage=Usage(input_tokens=11, output_tokens=512),
+            )
+        )
+
+    monkeypatch.setattr(ChatAnthropic, "_create", create)
+    settings = Settings(anthropic_api_key="sk-sentinel-0123456789", worker_max_output_tokens=512)
+    node = make_search_worker(worker_model(settings), searcher(), settings)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        (result,) = node(task(), {})["worker_results"]
+    assert result.gaps == (cut_gap(512),)
+    assert [p["thinking"] for p in payloads] == [{"type": "disabled"}] * 2
 
 
 def test_the_update_holds_only_the_workers_fields() -> None:
