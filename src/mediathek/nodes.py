@@ -197,7 +197,8 @@ def load_worker_prompt() -> str:
 
 
 # §20: the cheap model thinks by default and the thinking counts toward the output cap. In the
-# traces of 2026-12-13, 13 of 23 worker calls stopped at `max_tokens` and lost their briefs.
+# traces of 2026-12-13, 13 of 23 worker calls stopped at `max_tokens`, and 5 workers
+# lost their briefs.
 WORKER_THINKING: dict[str, str] = {"type": "disabled"}
 
 
