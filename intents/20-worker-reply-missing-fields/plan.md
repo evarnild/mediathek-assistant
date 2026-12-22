@@ -456,3 +456,13 @@ this line is the implementer's to edit. -->
   0 failed. `check:intent`: PASS (intent 20, fix).
 - **Commits:** this one, which sets `status: in-review`.
 - **Divergences:** none further.
+
+### 2026-12-22 — round 1 rework
+
+- **Commit:** `216f8b1`, F1 fixed: the comment above `WORKER_THINKING` now matches
+  the trace finding. Comment only.
+- **Ran:** `ruff check` clean; `tests/test_nodes.py` 74 passed;
+  `ruff format --check src tests experiments` clean (54 files).
+- **Open:** the unscoped `ruff format --check` fails on the Python block in
+  `review.md` (live-check step 1, committed at `2950970`), so `npm run verify`
+  would fail on it. Not edited here.
