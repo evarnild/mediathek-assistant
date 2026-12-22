@@ -2,6 +2,7 @@
 # Format is flat on purpose: scripts/intent-check-lib.mjs parses it without a YAML dependency.
 id: 17
 slug: tracing-and-cost-per-node
+holder: eric-varnild@laptop-ddhcbne9
 type: feature
 status: accepted
 title: Tracing per node and a cost tally the comparison can use (outline 2.4)
