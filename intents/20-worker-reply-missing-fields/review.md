@@ -1,16 +1,16 @@
 <!-- generated-by: mediathek-assistant/review@0.5.0 -->
-# §20 review, round 1 — A search worker's reply sometimes carries neither `hits` nor `confidence`
+# §20 review, round 2 — A search worker's reply sometimes carries neither `hits` nor `confidence`
 
 **What changed.** The search worker now asks the cheap model not to think, and a reply that is still cut off says so in the gap instead of "Field required".
 
-**Verdict.** rework — 1 finding needs rework, 0 of them your decision.
+**Verdict.** attest — no finding needs rework; approve if you agree (Attested tier: this report is the review).
 
-**You.** Nothing yet: the auto run fixes one wrong sentence in a code comment (F1) and reviews again; the live check comes after that.
+**You.** Run `/live-check 20`, do its owner-only steps and approve the result; then `/deliver 20`.
 
-verdict: rework
+verdict: attest
 tier: attested
-reviewed-commit: c4f94b2cab30b85b77ab872f5dd11b3a5eaf1799
-round: 1
+reviewed-commit: d509d876219da4ac89e2fd5c1dff41cf744145e3
+round: 2
 sampled: no
 run: auto
 live-check: owed
@@ -18,12 +18,7 @@ diff-read: not-needed
 
 ## Findings
 
-**F1 · LOW** `src/mediathek/nodes.py:200` — the comment misstates the trace finding (pass 6).
-- It says "13 of 23 worker calls stopped at `max_tokens` and lost their briefs".
-- The plan's trace finding says 13 calls were cut off, and that the 5 failed workers had both their calls among them. That is 10 calls and 5 lost briefs. The other 3 cut-off calls did not cost a brief.
-- The code itself is right.
-
-Needs rework: make the comment match the plan, for example "13 of 23 worker calls stopped at `max_tokens`, and 5 workers lost their briefs." Comment only; no code or test changes.
+None. Round 1's F1 is fixed in `216f8b1`: the comment at `src/mediathek/nodes.py:199-201` now says 13 of 23 worker calls stopped at `max_tokens`, and 5 workers lost their briefs. That matches the plan's trace finding.
 
 ## The change
 
@@ -32,13 +27,15 @@ Needs rework: make the comment match the plan, for example "13 of 23 worker call
 - `src/mediathek/nodes.py` (`_cut_off`, `CUT_OFF`, the reply loop) — an invalid reply that stopped at `max_tokens` is reported as `reply: cut off at the output cap of <cap> tokens`, in the retry's correction and in the final gap. The cap comes from `settings`. The check runs after the refusal check and after validation, so a valid reply is always used (subtask 2).
 - `tests/test_nodes.py` — the worker guard's ban on `thinking` became an exact assertion, as the plan and commit `33c2af6` say. There are new tests for the cut-off cases, one of them through the real `ChatAnthropic`.
 - `tests/test_baseline.py` — the baseline guard now also bans `thinking`, for both models, forced and unforced.
-- `intents/20-…/plan.md`, `metadata.yml` — only `## Progress` was added to the plan; status and auto-run fields changed.
+- `intents/20-…/` — the plan gained only `## Progress` entries, `metadata.yml` its status and auto-run fields, and `review.md` is this report.
+
+**Since round 1** (`c4f94b2`), outside the intent's folder only the F1 comment changed.
 
 ## Read before approving
 
 Optional at this tier. The one hunk that decides behaviour:
 
-- `src/mediathek/nodes.py:320-322`
+- `src/mediathek/nodes.py:321-323`
   ```python
               problems = checked
               if _cut_off(raw):  # §20: missing fields are the cap's doing, so name the cap
@@ -126,6 +123,11 @@ Optional at this tier. The one hunk that decides behaviour:
 - **The Langfuse trace figures** (23 calls, 13 cut off, 5 failed workers, the token ranges). They are the coordinator's reading; I did not open Langfuse.
 - **The subtitle reader has the same exposure.** It is the same model with a 1,024-token cap and default thinking, and `ask_checked` doesn't name a cut-off. The plan leaves it alone on the owner's word, and its 4 traced calls all finished. When §18 moves the worker onto `ask_checked`, the cut-off check has to move with it.
 - **A refusal that also carries a valid `WorkerReply` call.** No test pins that the refusal wins (M26). That code is older than this branch and unchanged by it.
+- **The mutants were not re-run this round.** The code they ran on is unchanged (see "Mutants").
+
+## Earlier rounds
+
+- r1: rework — F1 fixed
 
 ---
 Evidence: what the verdict rests on.
@@ -135,38 +137,41 @@ Evidence: what the verdict rests on.
 | # | Pass | Result |
 | --- | --- | --- |
 | 1 | Intent and plan match | pass — only the planned files changed; the plan above its Progress marker is untouched |
-| 2 | Type check | pass |
+| 2 | Type check | FAIL only for the owed live check, which is the owner's to clear, not rework |
 | 3 | Behaviour against the reproduction | pass — cut off twice gives the truthful gap; cut off then valid keeps the brief |
-| 4 | Tests prove the behaviour | pass — 24 of 26 mutants killed; neither survivor is a gap in this change's tests |
+| 4 | Tests prove the behaviour | pass — 24 of 26 mutants killed in round 1, carried over; neither survivor is a gap in this change's tests |
 | 5 | Conventions | pass — models faked, the cap read from `settings`, layers respected |
-| 6 | Numbers in prose | findings (1): F1 |
+| 6 | Numbers in prose | pass — F1 fixed |
 | 7 | Documentation | pass — `README.md`, `CLAUDE.md` and `.env.example` don't describe the worker's thinking, and what they say is still true |
-| 8 | Guardrails and hygiene | pass — no new dependency, no lint suppression; the only key in the diff is a fake sentinel |
+| 8 | Guardrails and hygiene | pass — no new dependency, no lint suppression; the only keys in the diff are fakes |
 | 9 | Repository footguns | pass — the real payload is built offline, and `stop_reason` reaches `response_metadata` through `ChatAnthropic` |
 | 10 | Architecture | pass — `make_model` still owns how a model is built (principle 4), and the core knows nothing of models (principle 1) |
 
 **Tier:** Attested, set by the path table (`src/**` outside the Reviewed list, plus tests). `review_tier` is empty and there is no HIGH or CRITICAL finding.
 
-**The tests prove the behaviour; they don't merely pass.** With the branch's `test_nodes.py` and `test_baseline.py` on `main`'s source, 6 tests fail and 170 pass. The six are the renamed worker guard (`KeyError: 'thinking'`), `test_a_reply_cut_off_twice_says_so`, the three cut-off shapes and the real-model-class test. The other new tests pass on `main` because they pin behaviour that must not change.
+**The tests prove the behaviour; they don't merely pass** (round 1). With the branch's `test_nodes.py` and `test_baseline.py` on `main`'s source, 6 tests fail and 170 pass. The six are the renamed worker guard (`KeyError: 'thinking'`), `test_a_reply_cut_off_twice_says_so`, the three cut-off shapes and the real-model-class test. The other new tests pass on `main` because they pin behaviour that must not change.
 
-**Only the worker's request changed.** I built the payloads on `main` and on the branch for the planner, worker, reader, synthesiser, and the baseline with both models, forced and unforced. The only difference is the worker's added `thinking` block.
+**Only the worker's request changed** (round 1). I built the payloads on `main` and on the branch for the planner, worker, reader, synthesiser, and the baseline with both models, forced and unforced. The only difference is the worker's added `thinking` block.
 
 **Numbers on the current base:**
 - The worst case still holds: 2 × 1,024 output tokens per worker, 10,240 for five workers, 5.1% of 200,000. `ATTEMPTS` is still 2, and `src/` has no `max_model_calls`.
-- `baseline.py` went from 494 to 499 lines and `nodes.py` from 352 to 373, as Progress says. The limit is 500, so `baseline.py` passes.
-- A trial merge on copies with §17's current branch gave no conflicts in either file, with `baseline.py` at 495 lines.
+- `baseline.py` went from 494 to 499 lines, under the limit of 500. `nodes.py` went from 352 to 374; Progress says 373, which was right before F1's comment took one more line.
+- In round 1, a trial merge on copies with §17's branch as it then was gave no conflicts in either file, with `baseline.py` at 495 lines.
 
 ## Type check
 
 ```
-type-check: PASS (intent 20, fix)
-  note:  4 file(s), 147 line(s) changed outside intents/.
+type-check: FAIL (intent 20, fix)
+  error: A live check is owed and not recorded. Do the steps in intents/20-worker-reply-missing-fields/review.md → ## Live check, then set live_checked: <stamp> in intents/20-worker-reply-missing-fields/metadata.yml.
+  note:  4 file(s), 148 line(s) changed outside intents/.
 ```
-Exit 0.
+Exit 1. The owed live check is its only error. Round 1 was a PASS, before a report on the branch owed the check.
 
 ## Mutants
 
-Each mutant ran first against `test_nodes.py` and `test_baseline.py`, stopping at the first failure. Survivors then ran against the full suite. "Killed by" names that first failure.
+Carried over from round 1 (`c4f94b2`), not re-run. The parsed syntax trees of `nodes.py`, `baseline.py`, `test_nodes.py` and `test_baseline.py` are equal at `c4f94b2` and `d509d87`, so the same code was tested.
+
+In round 1 each mutant ran first against `test_nodes.py` and `test_baseline.py`, stopping at the first failure. Survivors then ran against the full suite. "Killed by" names that first failure.
 
 | Mutant | Result |
 | --- | --- |
@@ -193,26 +198,31 @@ Each mutant ran first against `test_nodes.py` and `test_baseline.py`, stopping a
 | M24 a cut-off ends without the retry | killed by `test_a_reply_cut_off_twice_says_so` |
 | M25 an effort added with `thinking` | killed by `test_the_worker_request_turns_thinking_off_…` |
 
-F1's rework is comment-only, so no mutant is expected to change.
-
 ## Verified myself vs. taken on trust
 
-**Ran myself, at `c4f94b2`:**
-- verify, run in parts, all exit 0: `ruff check` clean; `ruff format --check`, 166 files; `mypy`, 43 files; `pytest`, 972 passed; kit tests, 679 of 679 passed in 148 s.
-- `npm run check:intent`: PASS. `npm run sdlc:scan -- --sample-due auto --exclude 20`: `sampled: no`.
-- Progress's five test files: 269 passed, as it says.
-- The branch's tests on `main`'s source, the payload comparison, the 26 mutants and the trial merge with §17, all described above.
-- The stub script from live-check step 1, in both modes: it printed what the step says. An earlier version of it showed `Field required` once, because I ran it while a mutant was in place. I repeated it on the restored source and it was correct.
+**Ran myself this round, at `d509d87`:**
+- `git diff c4f94b2..HEAD`: outside the intent's folder, only the comment in `nodes.py`. The syntax-tree comparison: equal for all four files.
+- `ruff check` clean; `ruff format --check`, 167 files; `mypy`, 43 files; all exit 0.
+- `tests/test_nodes.py` and `tests/test_baseline.py`: 176 passed.
+- `npm run check:intent`: above. `npm run sdlc:scan -- --sample-due auto --exclude 20`: `sampled: no`.
+- The stub script as reformatted in `review.md`: same syntax tree as round 1's, so its meaning did not change. I extracted it and ran it in both modes; it printed what live-check step 1 says.
+- A scratch file with this report's two Python blocks passes `ruff format --check`.
+- `git status --short` is clean, and I committed and pushed nothing.
+
+**Ran myself in round 1, at `c4f94b2`, and carried over:**
+- The branch's tests on `main`'s source, the payload comparison, the 26 mutants and the trial merge with §17.
 - The library code the plan cites (langchain-anthropic 1.9.0): `disabled` is refused for Sonnet 5.5, with no check for Haiku 5.5.
-- The mutated files were restored from backups and compared byte for byte. `git status --short` is clean, and I committed and pushed nothing.
+
+**Not run by me this round:**
+- Full `pytest` suite: Coordinator's run, see below.
+- Kit tests: Coordinator's run, see below.
 
 **Taken on trust:**
 - The Langfuse trace figures, and that the API accepts `disabled` on Haiku 5.5.
 - The implementer's own run of 13 mutants; I ran my own set instead.
 - The approvals quoted in `metadata.yml`.
 
-**Coordinator, re-run**, at `c4f94b2` on 2026-12-22:
-- **Coordinator, re-run:** verify, in parts: `ruff check` clean; `ruff format --check`, 166 files; `mypy`, 43 files; `pytest`, 972 passed; kit tests, 679 of 679 passed (`deliver.test.mjs` split by suite). Matches.
-- **Coordinator, re-run:** `npm run check:intent`: PASS, 4 files, 147 lines. Matches.
-- **Coordinator, re-run:** M13 (`nodes.py:92`) and M26 (`nodes.py:312`): both survived the full suite, 972 passed. Matches. `git status --short` clean afterwards.
-- **Coordinator, read:** F1's comment (`nodes.py:199-200`) says what the finding quotes.
+**Coordinator, re-run**, at `d509d87` on 2026-12-22:
+- **Coordinator, re-run:** verify, in parts: `ruff check` clean; `ruff format --check`, 167 files; `mypy`, 43 files; full `pytest`, 972 passed; kit tests, 679 of 679 passed (`deliver.test.mjs` split by suite).
+- **Coordinator, re-run:** `npm run check:intent`: FAIL only for the owed live check, 4 files, 148 lines. Matches.
+- **Coordinator:** the surviving mutants M13 and M26 were re-run in round 1 at `c4f94b2` (both survived). Since then only a comment changed (`git show 216f8b1`), so they were not run again.
