@@ -448,3 +448,11 @@ this line is the implementer's to edit. -->
   file, so whichever merges second should check it. `nodes.py` grew to 373
   (352 before). Added one test not named in Subtask 2's list but described
   under Tests, `test_an_invalid_reply_with_another_stop_reason_names_the_fields`.
+
+### 2026-12-22 — subtask 3, close
+
+- **Verify:** run by the coordinator on `cfa0b54`: ruff check and format clean
+  (166 files), mypy clean (43 files), pytest 972 passed, kit tests 679 passed,
+  0 failed. `check:intent`: PASS (intent 20, fix).
+- **Commits:** this one, which sets `status: in-review`.
+- **Divergences:** none further.

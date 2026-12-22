@@ -3,7 +3,7 @@ id: 20
 slug: worker-reply-missing-fields
 holder: eric-varnild@laptop-ddhcbne9
 type: fix                # feature | fix | refactor | adjustment | experiment
-status: accepted
+status: in-review
 title: A search worker's reply sometimes carries neither hits nor confidence
 review_tier:             # empty = REVIEW-POLICY.md's path table decides; set only to raise it (attested | reviewed)
 # Gates: the date you passed each one (a bare date), or `<date> by-agent` when
