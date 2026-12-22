@@ -534,6 +534,7 @@ def test_make_model_builds_the_configured_chat_model(which: Any, name: str) -> N
     assert isinstance(model, ChatAnthropic)
     assert model.model == name
     assert model.temperature is None  # spec B7 (amended): the model's default applies
+    assert model.thinking is None  # §20: only the worker turns thinking off
     assert model.max_tokens == 777
     assert model.default_request_timeout == 60.0
     assert model.max_retries == 2
@@ -552,8 +553,9 @@ def test_the_request_payload_is_accepted_and_carries_no_sampling_parameter(
     tools = make_tools(RunState(), cast(Any, None), Settings())
     bound = cast(Any, bind_for_call(model, list(tools.values()), forced=forced))
     payload = cast(Any, model)._get_request_payload([HumanMessage("hi")], **bound.kwargs)
-    assert {"temperature", "top_p", "top_k"}.isdisjoint(payload)
-    assert {"temperature", "top_p", "top_k"}.isdisjoint(payload.get("extra_body") or {})
+    banned = {"temperature", "top_p", "top_k", "thinking"}
+    assert banned.isdisjoint(payload)
+    assert banned.isdisjoint(payload.get("extra_body") or {})
     names = [tool["name"] for tool in payload["tools"]]
     choice = payload.get("tool_choice")
     if forced and which == "strong":  # claude-sonnet-5-5 refuses a forced tool_choice (§11)

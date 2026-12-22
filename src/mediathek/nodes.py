@@ -187,10 +187,20 @@ def load_worker_prompt() -> str:
     return (files("mediathek") / "prompts" / "search_worker.md").read_text(encoding="utf-8")
 
 
+# §20: the cheap model thinks by default and the thinking counts toward the output cap. In the
+# traces of 2026-12-13, 13 of 23 worker calls stopped at `max_tokens` and lost their briefs.
+WORKER_THINKING: dict[str, str] = {"type": "disabled"}
+
+
 def worker_model(settings: Settings) -> BaseChatModel:
-    """The worker's chat model: the cheap model, `worker_max_output_tokens`, and no sampling
-    parameter (B7). A missing key stops here, before any request."""
-    return make_model(settings, "cheap", max_tokens=settings.worker_max_output_tokens)
+    """The worker's chat model: the cheap model, `worker_max_output_tokens`, no sampling
+    parameter (B7), and thinking off (§20). A missing key stops here, before any request."""
+    return make_model(
+        settings,
+        "cheap",
+        max_tokens=settings.worker_max_output_tokens,
+        thinking=WORKER_THINKING,
+    )
 
 
 def _worker_message(brief: Brief, pool: tuple[Hit, ...]) -> HumanMessage:

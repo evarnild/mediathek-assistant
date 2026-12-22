@@ -226,6 +226,7 @@ def test_the_planner_model_is_the_strong_model_with_its_own_limit() -> None:
     assert isinstance(model, ChatAnthropic)
     assert model.model == settings.model_strong
     assert model.max_tokens == 777
+    assert model.thinking is None
     assert model.temperature is None
     assert model.top_p is None
     assert model.default_request_timeout == 60.0
@@ -799,7 +800,7 @@ def test_the_update_holds_only_the_workers_fields() -> None:
     assert set(work(scripted(), searcher(de=EMPTY)).keys()) == {"worker_results", "tally"}
 
 
-def test_the_worker_request_carries_no_sampling_parameter(
+def test_the_worker_request_turns_thinking_off_and_carries_no_sampling_parameter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Offline guard (REVIEW-POLICY pass 9, AC6): the worker's own binding on its own model.
@@ -816,9 +817,11 @@ def test_the_worker_request_carries_no_sampling_parameter(
         update = make_search_worker(worker_model(settings), searcher(), settings)(task(), {})
     assert "_Stop" in update["worker_results"][0].gaps[0]
     (payload,) = payloads
-    banned = {"temperature", "top_p", "top_k", "thinking"}
+    banned = {"temperature", "top_p", "top_k"}
     assert banned.isdisjoint(payload)
     assert banned.isdisjoint(payload.get("extra_body") or {})
+    assert payload["thinking"] == {"type": "disabled"}  # §20: it spent the output cap
+    assert "output_config" not in payload  # no effort is set
     assert [tool["name"] for tool in payload["tools"]] == ["WorkerReply"]
     assert "tool_choice" not in payload
     assert payload["max_tokens"] == 1024
