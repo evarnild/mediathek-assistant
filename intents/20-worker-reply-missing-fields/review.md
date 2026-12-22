@@ -226,3 +226,13 @@ In round 1 each mutant ran first against `test_nodes.py` and `test_baseline.py`,
 - **Coordinator, re-run:** verify, in parts: `ruff check` clean; `ruff format --check`, 167 files; `mypy`, 43 files; full `pytest`, 972 passed; kit tests, 679 of 679 passed (`deliver.test.mjs` split by suite).
 - **Coordinator, re-run:** `npm run check:intent`: FAIL only for the owed live check, 4 files, 148 lines. Matches.
 - **Coordinator:** the surviving mutants M13 and M26 were re-run in round 1 at `c4f94b2` (both survived). Since then only a comment changed (`git show 216f8b1`), so they were not run again.
+
+## KonMari check
+
+`konmari.md` (`96148ff`): `outcome: nothing to tidy`. No tidy-up commit was made; only the record was added.
+
+- **Coordinator, re-run**, at `96148ff`: verify, in parts: `ruff check`, `ruff format --check` and `mypy` clean; `pytest`, 972 passed; kit tests, 679 of 679 passed. The same counts as the review's, no new warnings.
+- **Coordinator, re-run:** `npm run check:intent`: FAIL only for the owed live check.
+- Killed mutants to re-apply: none, as no file they target changed (`git diff 78e46dd 96148ff` holds only `konmari.md`).
+- Size ceilings: `scripts/size-baseline.json` unchanged.
+- Reviewer's read of the KonMari commits: not needed, as there are none.
