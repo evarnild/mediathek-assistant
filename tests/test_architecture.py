@@ -23,6 +23,7 @@ LAYERS: dict[str, int] = {
     "search": CORE,
     "answering": CORE,
     "spend": CORE,
+    "run_stats": CORE,
     "api": ADAPTER,
     "tracing": ADAPTER,
     "config": ADAPTER,

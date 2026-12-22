@@ -306,6 +306,11 @@ def test_happy_path(mock_client: MockClientFactory) -> None:
     assert (stats.input_tokens, stats.output_tokens) == (600, 90)
     assert stats.model == "fake-model"
     assert stats.latency_s >= 0
+    (group,) = stats.spend
+    assert (group.node, group.model, group.model_calls) == ("baseline", "fake-model", 3)
+    assert (group.input_tokens, group.output_tokens) == (600, 90)
+    assert group.seconds == stats.latency_s
+    assert stats.cost_usd is None
     assert len(model.calls) == 3
     assert all(c.tools == ["search", "subtitles", "answer"] for c in model.calls)
     assert all(c.tool_choice is None for c in model.calls)
@@ -1185,3 +1190,10 @@ def test_search_accepts_a_null_channel_and_sends_no_channel_query(
     assert all(q.get("fields") != ["channel"] for q in json.loads(seen[0].content)["queries"])
     schema = tools["search"].args_schema.model_json_schema()
     assert {"type": "null"} in schema["properties"]["channel"]["anyOf"]
+
+
+def test_the_baselines_cost_uses_the_configured_prices(mock_client: MockClientFactory) -> None:
+    model = scripted(reply(("answer", {}), tokens=(1_000_000, 100_000)))
+    result = run(mock_client, model, model_prices={"fake-model": (2.0, 10.0)})
+    assert result.stats.cost_usd == 3.0
+    assert result.stats.spend[0].cost_usd == 3.0

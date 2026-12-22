@@ -13,9 +13,10 @@ from fakes import FakeChatModel, KeyedChatModel, reply, scripted
 from harness import SUBTITLES, MockClientFactory, fixture_response
 from mediathek import graph
 from mediathek.api import MediathekClient, RequestFailed
-from mediathek.baseline import BaselineError, BaselineRun, RunStats
+from mediathek.baseline import BaselineError, BaselineRun
 from mediathek.cli import HONESTY_LINE, main
 from mediathek.config import Settings
+from mediathek.run_stats import PlanStats, RunStats
 from mediathek.search import Hit, MediathekError, SearchQuery, SearchResult
 from mediathek.state import Answer, GraphState
 from mediathek.subtitles import Cue, SubtitleError, Subtitles, SubtitlesUnavailable
@@ -580,7 +581,9 @@ def test_ask_prints_the_layout(asking: Any, capsys: pytest.CaptureFixture[str]) 
         "complete",
     ]
     assert re.fullmatch(
-        r"fake-model: 3 model calls, 2 tool calls, 600\+90 tokens, \d+\.\d s", lines[8]
+        r"fake-model: 3 model calls, 2 tool calls, 600\+90 tokens, \d+\.\d s"
+        r" · \$\? \(no price for fake-model\)",
+        lines[8],
     )
     assert lines[9:] == ["2 unsupported claims dropped", HONESTY_LINE]
     assert out.err == ""
@@ -658,6 +661,7 @@ def test_ask_provider_error_exits_1_with_the_stats(
     lines = out.err.splitlines()
     assert lines[0] == "ask failed: model call failed: RuntimeError: boom"
     assert lines[1].startswith("fake-model: 1 model calls, 1 tool calls, 10+5 tokens")
+    assert lines[1].endswith(" · $? (no price for fake-model)")
     assert "Traceback" not in out.err
 
 
@@ -942,7 +946,10 @@ def test_plan_prints_the_briefs(planning: Any, capsys: pytest.CaptureFixture[str
         "   since: any",
         "   expect: News items",
     ]
-    assert re.fullmatch(r"fake-model: 1 model calls, 120\+30 tokens, \d+\.\d s", lines[13])
+    assert re.fullmatch(
+        r"fake-model: 1 model calls, 120\+30 tokens, \d+\.\d s · \$\? \(no price for fake-model\)",
+        lines[13],
+    )
     assert lines[14:] == [HONESTY_LINE]
     assert out.err == ""
 
@@ -961,7 +968,10 @@ def test_plan_failed_prints_the_last_problems(
     assert lines[0] == (
         "plan failed: planner: no valid plan after 2 attempts: briefs: at least 1 brief is required"
     )
-    assert re.fullmatch(r"fake-model: 2 model calls, 200\+40 tokens, \d+\.\d s", lines[1])
+    assert re.fullmatch(
+        r"fake-model: 2 model calls, 200\+40 tokens, \d+\.\d s · \$\? \(no price for fake-model\)",
+        lines[1],
+    )
     assert "Traceback" not in out.err
 
 
@@ -1098,18 +1108,20 @@ def test_plan_lines_show_gaps_under_a_heading() -> None:
         plan=(Brief.model_validate(PLAN_BRIEFS[1]),),
         plan_gaps=(f"planner: cut{ESC}[2J",),
     )
-    stats: dict[str, object] = {
-        "model": "m",
-        "model_calls": 2,
-        "input_tokens": 3,
-        "output_tokens": 4,
-        "latency_s": 0.5,
-    }
+    stats = PlanStats(
+        model="m",
+        model_calls=2,
+        input_tokens=3,
+        output_tokens=4,
+        latency_s=0.5,
+        cost_usd=None,
+        spend=(),
+    )
     lines = _plan_lines(state, stats)
     assert lines[-4:] == [
         "Gaps:",
         "- planner: cut[2J",
-        "m: 2 model calls, 3+4 tokens, 0.5 s",
+        "m: 2 model calls, 3+4 tokens, 0.5 s · $0.0000",
         HONESTY_LINE,
     ]
 
@@ -1233,11 +1245,25 @@ def test_research_prints_the_plan_the_workers_the_stats_and_the_honesty_line(
         "Open questions:",
         "- Gibt es mehr?",
         "complete",
-        lines[28],
+        "Spend:",
+        lines[29],
+        lines[30],
+        lines[31],
+        lines[32],
         HONESTY_LINE,
     ]
+    assert re.fullmatch(r"planner  fake-model  1 calls  120\+30 tokens  \d+\.\d s  \$\?", lines[29])
     assert re.fullmatch(
-        r"4 model calls, 820\+190 tokens, 4 searches, 0 subtitle reads, \d+\.\d s", lines[28]
+        r"search_worker ×2  claude-haiku-5-5  2 calls  400\+80 tokens  \d+\.\d s  \$0\.0001",  # noqa: RUF001
+        lines[30],
+    )
+    assert re.fullmatch(
+        r"synthesiser  fake-model  1 calls  300\+80 tokens  \d+\.\d s  \$\?", lines[31]
+    )
+    assert re.fullmatch(
+        r"4 model calls, 820\+190 tokens, 4 searches, 0 subtitle reads, \d+\.\d s"
+        r" · \$\? \(no price for fake-model\)",
+        lines[32],
     )
     assert out.err == ""
     assert len(client.queries) == 4
@@ -1478,7 +1504,8 @@ def test_research_prints_the_readers_gaps_then_the_answer_with_its_quotes(
     assert lines[gaps + 6] == f'  [00:01:05] "{LEUCHT}"'
     assert "partial" not in "\n".join(lines)
     assert re.fullmatch(
-        r"5 model calls, 870\+200 tokens, 4 searches, 2 subtitle reads, \d+\.\d s",
+        r"5 model calls, 870\+200 tokens, 4 searches, 2 subtitle reads, \d+\.\d s"
+        r" · \$\? \(no price for fake-model\)",
         lines[-3],
     )
     assert lines[-2] == "1 unsupported claims dropped"
@@ -1567,3 +1594,146 @@ def test_research_counts_the_fallback_searches_in_the_stats(
     stats = json.loads(capsys.readouterr().out)["stats"]
     assert len(client.queries) == 8  # two briefs x two languages x (first try + broader retry)
     assert stats["searches"] == 8  # M02: the worker's count, not a cap of 2 per worker
+
+
+# -- spend and cost (§17: B6, B7, B8; AC4, AC5) ----------------------------------------------
+
+GROUP_KEYS = [
+    "node",
+    "model",
+    "instances",
+    "model_calls",
+    "input_tokens",
+    "output_tokens",
+    "seconds",
+    "cost_usd",
+    "lines",
+]
+LINE_KEYS = ["position", "model_calls", "input_tokens", "output_tokens", "seconds", "cost_usd"]
+PRICED = '{"fake-model": [2.0, 10.0], "claude-haiku-5-5": [0.1, 0.5]}'
+
+
+def test_research_json_carries_the_groups_and_their_lines(
+    researching: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEDIATHEK_MODEL_PRICES", PRICED)
+    keyed = KeyedChatModel(
+        by_key={
+            "goal: Find documentaries": worker_answer("h-doku", "Eine Doku.", (200, 40)),
+            "goal: Find reports": worker_answer("h-report", "Ein Bericht.", (500, 60)),
+        }
+    )
+    researching(workers=keyed)
+    assert main(["research", "q", "--json"]) == 0
+    stats = json.loads(capsys.readouterr().out)["stats"]
+    assert list(stats) == [
+        "model_calls",
+        "input_tokens",
+        "output_tokens",
+        "searches",
+        "subtitle_reads",
+        "latency_s",
+        "cost_usd",
+        "spend",
+    ]
+    assert [list(group) for group in stats["spend"]] == [GROUP_KEYS] * 3
+    assert [g["node"] for g in stats["spend"]] == ["planner", "search_worker", "synthesiser"]
+    workers = stats["spend"][1]
+    assert (workers["instances"], workers["model_calls"]) == (2, 2)
+    assert (workers["input_tokens"], workers["output_tokens"]) == (700, 100)
+    assert [list(line) for line in workers["lines"]] == [LINE_KEYS] * 2
+    assert [line["position"] for line in workers["lines"]] == [1, 2]
+    assert [line["input_tokens"] for line in workers["lines"]] == [200, 500]
+    assert workers["cost_usd"] == pytest.approx((700 * 0.1 + 100 * 0.5) / 1e6)
+    assert stats["cost_usd"] == pytest.approx(
+        (120 * 2 + 30 * 10 + 300 * 2 + 80 * 10 + 700 * 0.1 + 100 * 0.5) / 1e6
+    )
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_research_puts_the_spend_block_right_before_the_stats_line(
+    researching: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answered: bool,
+) -> None:
+    if not answered:
+        real = graph.run_graph
+        monkeypatch.setattr(
+            "mediathek.graph.run_graph",
+            lambda *a, **k: real(*a, **k).model_copy(update={"answer": None}),
+        )
+    monkeypatch.setenv("MEDIATHEK_MODEL_PRICES", PRICED)
+    researching()
+    assert main(["research", "q"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    at = lines.index("Spend:")
+    assert lines[at - 1] == ("complete" if answered else "    Ein Bericht.")
+    assert [row.split("  ")[0] for row in lines[at + 1 : at + 4]] == [
+        "planner",
+        "search_worker ×2",  # noqa: RUF001
+        "synthesiser",
+    ]
+    assert lines[at + 4].startswith("4 model calls, ")
+    assert lines[at + 4].endswith(" s · $0.0020")
+    assert lines[at + 5 :] == [HONESTY_LINE]
+
+
+def test_plan_json_has_the_cost_and_one_planner_group(
+    planning: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEDIATHEK_MODEL_PRICES", PRICED)
+    planning()
+    assert main(["plan", "q", "--json"]) == 0
+    stats = json.loads(capsys.readouterr().out)["stats"]
+    assert list(stats) == [
+        "model",
+        "model_calls",
+        "input_tokens",
+        "output_tokens",
+        "latency_s",
+        "cost_usd",
+        "spend",
+    ]
+    (group,) = stats["spend"]
+    assert (group["node"], group["instances"]) == ("planner", 1)
+    assert stats["cost_usd"] == pytest.approx((120 * 2 + 30 * 10) / 1e6)
+
+
+def test_a_failed_research_prints_the_suffix_on_its_stats_line(
+    researching: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    researching(scripted(TimeoutError("slow")))
+    assert main(["research", "q"]) == 1
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[1].endswith(" · $? (no price for fake-model)")
+
+
+def test_without_any_price_research_names_every_model(
+    researching: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEDIATHEK_MODEL_PRICES", "{}")
+    researching()
+    assert main(["research", "q"]) == 0
+    out = capsys.readouterr().out
+    assert " · $? (no price for fake-model, claude-haiku-5-5)" in out
+    researching()
+    assert main(["research", "q", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["stats"]["cost_usd"] is None
+
+
+def test_ask_prices_its_one_baseline_group(
+    asking: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MEDIATHEK_MODEL_PRICES", PRICED)
+    asking()
+    assert main(["ask", "q"]) == 0
+    assert " s · $0.0021" in capsys.readouterr().out
+    asking()
+    assert main(["ask", "q", "--json"]) == 0
+    stats = json.loads(capsys.readouterr().out)["stats"]
+    assert stats["cost_usd"] == pytest.approx((600 * 2 + 90 * 10) / 1e6)
+    (group,) = stats["spend"]
+    assert list(group) == GROUP_KEYS
+    assert (group["node"], group["model"], group["model_calls"]) == ("baseline", "fake-model", 3)
+    assert group["seconds"] == stats["latency_s"]

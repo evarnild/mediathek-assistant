@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
 from mediathek.api import MediathekClient
 from mediathek.config import Settings
+from mediathek.run_stats import RunStats, baseline_stats
 from mediathek.search import (
     Hit,
     MediathekError,
@@ -56,21 +57,6 @@ class BaselineError(MediathekError):
     def __init__(self, reason: str, stats: "RunStats | None" = None) -> None:
         self.stats = stats
         super().__init__(reason)
-
-
-class RunStats(BaseModel):
-    """What one run cost, for the later comparison with the multi-agent graph."""
-
-    model_config = ConfigDict(frozen=True)
-
-    model: str
-    model_calls: int
-    tool_calls: int
-    input_tokens: int
-    output_tokens: int
-    searches: int
-    subtitle_reads: int
-    latency_s: float
 
 
 class BaselineRun(BaseModel):
@@ -339,7 +325,7 @@ class _Loop:
 
     def stats(self) -> RunStats:
         s = self.state
-        return RunStats(
+        return baseline_stats(
             model=self.model_name,
             model_calls=s.model_calls,
             tool_calls=s.tool_calls,
@@ -348,6 +334,7 @@ class _Loop:
             searches=s.searches,
             subtitle_reads=s.subtitle_reads,
             latency_s=0.0 if self.started is None else round(_now() - self.started, 3),
+            prices=self.settings.model_prices,
         )
 
     def partial(self, reason: str) -> Answer:

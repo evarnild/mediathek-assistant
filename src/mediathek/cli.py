@@ -10,9 +10,9 @@ from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
 from mediathek import baseline, graph, nodes, synthesis
-from mediathek.answering import subtitle_reads
 from mediathek.api import MediathekClient
 from mediathek.config import Settings, load_settings
+from mediathek.run_stats import PlanStats, ResearchStats, RunStats, plan_stats, research_stats
 from mediathek.search import (
     Hit,
     MediathekError,
@@ -20,6 +20,7 @@ from mediathek.search import (
     SearchResult,
     format_duration,
 )
+from mediathek.spend import cost_suffix, spend_block
 from mediathek.state import Answer, CondensedHit, GraphState, Item, Quote
 from mediathek.subtitles import Cue, SubtitlesUnavailable, format_timestamp
 from mediathek.tracing import tracing_enabled
@@ -168,10 +169,11 @@ def _item_lines(item: Item, quotes: list[Quote]) -> list[str]:
     return lines + [f"  {_quote_line(q)}" for q in quotes]
 
 
-def _stats_line(stats: baseline.RunStats) -> str:
+def _stats_line(stats: RunStats) -> str:
     return (
         f"{_clean(stats.model)}: {stats.model_calls} model calls, {stats.tool_calls} tool calls, "
         f"{stats.input_tokens}+{stats.output_tokens} tokens, {stats.latency_s:.1f} s"
+        f"{_clean(cost_suffix(stats.spend))}"
     )
 
 
@@ -225,7 +227,7 @@ def _cleaned(value: object) -> object:
     return value
 
 
-def _ask_failed(reason: str, stats: baseline.RunStats | None = None) -> int:
+def _ask_failed(reason: str, stats: RunStats | None = None) -> int:
     print(f"ask failed: {_clean(reason)}", file=sys.stderr)
     if stats is not None:
         print(_stats_line(stats), file=sys.stderr)
@@ -246,7 +248,10 @@ def _ask(args: argparse.Namespace) -> int:
     except MediathekError as error:
         return _ask_failed(str(error))
     if args.json:
-        data = {"answer": run.answer.model_dump(mode="json"), "stats": run.stats.model_dump()}
+        data = {
+            "answer": run.answer.model_dump(mode="json"),
+            "stats": run.stats.model_dump(mode="json"),
+        }
         print(json.dumps(_cleaned(data), ensure_ascii=False))
     else:
         print(chr(10).join(_answer_lines(run)))
@@ -256,23 +261,6 @@ def _ask(args: argparse.Namespace) -> int:
 def _today() -> date:
     """The one place the CLI reads the clock for the planner, so tests can fix the date."""
     return date.today()
-
-
-def _plan_stats(state: GraphState, model: str, latency_s: float) -> dict[str, object]:
-    return {
-        "model": model,
-        "model_calls": state.tally.model_calls,
-        "input_tokens": state.tally.input_tokens,
-        "output_tokens": state.tally.output_tokens,
-        "latency_s": round(latency_s, 1),
-    }
-
-
-def _plan_stats_line(stats: dict[str, object]) -> str:
-    return (
-        f"{_clean(str(stats['model']))}: {stats['model_calls']} model calls, "
-        f"{stats['input_tokens']}+{stats['output_tokens']} tokens, {stats['latency_s']:.1f} s"
-    )
 
 
 def _brief_lines(state: GraphState) -> list[str]:
@@ -296,14 +284,14 @@ def _gap_lines(state: GraphState) -> list[str]:
     return ["Gaps:", *(f"- {_clean(gap)}" for gap in state.plan_gaps)] if state.plan_gaps else []
 
 
-def _plan_lines(state: GraphState, stats: dict[str, object]) -> list[str]:
-    return [*_brief_lines(state), *_gap_lines(state), _plan_stats_line(stats), HONESTY_LINE]
+def _plan_lines(state: GraphState, stats: PlanStats) -> list[str]:
+    return [*_brief_lines(state), *_gap_lines(state), _clean(stats.line()), HONESTY_LINE]
 
 
-def _plan_failed(reason: str, stats: dict[str, object] | None = None) -> int:
+def _plan_failed(reason: str, stats: PlanStats | None = None) -> int:
     print(f"plan failed: {_clean(reason)}", file=sys.stderr)
     if stats is not None:
-        print(_plan_stats_line(stats), file=sys.stderr)
+        print(_clean(stats.line()), file=sys.stderr)
     return 1
 
 
@@ -322,14 +310,14 @@ def _plan(args: argparse.Namespace) -> int:
         state = graph.run_graph(args.question, settings, model, today=_today())
     except ValidationError as error:  # the question is checked by GraphState: empty or too long
         return _plan_failed(_describe_all(error))
-    stats = _plan_stats(state, name, time.monotonic() - started)
+    stats = plan_stats(state, name, time.monotonic() - started, settings.model_prices)
     if not state.plan:
         return _plan_failed("; ".join(state.plan_gaps), stats)
     if args.json:
         data = {
             "plan": [brief.model_dump(mode="json") for brief in state.plan],
             "gaps": list(state.plan_gaps),
-            "stats": stats,
+            "stats": stats.model_dump(mode="json"),
         }
         print(json.dumps(_cleaned(data), ensure_ascii=False))
     else:
@@ -359,31 +347,10 @@ def _worker_lines(state: GraphState) -> list[str]:
     return lines
 
 
-def _research_stats(state: GraphState, settings: Settings, latency_s: float) -> dict[str, object]:
-    return {
-        "model_calls": state.tally.model_calls,
-        "input_tokens": state.tally.input_tokens,
-        "output_tokens": state.tally.output_tokens,
-        "searches": sum(result.searches for result in state.worker_results),
-        "subtitle_reads": subtitle_reads(
-            state.worker_results, [text for _, text in state.reader_gaps], settings.reader_hits
-        ),
-        "latency_s": round(latency_s, 1),
-    }
-
-
-def _research_stats_line(stats: dict[str, object]) -> str:
-    return (
-        f"{stats['model_calls']} model calls, {stats['input_tokens']}+{stats['output_tokens']} "
-        f"tokens, {stats['searches']} searches, {stats['subtitle_reads']} subtitle reads, "
-        f"{stats['latency_s']:.1f} s"
-    )
-
-
-def _research_failed(reason: str, stats: dict[str, object] | None = None) -> int:
+def _research_failed(reason: str, stats: ResearchStats | None = None) -> int:
     print(f"research failed: {_clean(reason)}", file=sys.stderr)
     if stats is not None:
-        print(_research_stats_line(stats), file=sys.stderr)
+        print(_clean(stats.line()), file=sys.stderr)
     return 1
 
 
@@ -412,7 +379,8 @@ def _research(args: argparse.Namespace) -> int:
             )
     except ValidationError as error:  # the question is checked by GraphState
         return _research_failed(_describe_all(error))
-    stats = _research_stats(state, settings, time.monotonic() - started)
+    latency = time.monotonic() - started
+    stats = research_stats(state, settings.reader_hits, latency, settings.model_prices)
     if not state.plan:
         return _research_failed("; ".join(state.plan_gaps), stats)
     if args.json:
@@ -422,7 +390,7 @@ def _research(args: argparse.Namespace) -> int:
             "gaps": list(state.plan_gaps),
             "reader_gaps": [text for _, text in state.reader_gaps],
             "answer": state.answer.model_dump(mode="json") if state.answer else None,
-            "stats": stats,
+            "stats": stats.model_dump(mode="json"),
         }
         print(json.dumps(_cleaned(data), ensure_ascii=False))
     else:
@@ -430,11 +398,12 @@ def _research(args: argparse.Namespace) -> int:
         if state.reader_gaps:
             lines.append("Reader gaps:")
             lines.extend(f"- {_clean(text)}" for _, text in state.reader_gaps)
-        stats_line = _research_stats_line(stats)
+        spent = [_clean(row) for row in spend_block(stats.spend)]
+        stats_line = _clean(stats.line())
         if state.answer is None:
-            lines.extend([stats_line, HONESTY_LINE])
+            lines.extend([*spent, stats_line, HONESTY_LINE])
         else:
-            lines.extend(["Answer:", *_answer_body(state.answer)])
+            lines.extend(["Answer:", *_answer_body(state.answer), *spent])
             lines.extend(_answer_tail(state.answer, stats_line))
         print(chr(10).join(lines))
     return 0
