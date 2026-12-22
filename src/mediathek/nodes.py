@@ -9,7 +9,9 @@ hits through a `WorkerReply` tool call, and returns a `WorkerResult`. The same r
 partial-result rules apply; it never raises for a failed search or reply.
 """
 
+import functools
 import json
+import time
 from collections.abc import Callable
 from importlib.resources import files
 from typing import Any, Protocol
@@ -22,7 +24,7 @@ from pydantic import ValidationError
 from mediathek.baseline import hit_line, make_model, wrap_result
 from mediathek.config import Settings
 from mediathek.search import Hit, MediathekError, SearchQuery, SearchResult, broader_terms
-from mediathek.spend import Tally, add_tallies
+from mediathek.spend import SpendLine, Tally, add_tallies
 from mediathek.state import (
     Brief,
     GraphState,
@@ -162,6 +164,43 @@ def make_planner(model: BaseChatModel, settings: Settings) -> PlannerNode:
         return {"plan": (), "plan_gaps": (gap,), "tally": spent}
 
     return planner
+
+
+# --- one spend line per node instance (§17 B1) ---------------------------------------------
+
+
+class NodeBody[S](Protocol):
+    """A node as LangGraph calls it: its input and the run's config."""
+
+    def __call__(self, state: S, config: RunnableConfig) -> dict[str, Any]: ...
+
+
+def with_spend[S](
+    node: str, model_id: str, body: NodeBody[S], position: Callable[[S], int] | None = None
+) -> NodeBody[S]:
+    """`body` whose update also carries its `spend` line, timed around the whole call.
+
+    Interpretation (§17 B1, B2): the node "returns" its line as the registered node does. The
+    counts are the update's own `tally`, never counted a second time, so the sums over `spend`
+    equal `tally` by construction and each node still adds only its own increment (§8 I6).
+    """
+
+    @functools.wraps(body)  # LangGraph reads the body's signature and type hints
+    def spending(state: S, config: RunnableConfig) -> dict[str, Any]:
+        started = time.monotonic()
+        update = body(state, config)
+        seconds = round(time.monotonic() - started, 3)
+        spent: Tally = update["tally"]
+        line = SpendLine(
+            node=node,
+            position=None if position is None else position(state),
+            model=model_id,
+            seconds=seconds,
+            **spent.model_dump(),
+        )
+        return {**update, "spend": (line,)}
+
+    return spending
 
 
 # --- the search worker (§9) ---------------------------------------------------------------

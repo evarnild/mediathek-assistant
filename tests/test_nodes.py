@@ -20,6 +20,7 @@ from mediathek.nodes import (
     make_planner,
     make_search_worker,
     planner_model,
+    with_spend,
     worker_model,
 )
 from mediathek.search import FORMAT_WORDS, SearchQuery, SearchResult, parse_response
@@ -864,3 +865,43 @@ def test_the_worker_prompt_has_the_rules() -> None:
     assert "at most 8" in prompt
     assert "WorkerReply" in prompt
     assert "{" not in prompt
+
+
+# --- the spend line (§17: AC1) ------------------------------------------------------------
+
+
+def test_with_spend_adds_one_line_built_from_the_updates_own_tally() -> None:
+    def body(state: str, config: Any) -> dict[str, Any]:
+        return {
+            "plan_gaps": (state,),
+            "tally": Tally(model_calls=1, input_tokens=30, output_tokens=7),
+        }
+
+    update = with_spend("planner", "m", body)("kept", {})
+    assert update["plan_gaps"] == ("kept",)
+    assert update["tally"] == Tally(model_calls=1, input_tokens=30, output_tokens=7)
+    (line,) = update["spend"]
+    assert (line.node, line.position, line.model) == ("planner", None, "m")
+    assert (line.model_calls, line.input_tokens, line.output_tokens) == (1, 30, 7)
+    assert line.seconds >= 0
+
+
+def test_a_node_without_a_model_call_still_has_a_line_with_its_position() -> None:
+    def body(state: int, config: Any) -> dict[str, Any]:
+        return {"tally": Tally()}
+
+    (line,) = with_spend("search_worker", "m", body, lambda state: state)(4, {})["spend"]
+    assert line.position == 4
+    assert (line.model_calls, line.input_tokens, line.output_tokens) == (0, 0, 0)
+
+
+def test_the_seconds_are_measured_around_the_whole_body(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [100.0]
+    monkeypatch.setattr("mediathek.nodes.time.monotonic", lambda: clock[0])
+
+    def body(state: str, config: Any) -> dict[str, Any]:
+        clock[0] += 2.5
+        return {"tally": Tally()}
+
+    (line,) = with_spend("planner", "m", body)("s", {})["spend"]
+    assert line.seconds == 2.5

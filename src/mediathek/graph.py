@@ -17,7 +17,7 @@ from langgraph.types import Send
 
 from mediathek.answering import ReadTask, reading_list
 from mediathek.config import Settings
-from mediathek.nodes import make_planner, make_search_worker
+from mediathek.nodes import make_planner, make_search_worker, with_spend
 from mediathek.state import GraphState, WorkerTask
 from mediathek.synthesis import Client, make_subtitle_reader, make_synthesiser
 from mediathek.tracing import run_callbacks
@@ -64,6 +64,11 @@ def _reading_list(state: GraphState) -> dict[str, Any]:
     return {}
 
 
+def _model_id(model: BaseChatModel, configured: str) -> str:
+    """The id a spend line is priced by: the model's own, else the configured one."""
+    return str(getattr(model, "model", None) or configured)
+
+
 def build_graph(
     model: BaseChatModel,
     settings: Settings,
@@ -76,24 +81,39 @@ def build_graph(
     workers, the readers and the synthesiser after it. The readers default to the workers'
     model and the synthesiser to the planner's; the CLI passes models with their own limits."""
     builder = StateGraph(GraphState)
-    builder.add_node("planner", make_planner(model, settings))
+    strong, cheap = settings.model_strong, settings.model_cheap
+    builder.add_node(
+        "planner",
+        with_spend("planner", _model_id(model, strong), make_planner(model, settings)),
+    )
     builder.add_edge(START, "planner")
     if workers is None:
         builder.add_edge("planner", END)
         return builder.compile()
     worker_model, client = workers
-    builder.add_node(
-        "search_worker", make_search_worker(worker_model, client, settings), input_schema=WorkerTask
+    search_worker = with_spend(
+        "search_worker",
+        _model_id(worker_model, cheap),
+        make_search_worker(worker_model, client, settings),
+        lambda task: task.position,
     )
+    builder.add_node("search_worker", search_worker, input_schema=WorkerTask)
     builder.add_conditional_edges("planner", _fan_out, ["search_worker", END])
     builder.add_node("reading_list", _reading_list)
     builder.add_edge("search_worker", "reading_list")
-    builder.add_node(
+    reading = reader or worker_model
+    subtitle_reader = with_spend(
         "subtitle_reader",
-        make_subtitle_reader(reader or worker_model, client, settings),
-        input_schema=ReadTask,
+        _model_id(reading, cheap),
+        make_subtitle_reader(reading, client, settings),
+        lambda task: task.entry.position,
     )
-    builder.add_node("synthesiser", make_synthesiser(synthesiser or model, settings))
+    builder.add_node("subtitle_reader", subtitle_reader, input_schema=ReadTask)
+    writing = synthesiser or model
+    builder.add_node(
+        "synthesiser",
+        with_spend("synthesiser", _model_id(writing, strong), make_synthesiser(writing, settings)),
+    )
     builder.add_conditional_edges(
         "reading_list",
         lambda state: _read_fan_out(state, settings),

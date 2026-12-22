@@ -19,6 +19,12 @@ from mediathek.state import (
 from mediathek.subtitles import Cue, Subtitles
 
 TODAY = date(2026, 12, 9)
+
+
+class NamedKeyed(KeyedChatModel):
+    model: str
+
+
 QUESTION = "Gibt es etwas über Leuchttürme?"
 BRIEF = {
     "goal": "g",
@@ -391,3 +397,150 @@ def test_quotes_dropped_by_the_readers_add_up_in_state_and_answer() -> None:
     assert final.quotes == ()
     assert final.quotes_unsupported == 3
     assert final.answer is not None and final.answer.unsupported == 3
+
+
+# --- one spend line per node instance (§17: AC1) ------------------------------------------
+
+# The scripted model names itself; a `KeyedChatModel` has no id, so the configured one is used.
+STRONG, CHEAP = "fake-model", "claude-haiku-5-5"
+Row = tuple[str, int | None, str, int, int, int]
+
+
+def rows(state: GraphState) -> list[Row]:
+    return sorted(
+        (
+            (s.node, s.position, s.model, s.model_calls, s.input_tokens, s.output_tokens)
+            for s in state.spend
+        ),
+        key=lambda row: (row[0], row[1] or 0),
+    )
+
+
+def assert_spend_adds_up(state: GraphState) -> None:
+    assert (
+        Tally(
+            model_calls=sum(s.model_calls for s in state.spend),
+            input_tokens=sum(s.input_tokens for s in state.spend),
+            output_tokens=sum(s.output_tokens for s in state.spend),
+        )
+        == state.tally
+    )
+
+
+def keyed_workers(**replies: Any) -> KeyedChatModel:
+    return KeyedChatModel(by_key={f"goal: goal {name}": r for name, r in replies.items()})
+
+
+def picked(name: str, tokens: tuple[int, int]) -> Any:
+    args = {"hits": [{"id": f"id-{name}", "why": "w"}], "confidence": "high"}
+    return reply(("WorkerReply", args), tokens=tokens)
+
+
+def test_every_node_instance_leaves_its_own_line() -> None:
+    workers = keyed_workers(
+        alpha=picked("alpha", (11, 1)), beta=picked("beta", (12, 2)), gamma=picked("gamma", (13, 3))
+    )
+
+    class TwoRead(ReadingClient):
+        def search(self, query: SearchQuery) -> SearchResult:
+            return one_hit(query.terms) if query.terms == "gamma" else super().search(query)
+
+    readers = KeyedChatModel(
+        by_key={
+            f"Search goal: goal {name}": reply(("ReaderReply", {"quotes": []}), tokens=tokens)
+            for name, tokens in (("alpha", (21, 4)), ("beta", (22, 5)))
+        }
+    )
+    final = run_graph(
+        QUESTION,
+        Settings(),
+        plan_model(*NAMES),
+        today=TODAY,
+        workers=(workers, TwoRead()),
+        reader=readers,
+    )
+    assert rows(final) == [
+        ("planner", None, STRONG, 1, 50, 10),
+        ("search_worker", 1, CHEAP, 1, 11, 1),
+        ("search_worker", 2, CHEAP, 1, 12, 2),
+        ("search_worker", 3, CHEAP, 1, 13, 3),
+        ("subtitle_reader", 1, CHEAP, 1, 21, 4),
+        ("subtitle_reader", 2, CHEAP, 1, 22, 5),
+        ("synthesiser", None, STRONG, 1, 7, 3),
+    ]
+    assert all(s.seconds >= 0 for s in final.spend)
+    assert_spend_adds_up(final)
+
+
+def test_each_line_names_the_model_its_node_called() -> None:
+    def named(model: Any, name: str) -> Any:
+        return model.model_copy(update={"model": name})
+
+    final = run_graph(
+        QUESTION,
+        Settings(),
+        named(plan_model("alpha"), "planner-model"),
+        today=TODAY,
+        workers=(NamedKeyed(by_key=worker_model().by_key, model="worker-model"), ReadingClient()),
+        reader=NamedKeyed(by_key=reading_model().by_key, model="reader-model"),
+        synthesiser=named(scripted(reply(("answer", {}))), "synthesiser-model"),
+    )
+    assert {s.node: s.model for s in final.spend} == {
+        "planner": "planner-model",
+        "search_worker": "worker-model",
+        "subtitle_reader": "reader-model",
+        "synthesiser": "synthesiser-model",
+    }
+
+
+def test_a_failed_worker_call_and_a_worker_without_hits_add_up() -> None:
+    class NoneForBeta(StubClient):
+        def search(self, query: SearchQuery) -> SearchResult:
+            found = super().search(query)
+            return found.model_copy(update={"hits": ()}) if query.terms == "beta" else found
+
+    class Failing(KeyedChatModel):
+        def _generate(
+            self, messages: Any, stop: Any = None, run_manager: Any = None, **kwargs: Any
+        ) -> Any:
+            if "goal: goal gamma" in str(messages[-1].content):
+                raise TimeoutError("slow")
+            return super()._generate(messages, stop, run_manager, **kwargs)
+
+    final = run_graph(
+        QUESTION,
+        Settings(),
+        plan_model(*NAMES),
+        today=TODAY,
+        workers=(Failing(by_key={"goal: goal alpha": picked("alpha", (11, 1))}), NoneForBeta()),
+    )
+    assert rows(final) == [
+        ("planner", None, STRONG, 1, 50, 10),
+        ("search_worker", 1, CHEAP, 1, 11, 1),
+        ("search_worker", 2, CHEAP, 0, 0, 0),
+        ("search_worker", 3, CHEAP, 1, 0, 0),
+        ("synthesiser", None, STRONG, 1, 7, 3),
+    ]
+    assert_spend_adds_up(final)
+
+
+def test_a_spent_budget_leaves_lines_without_calls() -> None:
+    final = run_graph(
+        QUESTION,
+        Settings(run_token_budget=40),
+        plan_model("alpha"),
+        today=TODAY,
+        workers=(worker_model(), StubClient()),
+    )
+    assert rows(final) == [
+        ("planner", None, STRONG, 1, 50, 10),
+        ("search_worker", 1, CHEAP, 0, 0, 0),
+        ("synthesiser", None, STRONG, 0, 0, 0),
+    ]
+    assert_spend_adds_up(final)
+
+
+def test_the_planner_only_graph_has_exactly_one_line() -> None:
+    model = scripted(reply(("Plan", {"briefs": [BRIEF]}), tokens=(50, 10)))
+    final = run_graph(QUESTION, Settings(), model, today=TODAY)
+    assert rows(final) == [("planner", None, STRONG, 1, 50, 10)]
