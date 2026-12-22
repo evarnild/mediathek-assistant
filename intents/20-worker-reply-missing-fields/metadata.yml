@@ -1,6 +1,7 @@
 # generated-by: mediathek-assistant/intent@0.3.0
 id: 20
 slug: worker-reply-missing-fields
+holder: eric-varnild@laptop-ddhcbne9
 type: fix                # feature | fix | refactor | adjustment | experiment
 status: accepted
 title: A search worker's reply sometimes carries neither hits nor confidence
