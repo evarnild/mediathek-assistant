@@ -1,6 +1,7 @@
 # generated-by: mediathek-assistant/intent@0.3.0
 id: 19
 slug: series-kind-lookup
+holder: eric-varnild@laptop-ddhcbne9
 type: experiment         # feature | fix | refactor | adjustment | experiment
 status: accepted
 title: Suggest each series' kind (magazine or not) from a web search (SearXNG) and a local model
