@@ -1,10 +1,16 @@
+import json
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from langchain_core.callbacks import BaseCallbackHandler
+from langfuse.langchain import CallbackHandler
 
+from fakes import Recorder
 from mediathek import tracing
+from mediathek.answering import ReadEntry, ReadTask
 from mediathek.config import Settings
+from mediathek.state import Brief, CondensedHit, WorkerTask
 
 
 class FakeHandler(BaseCallbackHandler):
@@ -54,7 +60,7 @@ def test_make_handler_passes_keys_and_host(monkeypatch: pytest.MonkeyPatch) -> N
         return FakeHandler()
 
     monkeypatch.setattr(tracing, "Langfuse", fake_client)
-    monkeypatch.setattr(tracing, "CallbackHandler", fake_handler)
+    monkeypatch.setattr(tracing, "_Handler", fake_handler)
     result = tracing.run_callbacks(Settings())
     assert len(result) == 1
     assert client_calls == [
@@ -67,3 +73,80 @@ def test_whitespace_secret_key_means_tracing_off(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-junk")
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", " ")
     assert tracing.run_callbacks(Settings()) == []
+
+
+# --- readable runs (§17 B9, AC6) ----------------------------------------------------------
+
+BRIEF = Brief(goal="the goal", terms_de="a", terms_en="b", expected="e")
+
+
+def read_task() -> ReadTask:
+    hit = CondensedHit(
+        id="h",
+        title="t",
+        channel="ZDF",
+        broadcast_at="2025-07-01T20:15:00Z",
+        duration_s=60,
+        url="https://example.invalid/h",
+        subtitle_url=None,
+        why="w",
+    )
+    entry = ReadEntry(position=2, brief=1, hit=hit)
+    return ReadTask(entry=entry, goal="the reader's goal", question="q")
+
+
+@pytest.mark.parametrize(
+    ("task", "position", "goal"),
+    [(WorkerTask(brief=BRIEF, position=3), 3, "the goal"), (read_task(), 2, "the reader's goal")],
+)
+def test_the_langfuse_handler_gets_position_goal_and_json(
+    monkeypatch: pytest.MonkeyPatch, task: Any, position: int, goal: str
+) -> None:
+    seen: list[tuple[Any, Any]] = []
+
+    def on_start(self: Any, serialized: Any, inputs: Any, **kwargs: Any) -> None:
+        seen.append((inputs, kwargs["metadata"]))
+
+    def on_end(self: Any, outputs: Any, **kwargs: Any) -> None:
+        seen.append((outputs, None))
+
+    monkeypatch.setattr(CallbackHandler, "on_chain_start", on_start)
+    monkeypatch.setattr(CallbackHandler, "on_chain_end", on_end)
+    handler = object.__new__(tracing._Handler)  # no client: only the two hooks are called
+    metadata = {"langgraph_node": "n"}
+    handler.on_chain_start(None, task, run_id=uuid4(), metadata=metadata)
+    handler.on_chain_end({"brief": BRIEF, "n": (1, 2)}, run_id=uuid4())
+    (inputs, sent), (outputs, _) = seen
+    assert sent == {"langgraph_node": "n", "position": position, "goal": goal}
+    assert metadata == {"langgraph_node": "n"}  # the caller's dict is not touched
+    assert isinstance(inputs, dict)
+    json.dumps(inputs)
+    assert json.loads(json.dumps(outputs)) == {"brief": BRIEF.model_dump(mode="json"), "n": [1, 2]}
+
+
+class Boom(Recorder):
+    def on_chain_start(self, *args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("start")
+
+    def on_chain_end(self, *args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("end")
+
+
+def test_an_error_in_the_handlers_hook_is_dropped() -> None:
+    class Broken(tracing.ReadableRuns, Boom):
+        pass
+
+    handler = Broken()
+    handler.on_chain_start(None, "q", run_id=uuid4())
+    handler.on_chain_end({}, run_id=uuid4())
+
+
+def test_a_value_that_cannot_be_converted_goes_on_untouched() -> None:
+    class Kept(tracing.ReadableRuns, Recorder):
+        pass
+
+    handler, odd, run = Kept(), object(), uuid4()
+    handler.on_chain_start(None, odd, run_id=run)
+    handler.on_chain_end(odd, run_id=run)
+    assert handler.chain_inputs == [odd]
+    assert handler.chain_outputs == {run: odd}

@@ -6,7 +6,7 @@ budget is testable, and it records what every call received (the tools and `tool
 
 import threading
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -129,6 +129,7 @@ class Event:
     name: str
     run_id: UUID
     parent_run_id: UUID | None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class Recorder(BaseCallbackHandler):
@@ -137,6 +138,7 @@ class Recorder(BaseCallbackHandler):
     def __init__(self) -> None:
         self.events: list[Event] = []
         self.chain_inputs: list[Any] = []
+        self.chain_outputs: dict[UUID, Any] = {}
 
     def on_chain_start(
         self,
@@ -146,10 +148,14 @@ class Recorder(BaseCallbackHandler):
         run_id: UUID,
         parent_run_id: UUID | None = None,
         name: str | None = None,
+        metadata: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
-        self.events.append(Event("chain", name or "", run_id, parent_run_id))
+        self.events.append(Event("chain", name or "", run_id, parent_run_id, metadata or {}))
         self.chain_inputs.append(inputs)
+
+    def on_chain_end(self, outputs: Any, *, run_id: UUID, **kwargs: Any) -> None:
+        self.chain_outputs[run_id] = outputs
 
     def on_chat_model_start(
         self,
@@ -158,9 +164,11 @@ class Recorder(BaseCallbackHandler):
         *,
         run_id: UUID,
         parent_run_id: UUID | None = None,
+        name: str | None = None,
         **kwargs: Any,
     ) -> None:
-        self.events.append(Event("chat_model", "", run_id, parent_run_id))
+        label = name or (serialized or {}).get("name", "")
+        self.events.append(Event("chat_model", label, run_id, parent_run_id))
 
     def on_tool_start(
         self,

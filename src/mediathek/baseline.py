@@ -263,8 +263,10 @@ def make_model(
     so one function owns how a `ChatAnthropic` is built."""
     if settings.anthropic_api_key is None:
         raise BaselineError("ANTHROPIC_API_KEY is not set (see .env.example)")
+    model_id = settings.model_strong if which == "strong" else settings.model_cheap
     return ChatAnthropic(
-        model=settings.model_strong if which == "strong" else settings.model_cheap,
+        model=model_id,
+        name=model_id,  # §17 B9: the run name, so a trace shows the model call under its model
         max_tokens=max_tokens or settings.baseline_max_output_tokens,
         timeout=settings.http_timeout_s * 3,  # model calls are slower than the film-list API
         max_retries=MODEL_RETRIES,
@@ -477,5 +479,12 @@ def run_baseline(
         return loop.run(config)
 
     runner = RunnableLambda(execute, name=RUN_NAME)
-    answer = runner.invoke(question, {"callbacks": run_callbacks(settings), "run_name": RUN_NAME})
+    answer = runner.invoke(
+        question,
+        {
+            "callbacks": run_callbacks(settings),
+            "run_name": RUN_NAME,
+            "metadata": {"command": "ask"},  # §17 B10
+        },
+    )
     return BaselineRun(answer=answer, stats=loop.stats())

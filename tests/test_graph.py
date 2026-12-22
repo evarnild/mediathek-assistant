@@ -1,5 +1,6 @@
 """The graph (spec B11, AC6, AC8): `START -> planner -> END` on a scripted fake model."""
 
+import json
 import threading
 import time
 from datetime import UTC, date, datetime
@@ -17,6 +18,7 @@ from mediathek.state import (
     GraphState,
 )
 from mediathek.subtitles import Cue, Subtitles
+from mediathek.tracing import ReadableRuns
 
 TODAY = date(2026, 12, 9)
 
@@ -544,3 +546,62 @@ def test_the_planner_only_graph_has_exactly_one_line() -> None:
     model = scripted(reply(("Plan", {"briefs": [BRIEF]}), tokens=(50, 10)))
     final = run_graph(QUESTION, Settings(), model, today=TODAY)
     assert rows(final) == [("planner", None, STRONG, 1, 50, 10)]
+
+
+# --- a readable trace (§17: AC6) ----------------------------------------------------------
+
+NODES = ("planner", "search_worker", "subtitle_reader", "synthesiser")
+
+
+class ReadableRecorder(ReadableRuns, Recorder):
+    pass
+
+
+def recorded(monkeypatch: pytest.MonkeyPatch) -> ReadableRecorder:
+    recorder = ReadableRecorder()
+    monkeypatch.setattr("mediathek.tracing._make_handler", lambda settings: recorder)
+    return recorder
+
+
+def test_the_trace_is_readable(monkeypatch: pytest.MonkeyPatch) -> None:
+    recorder = recorded(monkeypatch)
+    run_graph(
+        QUESTION,
+        Settings(**KEYS),
+        plan_model(*NAMES),
+        today=TODAY,
+        workers=(worker_model(), ReadingClient()),
+        reader=reading_model(),
+    )
+    root = recorder.root_of(recorder.events[0])
+    assert (root.name, recorder.chain_inputs[0]) == (RUN_NAME, QUESTION)
+    assert root.metadata["command"] == "research"
+    by_id = {e.run_id: e for e in recorder.events}
+    for node in ("search_worker", "subtitle_reader"):
+        runs = [e for e in recorder.events if e.name == node]
+        assert sorted((e.metadata["position"], e.metadata["goal"]) for e in runs) == [
+            (n, f"goal {name}") for n, name in enumerate(NAMES, start=1)
+        ]
+    node_runs = [e for e in recorder.events if e.name in NODES]
+    assert len(node_runs) == 8
+    for run in node_runs:
+        shown = json.dumps(recorder.chain_outputs[run.run_id])
+        assert " object at " not in shown
+    answer = recorder.chain_outputs[root.run_id]
+    assert list(answer) == ["answer"]
+    assert json.loads(json.dumps(answer))["answer"]["question"] == QUESTION
+    for chat in (e for e in recorder.events if e.kind == "chat_model"):
+        parent = by_id[chat.parent_run_id]  # type: ignore[index]
+        assert parent.name in NODES
+
+
+def test_the_planner_only_trace_ends_with_the_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    recorder = recorded(monkeypatch)
+    model = scripted(reply(("Plan", {"briefs": [BRIEF]})))
+    run_graph(QUESTION, Settings(**KEYS), model, today=TODAY)
+    root = recorder.root_of(recorder.events[0])
+    assert root.metadata["command"] == "plan"
+    output = json.loads(json.dumps(recorder.chain_outputs[root.run_id]))
+    assert list(output) == ["plan", "worker_results"]
+    assert [b["terms_de"] for b in output["plan"]] == ["Leuchtturm"]
+    assert output["worker_results"] == []

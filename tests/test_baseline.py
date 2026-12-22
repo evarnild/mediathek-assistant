@@ -12,6 +12,7 @@ import anthropic
 import httpx
 import pytest
 from langchain_anthropic import ChatAnthropic
+from langchain_core.load import dumpd
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
 import mediathek
@@ -33,6 +34,7 @@ from mediathek.baseline import (
 )
 from mediathek.config import Settings
 from mediathek.search import Hit, MediathekError
+from mediathek.tracing import ReadableRuns
 
 HITS = fixture_response("hits_hitzewelle_zdf.json")
 SAMPLE = (SUBTITLES / "zdf_ebu_tt_d.xml").read_bytes()
@@ -538,6 +540,7 @@ def test_make_model_builds_the_configured_chat_model(which: Any, name: str) -> N
     model = make_model(settings, which)
     assert isinstance(model, ChatAnthropic)
     assert model.model == name
+    assert model.name == name == dumpd(model)["name"]  # §17 B9: what a trace shows
     assert model.temperature is None  # spec B7 (amended): the model's default applies
     assert model.max_tokens == 777
     assert model.default_request_timeout == 60.0
@@ -559,6 +562,7 @@ def test_the_request_payload_is_accepted_and_carries_no_sampling_parameter(
     payload = cast(Any, model)._get_request_payload([HumanMessage("hi")], **bound.kwargs)
     assert {"temperature", "top_p", "top_k"}.isdisjoint(payload)
     assert {"temperature", "top_p", "top_k"}.isdisjoint(payload.get("extra_body") or {})
+    assert "name" not in payload  # the run name is no API parameter (§17)
     names = [tool["name"] for tool in payload["tools"]]
     choice = payload.get("tool_choice")
     if forced and which == "strong":  # claude-sonnet-5-5 refuses a forced tool_choice (§11)
@@ -623,6 +627,19 @@ def test_one_root_run_holds_every_model_and_tool_event(
     assert [e.name for e in recorder.events if e.kind == "tool"] == ["search", "subtitles"]
     # The parent is the root itself, not a sibling run per call.
     assert all(e.parent_run_id == root.run_id for e in recorder.events[1:] if e.kind != "chain")
+
+
+def test_the_baselines_trace_names_its_command(
+    mock_client: MockClientFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class ReadableRecorder(ReadableRuns, Recorder):
+        pass
+
+    recorder = ReadableRecorder()
+    monkeypatch.setattr("mediathek.tracing._make_handler", lambda settings: recorder)
+    keys: Any = {"langfuse_public_key": "pk-sentinel", "langfuse_secret_key": "sk-sentinel"}
+    run(mock_client, scripted(reply(("answer", {}))), **keys)
+    assert recorder.root_of(recorder.events[0]).metadata["command"] == "ask"
 
 
 def test_without_langfuse_keys_no_callback_is_attached(

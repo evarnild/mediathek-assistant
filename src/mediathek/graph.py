@@ -124,6 +124,13 @@ def build_graph(
     return builder.compile()
 
 
+def _trace_output(state: dict[str, Any]) -> dict[str, Any]:
+    """The root run's output (§17 B9): the answer, else the plan and what the workers found."""
+    if state.get("answer") is not None:
+        return {"answer": state["answer"]}
+    return {"plan": state.get("plan", ()), "worker_results": state.get("worker_results", ())}
+
+
 def run_graph(
     question: str,
     settings: Settings,
@@ -142,9 +149,21 @@ def run_graph(
     """
     graph = build_graph(model, settings, workers, reader=reader, synthesiser=synthesiser)
 
+    final: dict[str, Any] = {}
+
     def execute(text: str, config: RunnableConfig) -> dict[str, Any]:
-        return graph.invoke(GraphState(question=text, today=today), config)
+        final.update(graph.invoke(GraphState(question=text, today=today), config))
+        return _trace_output(final)
 
     runner = RunnableLambda(execute, name=RUN_NAME)
-    final = runner.invoke(question, {"callbacks": run_callbacks(settings), "run_name": RUN_NAME})
+    # §17 B9: the command is derived, not passed in: `plan` is exactly the planner-only graph.
+    command = "plan" if workers is None else "research"
+    runner.invoke(
+        question,
+        {
+            "callbacks": run_callbacks(settings),
+            "run_name": RUN_NAME,
+            "metadata": {"command": command},
+        },
+    )
     return GraphState.model_validate(final)
