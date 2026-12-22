@@ -14,8 +14,8 @@ live_checked:
 merged:
 konmari:
 auto_authorized: 2026-12-22T13:18Z by-agent eric-varnild@laptop-ddhcbne9    # eric-varnild@laptop-ddhcbne9: "/drain"
-auto_round:
-auto_stopped: blocked by 15    
+auto_round: 1
+auto_stopped:
 follows_up:
 links:
   - intents/8-graph-state-and-planner    one trace per run (B11); the tally and its reducer (I6)
