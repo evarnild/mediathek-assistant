@@ -56,27 +56,48 @@ Optional at this tier. The one hunk that decides behaviour:
      ```python
      import json, os, sys, threading
      from http.server import BaseHTTPRequestHandler, HTTPServer
+
      sys.path.insert(0, "tests")
      seen, valid_second = [], sys.argv[1] == "recover"
+
+
      class Stub(BaseHTTPRequestHandler):
-         def log_message(self, *a): pass
+         def log_message(self, *a):
+             pass
+
          def do_POST(self):
              body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
              seen.append(body)
              ok = valid_second and len(seen) == 2
              args = {"hits": [{"id": t.IDS[0], "why": "x"}], "confidence": "high"} if ok else {}
-             out = json.dumps({"id": "m", "type": "message", "role": "assistant", "model": body["model"],
-                 "content": [{"type": "tool_use", "id": "toolu_x", "name": "WorkerReply", "input": args}],
-                 "stop_reason": "tool_use" if ok else "max_tokens", "stop_sequence": None,
-                 "usage": {"input_tokens": 10, "output_tokens": 600}}).encode()
-             self.send_response(200); self.send_header("content-type", "application/json")
-             self.send_header("content-length", str(len(out))); self.end_headers(); self.wfile.write(out)
+             out = json.dumps(
+                 {
+                     "id": "m",
+                     "type": "message",
+                     "role": "assistant",
+                     "model": body["model"],
+                     "content": [
+                         {"type": "tool_use", "id": "toolu_x", "name": "WorkerReply", "input": args}
+                     ],
+                     "stop_reason": "tool_use" if ok else "max_tokens",
+                     "stop_sequence": None,
+                     "usage": {"input_tokens": 10, "output_tokens": 600},
+                 }
+             ).encode()
+             self.send_response(200)
+             self.send_header("content-type", "application/json")
+             self.send_header("content-length", str(len(out)))
+             self.end_headers()
+             self.wfile.write(out)
+
+
      srv = HTTPServer(("127.0.0.1", 0), Stub)
      threading.Thread(target=srv.serve_forever, daemon=True).start()
      os.environ["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{srv.server_port}"
      import test_nodes as t
      from mediathek.config import Settings
      from mediathek.nodes import make_search_worker, worker_model
+
      s = Settings(_env_file=None, anthropic_api_key="sk-fake", worker_max_output_tokens=600)
      model = worker_model(s)
      assert "127.0.0.1" in str(model.anthropic_api_url)
