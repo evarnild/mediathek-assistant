@@ -426,3 +426,25 @@ All tests are offline. Nothing touches the network or a model.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-22 — subtasks 1 and 2
+
+- **Commits:** `33c2af6` (thinking off for the worker), `c435ab5` (the cut-off gap).
+- **Shipped:** `make_model` takes an optional `thinking`; `worker_model` passes
+  `WORKER_THINKING = {"type": "disabled"}`; `_cut_off` and `CUT_OFF` in the
+  worker's reply loop. The failing-first test failed on `KeyError: 'thinking'`.
+- **Tests:** `test_nodes`, `test_baseline`, `test_synthesis`, `test_graph` and
+  `test_architecture`: 269 passed. ruff check, ruff format --check and mypy
+  clean. 13 mutants tried, all killed. `npm run verify` not run yet (heavy-step
+  slot held elsewhere).
+- **Verified entries after §15 merged:** all still hold in meaning. Moved lines:
+  `cli.py:227` is `:241`; in `nodes.py`, planner `make_model` `:58` is `:59`,
+  `worker_model` `:189-192` is `:190-193` (before this change), and `ATTEMPTS`,
+  `_refusal`, `_tool_args`, `_correction`, `NO_REPLY`, `_reply_problems` and the
+  reply loop sit about one line lower. §15 added `ask_checked`, which the worker
+  doesn't use; `synthesis.py:76,82` call `make_model` without the keyword.
+- **Divergences:** `baseline.py` grew by 5 lines, not about 3 (494 to 499; the
+  formatter splits the signature). The limit is 500, and §17 also edits this
+  file, so whichever merges second should check it. `nodes.py` grew to 373
+  (352 before). Added one test not named in Subtask 2's list but described
+  under Tests, `test_an_invalid_reply_with_another_stop_reason_names_the_fields`.
