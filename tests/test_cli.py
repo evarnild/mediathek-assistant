@@ -38,6 +38,7 @@ def test_config_output(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.M
     assert "tracing: off" in out
     assert "anthropic_api_key: unset" in out
     assert "max_workers: 5" in out
+    assert "model_prices: {'claude-sonnet-5-5': (2.0, 10.0), 'claude-haiku-5-5': (0.1, 0.5)}" in out
     monkeypatch.setenv("ANTHROPIC_API_KEY", SENTINEL)
     assert main(["config"]) == 0
     captured = capsys.readouterr()

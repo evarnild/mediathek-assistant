@@ -1,10 +1,11 @@
 """The one typed settings object: every limit, model name and credential lives here."""
 
+import json
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, NonNegativeFloat, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from mediathek import __version__
 
@@ -47,6 +48,15 @@ class Settings(BaseSettings):
     model_strong: str = "claude-sonnet-5-5"
     # Cheap: workers.
     model_cheap: str = "claude-haiku-5-5"
+
+    # §17 B3: USD per million (input, output) tokens per model id, from the Claude API model
+    # table (cached 2026-11-03). Haiku's is the rate for prompts up to 100K tokens ($0.50 /
+    # $2.50 beyond), far above this project's calls (spec I4). NoDecode: the validator below
+    # parses the JSON, so malformed input is a settings error like any other.
+    model_prices: Annotated[dict[str, tuple[NonNegativeFloat, NonNegativeFloat]], NoDecode] = {
+        "claude-sonnet-5-5": (2.00, 10.00),
+        "claude-haiku-5-5": (0.10, 0.50),
+    }
 
     max_workers: int = Field(default=5, ge=1, le=5)
     max_verifier_loops: int = Field(default=2, ge=1, le=2)
@@ -93,6 +103,16 @@ class Settings(BaseSettings):
     langfuse_host: str = Field(
         default="https://cloud.langfuse.com", validation_alias="LANGFUSE_HOST"
     )
+
+    @field_validator("model_prices", mode="before")
+    @classmethod
+    def _prices_from_json(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"MEDIATHEK_MODEL_PRICES: not valid JSON ({error})") from error
 
     @field_validator(
         "anthropic_api_key", "langfuse_public_key", "langfuse_secret_key", mode="before"

@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from mediathek import __version__
+from mediathek.cli import main
 from mediathek.config import Settings, load_settings
 
 SENTINEL = "sk-sentinel-0123456789"
@@ -13,6 +14,10 @@ def test_defaults() -> None:
     s = Settings()
     assert s.model_strong == "claude-sonnet-5-5"
     assert s.model_cheap == "claude-haiku-5-5"
+    assert s.model_prices == {
+        "claude-sonnet-5-5": (2.00, 10.00),
+        "claude-haiku-5-5": (0.10, 0.50),
+    }
     assert s.max_workers == 5
     assert s.max_verifier_loops == 2
     assert s.run_token_budget == 200_000
@@ -186,3 +191,23 @@ def test_reader_setting_ranges(
         monkeypatch.setenv(f"MEDIATHEK_{name.upper()}", str(bad))
         with pytest.raises(ValidationError):
             load_settings()
+
+
+def test_model_prices_come_from_the_environment_as_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MEDIATHEK_MODEL_PRICES", '{"x": [1, 2]}')
+    assert load_settings().model_prices == {"x": (1.0, 2.0)}
+    monkeypatch.setenv("MEDIATHEK_MODEL_PRICES", "{}")
+    assert load_settings().model_prices == {}
+
+
+@pytest.mark.parametrize("value", ['{"x": [-1, 2]}', '{"x": [1, -2]}', '{"x": [1]}', "not json"])
+def test_bad_model_prices_are_a_settings_error_naming_the_variable(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str
+) -> None:
+    monkeypatch.setenv("MEDIATHEK_MODEL_PRICES", value)
+    with pytest.raises(ValidationError, match="model_prices"):
+        load_settings()
+    assert main(["config"]) == 1
+    err = capsys.readouterr().err
+    assert "invalid setting model_prices" in err
+    assert "Traceback" not in err
