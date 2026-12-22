@@ -613,3 +613,29 @@ commit before this entry.
   a leaf. The `spend` field's comment is shortened to fit the line limit. The
   `×` in the row and in one test carries `noqa: RUF001`. A spend line takes
   the model's own id when it has one, so the faked runs name `fake-model`.
+
+### 2026-12-22 — Subtasks 4 to 7 (stats and output, trace, unsent line, README)
+
+Commits: `2b2a208` (stats and output), `4dd0738` (readable trace),
+`ff9c8a3` (the unsent-trace line), `4c3c0ca` (README and CLAUDE.md).
+
+- **Shipped.** `run_stats.py` (`RunStats`, `PlanStats`, `ResearchStats` and
+  their builders); the `Spend:` block, the cost suffix and the `--json`
+  fields; `tracing.ReadableRuns` and `_Handler`; the `command` metadata, the
+  root output view and model-named chat runs; `tracing.trace_problem` and its
+  line; the README sections.
+- **Tests.** 1022 pytest and 679 kit tests; `npm run verify` green,
+  `check:intent` PASS, no `budget:` line (`state.py` 477, `cli.py` 476,
+  `baseline.py` 490). 34 mutants tried by file copy, each killed.
+- **Red seen.** Twice `npm run verify` failed only because a suite in
+  `scripts/deliver.test.mjs` passed its own 90 s limit (100 to 109 s). That
+  file is untouched, and the next run was green each time.
+- **Divergences.**
+  - `cli.main` dispatches through a new `_run`, so the B11 line has one home.
+  - The mixin's `on_chain_start` needs one `type: ignore[arg-type]`:
+    Langfuse passes `serialized=None`, the base class type does not allow it.
+  - The README also has a short "Spend and cost" section, and links
+    Langfuse's self-hosting page rather than one deeper URL.
+  - AC6's "model calls under the model's id" is proven on `make_model`'s
+    serialised name; the faked graph runs have no model names.
+- **Still owed.** The live check (AC9), and the README check in review (AC8).

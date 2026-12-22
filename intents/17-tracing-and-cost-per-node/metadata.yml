@@ -4,7 +4,7 @@ id: 17
 slug: tracing-and-cost-per-node
 holder: eric-varnild@laptop-ddhcbne9
 type: feature
-status: accepted
+status: in-review
 title: Tracing per node and a cost tally the comparison can use (outline 2.4)
 review_tier: reviewed    # tracing.py and config.py are Reviewed paths; user-facing output
 intent_accepted: 2026-12-13 by-agent    # owner: "accept 17"
