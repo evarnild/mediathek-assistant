@@ -13,7 +13,7 @@ plan_approved:
 live_checked:
 merged:
 konmari:                 # empty, or `skip` (the owner's words in a comment): skips the KonMari tidy-up step. NOT a gate
-auto_authorized:
+auto_authorized: 2026-12-22T13:18Z by-agent eric-varnild@laptop-ddhcbne9    # eric-varnild@laptop-ddhcbne9: "/drain"
 auto_round:              # /auto only: the review round a stopped run is in, 1 to 3
 auto_stopped:
 follows_up: 9            # fix only: id of the intent whose change caused this defect, if known
