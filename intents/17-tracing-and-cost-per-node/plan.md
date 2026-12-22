@@ -587,3 +587,29 @@ after a reset, and the B11 line.
 <!-- The implementer appends here, one entry per phase: date, commits, what
 shipped, test counts, anything that diverged from the plan. Nothing above
 this line is the implementer's to edit. -->
+
+### 2026-12-22 — Subtasks 0 to 3 (re-check, `spend.py`, prices, spend lines)
+
+Commits: `88a07a5` (spend module), `c5af60a` (prices), and the spend-line
+commit before this entry.
+
+- **Subtask 0.** §15 (`9e2d9d4`) and §16 (`a258537`) are in the base.
+  `npm run verify` was green before any change (kit tests, 964 pytest). The
+  cited meanings hold; these lines moved:
+  - `nodes.py`: `_usage` 89-95 unchanged, `make_planner` 125-169, the worker
+    222-312 (with §16's retry), `ask_checked` 318-352;
+  - `synthesis.py`: `make_subtitle_reader` 133-205, `make_synthesiser`
+    255-308;
+  - `CORE_CODE` is now `scripts/intent-check-lib.mjs:184` (kit 0.5.0);
+  - the line counts are the plan's (`state.py` 500, `cli.py` 499,
+    `baseline.py` 494).
+- **Shipped.** `Tally`/`add_tallies` moved to `spend.py` with `SpendLine`,
+  `SpendGroup`, pricing and the block and suffix text; `GraphState.spend`;
+  `Settings.model_prices` with `.env.example`; `nodes.with_spend` around every
+  model-calling node.
+- **Tests.** 988 pytest and 679 kit tests, `npm run verify` green after each
+  subtask.
+- **Divergences.** `spend.py` has its own two-line `_Frozen` base, since it is
+  a leaf. The `spend` field's comment is shortened to fit the line limit. The
+  `×` in the row and in one test carries `noqa: RUF001`. A spend line takes
+  the model's own id when it has one, so the faked runs name `fake-model`.
