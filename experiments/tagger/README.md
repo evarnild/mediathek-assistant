@@ -76,6 +76,9 @@ Anthropic price page on the day, and the GPU hourly rate (0 for a free notebook)
 - `split.py`: series split and `manifest.json` with SHA-256 hashes of every file.
 - `train.py`: LoRA SFT with TRL and PEFT, MLflow tracking, holdout predictions.
 - `evaluate.py`: per-label F1, cost per 1,000 descriptions, latency.
+- `series_kind.py` (§19): suggests each series' kind (`magazine`, `not`, `mixed`) from a local
+  SearXNG search and a local Ollama model, for the owner to review. Separate from the run order
+  above; how to run it and its results are in `series_kind.md`, its container in `searxng/`.
 
 ## Student model
 

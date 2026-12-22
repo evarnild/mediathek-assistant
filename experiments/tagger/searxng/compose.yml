@@ -1,0 +1,12 @@
+# Start, from the repo root:  docker compose -f experiments/tagger/searxng/compose.yml up -d
+# Stop:                       docker compose -f experiments/tagger/searxng/compose.yml down
+name: series-kind-searxng
+services:
+  searxng:
+    image: searxng/searxng
+    ports:
+      - "127.0.0.1:8888:8080" # this machine only
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    environment:
+      - SEARXNG_SECRET=${SEARXNG_SECRET:-local-only-placeholder}

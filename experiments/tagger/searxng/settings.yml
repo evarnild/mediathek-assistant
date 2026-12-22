@@ -1,0 +1,16 @@
+# SearXNG settings for the series-kind lookup (§19). Local use only: compose.yml publishes
+# the port on 127.0.0.1. Everything not set here keeps SearXNG's default.
+use_default_settings: true
+
+server:
+  # Not a secret: SearXNG refuses to start on its own default, and the instance is reachable
+  # from this machine only. Set SEARXNG_SECRET before `docker compose up` to use your own.
+  secret_key: "local-only-placeholder"
+  limiter: false # the script paces itself at one search per second
+  image_proxy: false
+
+search:
+  default_lang: "de"
+  formats:
+    - html
+    - json # the script reads this one
